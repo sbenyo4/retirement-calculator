@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { X, History, Trash2, RotateCcw, TrendingUp, Clock, Loader2, Pencil, Check } from 'lucide-react';
+import { X, History, Trash2, RotateCcw, TrendingUp, Clock, Loader2, Pencil, Check, Plus } from 'lucide-react';
 import { Line } from 'react-chartjs-2';
 import {
     Chart as ChartJS,
@@ -84,8 +84,8 @@ function BreakdownRow({ r, className, label, isLight, he, fmtValue, fmtPct, fmtM
  * Opened from the command palette ('open:profileHistory') or the ProfileManager button.
  */
 export default function ProfileHistoryModal({
-    isOpen, onClose, profileId, profileName,
-    getHistory, deleteHistoryEntry, updateHistoryEntry, getHistoryLimit, setHistoryLimit,
+    isOpen, onClose, profileId, profileName, profileData,
+    getHistory, deleteHistoryEntry, updateHistoryEntry, addHistoryEntry, getHistoryLimit, setHistoryLimit,
     onRestore, language, t,
 }) {
     const { theme } = useTheme();
@@ -103,6 +103,11 @@ export default function ProfileHistoryModal({
     // Inline edit state (edit a version's timestamp and tracked numeric values)
     const [editingId, setEditingId] = useState(null);
     const [editForm, setEditForm] = useState(null); // { datetime: string, values: { [field]: string } }
+
+    // Manual add-row state
+    const [isAdding, setIsAdding] = useState(false);
+    const [addForm, setAddForm] = useState(null); // { datetime: string, values: { [field]: string } }
+    const [addError, setAddError] = useState(null);
 
     // Retention control
     const [limitEnabled, setLimitEnabled] = useState(true);
@@ -131,6 +136,11 @@ export default function ProfileHistoryModal({
         if (!isOpen) return;
         setActiveTab('timeline');
         setExpandedId(null);
+        setEditingId(null);
+        setEditForm(null);
+        setIsAdding(false);
+        setAddForm(null);
+        setAddError(null);
         load();
         // Load retention setting
         (async () => {
@@ -394,6 +404,9 @@ export default function ProfileHistoryModal({
 
     const startEdit = useCallback((entry) => {
         setExpandedId(null);
+        setIsAdding(false);
+        setAddForm(null);
+        setAddError(null);
         const values = {};
         HISTORY_TRACKED_FIELDS.forEach((f) => {
             const v = entry.data?.[f.key];
@@ -441,6 +454,95 @@ export default function ProfileHistoryModal({
         }
     }, [editForm, entries, updateHistoryEntry, profileId, load]);
 
+    // ── Manual add row (timestamp + tracked values) ─────────────────────
+    const startAdd = useCallback(() => {
+        setExpandedId(null);
+        setEditingId(null);
+        setEditForm(null);
+        setAddError(null);
+        setActiveTab('timeline');
+        const seed = entries[0]?.data || profileData || {};
+        const values = {};
+        HISTORY_TRACKED_FIELDS.forEach((f) => {
+            const v = seed[f.key];
+            values[f.key] = (v === undefined || v === null) ? '' : String(v);
+        });
+        setAddForm({ datetime: msToLocalInput(Date.now()), values });
+        setIsAdding(true);
+    }, [entries, profileData, msToLocalInput]);
+
+    const cancelAdd = useCallback(() => {
+        setIsAdding(false);
+        setAddForm(null);
+        setAddError(null);
+    }, []);
+
+    const saveAdd = useCallback(async () => {
+        if (!addForm || !addHistoryEntry) return;
+        const parsedMs = new Date(addForm.datetime).getTime();
+        if (isNaN(parsedMs)) {
+            setAddError(tr('historyAddValidation', he ? 'יש להזין תאריך תקין ולפחות ערך מספרי אחד.' : 'Please enter a valid date and at least one numeric value.'));
+            return;
+        }
+
+        const hasAnyNumeric = HISTORY_TRACKED_FIELDS.some((f) => {
+            const raw = addForm.values[f.key];
+            return raw !== '' && raw != null && !isNaN(parseFloat(raw));
+        });
+        if (!hasAnyNumeric) {
+            setAddError(tr('historyAddValidation', he ? 'יש להזין תאריך תקין ולפחות ערך מספרי אחד.' : 'Please enter a valid date and at least one numeric value.'));
+            return;
+        }
+
+        const ascExisting = [...entries].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        const prevEntry = [...ascExisting].reverse().find((e) => (e.createdAt || 0) <= parsedMs) || null;
+        const nextEntry = ascExisting.find((e) => (e.createdAt || 0) > parsedMs) || null;
+
+        const newData = { ...(prevEntry?.data || profileData || entries[0]?.data || {}) };
+        HISTORY_TRACKED_FIELDS.forEach((f) => {
+            const raw = addForm.values[f.key];
+            if (raw === '' || raw == null) return;
+            const n = parseFloat(raw);
+            if (!isNaN(n)) newData[f.key] = n;
+        });
+
+        const changes = prevEntry
+            ? diffProfileData(prevEntry.data, newData)
+            : HISTORY_TRACKED_FIELDS
+                .filter((f) => newData[f.key] != null && !isNaN(parseFloat(newData[f.key])))
+                .map((f) => ({ field: f.key, from: null, to: newData[f.key] }));
+
+        const newEntry = {
+            id: crypto.randomUUID(),
+            createdAt: parsedMs,
+            data: newData,
+            changes,
+            source: 'manual',
+        };
+
+        const nextChanges = nextEntry ? diffProfileData(newData, nextEntry.data) : null;
+
+        // Optimistic insert + re-sort newest first
+        setEntries((prev) => {
+            const updated = nextEntry
+                ? prev.map((e) => e.id === nextEntry.id ? { ...e, changes: nextChanges } : e)
+                : prev;
+            return [...updated, newEntry].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        });
+        setIsAdding(false);
+        setAddForm(null);
+        setAddError(null);
+
+        try {
+            await addHistoryEntry(profileId, newEntry);
+            if (nextEntry && updateHistoryEntry) {
+                await updateHistoryEntry(profileId, nextEntry.id, { changes: nextChanges });
+            }
+        } catch {
+            load(); // revert to server truth on failure
+        }
+    }, [addForm, addHistoryEntry, updateHistoryEntry, entries, profileData, profileId, load, tr, he]);
+
     if (!isOpen) return null;
 
     const tabCls = (id) => `px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
@@ -486,29 +588,101 @@ export default function ProfileHistoryModal({
                         </div>
                     ) : (
                         <>
-                            {/* Tabs */}
-                            <div className={`flex gap-1 mb-4 p-1 rounded-xl w-fit ${isLight ? 'bg-gray-100' : 'bg-black/20'}`}>
-                                <button className={tabCls('timeline')} onClick={() => setActiveTab('timeline')}>
-                                    <span className="inline-flex items-center gap-1.5"><Clock size={14} />{tr('historyTimeline', he ? 'ציר זמן' : 'Timeline')}</span>
-                                </button>
-                                <button className={tabCls('trend')} onClick={() => setActiveTab('trend')}>
-                                    <span className="inline-flex items-center gap-1.5"><TrendingUp size={14} />{tr('historyTrend', he ? 'מגמה' : 'Trend')}</span>
-                                </button>
+                            {/* Tabs + Add button */}
+                            <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
+                                <div className={`flex gap-1 p-1 rounded-xl w-fit ${isLight ? 'bg-gray-100' : 'bg-black/20'}`}>
+                                    <button className={tabCls('timeline')} onClick={() => setActiveTab('timeline')}>
+                                        <span className="inline-flex items-center gap-1.5"><Clock size={14} />{tr('historyTimeline', he ? 'ציר זמן' : 'Timeline')}</span>
+                                    </button>
+                                    <button className={tabCls('trend')} onClick={() => setActiveTab('trend')}>
+                                        <span className="inline-flex items-center gap-1.5"><TrendingUp size={14} />{tr('historyTrend', he ? 'מגמה' : 'Trend')}</span>
+                                    </button>
+                                </div>
+                                {addHistoryEntry && (
+                                    <button
+                                        onClick={startAdd}
+                                        disabled={isAdding}
+                                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                                            isAdding
+                                                ? (isLight ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-white/10 text-gray-500 cursor-not-allowed')
+                                                : 'bg-purple-600 hover:bg-purple-500 text-white'
+                                        }`}
+                                    >
+                                        <Plus size={15} />
+                                        {tr('historyAddEntry', he ? 'הוסף שורה' : 'Add entry')}
+                                    </button>
+                                )}
                             </div>
 
                             {loading ? (
                                 <div className="py-12 flex items-center justify-center">
                                     <Loader2 size={22} className="animate-spin text-purple-400" />
                                 </div>
-                            ) : entries.length === 0 ? (
+                            ) : entries.length === 0 && !(activeTab === 'timeline' && isAdding && addForm) ? (
                                 <div className={`py-12 text-center text-sm ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
                                     {tr('historyEmpty', he ? 'אין עדיין היסטוריה. שמור או עדכן את הפרופיל כדי לתעד שינויים.' : 'No history yet. Save or update the profile to record changes.')}
                                 </div>
                             ) : activeTab === 'timeline' ? (
                                 <ul className="space-y-2">
+                                    {isAdding && addForm && (
+                                        <li className={`rounded-xl border-2 ${isLight ? 'border-purple-300 bg-purple-50/60' : 'border-purple-500/40 bg-purple-500/10'} p-3`}>
+                                            <div className="w-full space-y-2" dir={he ? 'rtl' : 'ltr'}>
+                                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                    <span className="text-xs font-semibold text-purple-400">
+                                                        {tr('historyAddEntryTitle', he ? 'הוספת שורה להיסטוריה' : 'Add history entry')}
+                                                    </span>
+                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                        <label className={`text-xs ${isLight ? 'text-gray-600' : 'text-gray-300'}`}>
+                                                            {tr('historyDateTime', he ? 'תאריך ושעה' : 'Date & time')}
+                                                        </label>
+                                                        <input
+                                                            type="datetime-local"
+                                                            value={addForm.datetime}
+                                                            onChange={(e) => { setAddError(null); setAddForm(f => ({ ...f, datetime: e.target.value })); }}
+                                                            className={`rounded-lg py-1 px-2 text-xs outline-none ${isLight ? 'bg-white border border-gray-300 text-gray-900' : 'bg-black/30 border border-white/20 text-white'}`}
+                                                        />
+                                                    </div>
+                                                </div>
+                                                <div className="grid grid-cols-2 gap-2">
+                                                    {HISTORY_TRACKED_FIELDS.map((f) => (
+                                                        <label key={f.key} className="flex flex-col gap-0.5 text-[11px]">
+                                                            <span className={`truncate ${isLight ? 'text-gray-600' : 'text-gray-400'}`}>{labelFor(f.key)}</span>
+                                                            <input
+                                                                type="number"
+                                                                step="any"
+                                                                value={addForm.values[f.key] ?? ''}
+                                                                onChange={(e) => { setAddError(null); setAddForm(fm => ({ ...fm, values: { ...fm.values, [f.key]: e.target.value } })); }}
+                                                                className={`rounded py-1 px-2 outline-none ${isLight ? 'bg-white border border-gray-300 text-gray-900' : 'bg-black/30 border border-white/20 text-white'}`}
+                                                            />
+                                                        </label>
+                                                    ))}
+                                                </div>
+                                                {addError && (
+                                                    <div className="text-xs text-red-500">{addError}</div>
+                                                )}
+                                                <div className="flex justify-end gap-1.5 pt-1">
+                                                    <button
+                                                        onClick={saveAdd}
+                                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-green-500/20 text-green-500 hover:bg-green-500/30 transition-colors"
+                                                    >
+                                                        <Check size={14} />
+                                                        {tr('save', he ? 'שמור' : 'Save')}
+                                                    </button>
+                                                    <button
+                                                        onClick={cancelAdd}
+                                                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${isLight ? 'bg-gray-200 text-gray-600 hover:bg-gray-300' : 'bg-white/10 text-gray-300 hover:bg-white/20'}`}
+                                                    >
+                                                        <X size={14} />
+                                                        {tr('cancel', he ? 'ביטול' : 'Cancel')}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </li>
+                                    )}
                                     {entries.map((entry) => {
                                         const summary = summarizeChanges(entry.changes);
-                                        const isCreated = entry.source === 'save' || !summary;
+                                        const isManual = entry.source === 'manual';
+                                        const isCreated = entry.source === 'save' || (!isManual && !summary);
                                         const expanded = expandedId === entry.id;
                                         return (
                                             <li key={entry.id} className={`rounded-xl border ${isLight ? 'border-gray-200 bg-gray-50' : 'border-white/10 bg-white/5'} p-3`}>
@@ -562,8 +736,18 @@ export default function ProfileHistoryModal({
                                                     <div className="min-w-0">
                                                         <div className="flex items-center gap-2 flex-wrap">
                                                             <span className="text-sm font-semibold">{fmtDateTime(entry.createdAt)}</span>
-                                                            <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ${isCreated ? 'bg-blue-500/15 text-blue-400' : 'bg-green-500/15 text-green-400'}`}>
-                                                                {isCreated ? tr('historyCreated', he ? 'נוצר' : 'Created') : tr('historyUpdated', he ? 'עודכן' : 'Updated')}
+                                                            <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ${
+                                                                isManual
+                                                                    ? 'bg-purple-500/15 text-purple-400'
+                                                                    : isCreated
+                                                                        ? 'bg-blue-500/15 text-blue-400'
+                                                                        : 'bg-green-500/15 text-green-400'
+                                                            }`}>
+                                                                {isManual
+                                                                    ? tr('historyManual', he ? 'ידני' : 'Manual')
+                                                                    : isCreated
+                                                                        ? tr('historyCreated', he ? 'נוצר' : 'Created')
+                                                                        : tr('historyUpdated', he ? 'עודכן' : 'Updated')}
                                                             </span>
                                                             {entry.edited && (
                                                                 <span className={`text-[10px] px-1.5 py-0.5 rounded ${isLight ? 'bg-gray-200 text-gray-500' : 'bg-white/10 text-gray-400'}`}>

@@ -1,6 +1,5 @@
-
 import { EVENT_TYPES } from '../../constants.js';
-import { getMonthFromDate, getMonthlyAmount, getMonthlyRateForMonth } from './helpers.js';
+import { getMonthFromDate, getMonthlyAmount, getMonthlyRateForMonth, getCalendarYearForMonth } from './helpers.js';
 import { getMonthsBetweenAges } from '../dateUtils.js';
 
 /**
@@ -18,7 +17,7 @@ import { getMonthsBetweenAges } from '../dateUtils.js';
  * @param {number} params.startYear
  * @param {number} params.startMonth
  * 
- * @returns {Object} { history, balanceAtRetirement, totalPrincipal }
+ * @returns {Object} { history, balanceAtRetirement, totalPrincipal, lastMonthIndex, yearlyBreakdown }
  */
 export function calculateAccumulation({
     currentAge,
@@ -38,6 +37,24 @@ export function calculateAccumulation({
     let totalPrincipal = currentSavings; // Track principal for tax basis
     let history = [];
     let currentMonth = 0;
+
+    // Yearly breakdown buckets keyed by calendar year (preserves chronological order)
+    const yearlyMap = new Map();
+    const getOrCreateYearRow = (year, openingBalance, annualRatePct) => {
+        if (!yearlyMap.has(year)) {
+            yearlyMap.set(year, {
+                year,
+                months: 0,
+                startBalance: openingBalance,
+                contributions: 0,
+                interest: 0,
+                oneTimeEvents: 0,
+                endBalance: openingBalance,
+                annualRate: annualRatePct,
+            });
+        }
+        return yearlyMap.get(year);
+    };
 
     // Initial state
     history.push({
@@ -60,11 +77,12 @@ export function calculateAccumulation({
     }));
 
     // Pre-scan for events active at start (Month 0)
+    const balanceBeforeMonth0Events = balance;
     lifeEvents.forEach((event, idx) => {
         if (!event.enabled) return;
-        const { startMonth, endMonth } = eventMonthRanges[idx];
+        const { startMonth: evStart, endMonth } = eventMonthRanges[idx];
         // Skip if no valid start, NaN (corrupted date), or future event
-        if (startMonth === null || isNaN(startMonth) || startMonth > 0) return;
+        if (evStart === null || isNaN(evStart) || evStart > 0) return;
 
         const amount = getMonthlyAmount(event);
         switch (event.type) {
@@ -92,10 +110,21 @@ export function calculateAccumulation({
             default: break;
         }
     });
+    const month0OneTimeDelta = balance - balanceBeforeMonth0Events;
+    if (month0OneTimeDelta !== 0) {
+        const firstYear = startYear ?? new Date().getFullYear();
+        const row0 = getOrCreateYearRow(firstYear, balanceBeforeMonth0Events, annualReturnRate);
+        row0.oneTimeEvents += month0OneTimeDelta;
+        row0.endBalance = balance;
+    }
 
     for (let i = 1; i <= monthsToRetirement; i++) {
         currentMonth++;
         const monthlyRate = getMonthlyRateForMonth(currentMonth, startYear, variableRatesEnabled, variableRates, annualReturnRate, startMonth);
+        const calendarYear = getCalendarYearForMonth(currentMonth, startYear, startMonth);
+        const effectiveAnnualRate = (Math.pow(1 + monthlyRate, 12) - 1) * 100;
+        const yearRow = getOrCreateYearRow(calendarYear, balance, effectiveAnnualRate);
+        const balanceBeforeEvents = balance;
 
         // Apply life events for this month
         lifeEvents.forEach((event, idx) => {
@@ -147,6 +176,8 @@ export function calculateAccumulation({
             }
         });
 
+        const oneTimeDelta = balance - balanceBeforeEvents;
+
         // Interest
         const interest = balance * monthlyRate;
         balance += interest;
@@ -154,8 +185,17 @@ export function calculateAccumulation({
         // Contribution (using active contribution which may have been modified by events).
         // Clamp to 0: a large expense event can make activeMonthlyContribution negative,
         // but a portfolio balance cannot go below zero (bankruptcy).
+        const balanceBeforeContrib = balance;
         balance = Math.max(0, balance + activeMonthlyContribution);
+        const actualContrib = balance - balanceBeforeContrib;
         totalPrincipal = Math.max(0, totalPrincipal + activeMonthlyContribution);
+
+        yearRow.months += 1;
+        yearRow.oneTimeEvents += oneTimeDelta;
+        yearRow.interest += interest;
+        yearRow.contributions += actualContrib;
+        yearRow.endBalance = balance;
+        yearRow.annualRate = effectiveAnnualRate;
 
         if (i % 12 === 0) { // Record yearly for chart data
             history.push({
@@ -170,10 +210,17 @@ export function calculateAccumulation({
         }
     }
 
+    const yearlyBreakdown = Array.from(yearlyMap.values()).map((row) => ({
+        ...row,
+        isPartial: row.months < 12,
+        totalAccumulated: row.endBalance - row.startBalance,
+    }));
+
     return {
         balanceAtRetirement: balance,
         totalPrincipal,
         history,
-        lastMonthIndex: currentMonth
+        lastMonthIndex: currentMonth,
+        yearlyBreakdown,
     };
 }

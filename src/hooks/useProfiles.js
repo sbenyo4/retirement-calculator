@@ -221,6 +221,12 @@ export function useProfiles() {
         return updateProfileHistoryEntry(uid, profileId, versionId, patch);
     }, [uid]);
 
+    const addHistoryEntry = useCallback(async (profileId, entry) => {
+        if (!uid || !profileId || !entry) return null;
+        const limit = await resolveHistoryLimit();
+        return appendProfileHistory(uid, profileId, entry, limit);
+    }, [uid, resolveHistoryLimit]);
+
     const getHistoryLimit = useCallback(() => resolveHistoryLimit(), [resolveHistoryLimit]);
 
     const setHistoryLimit = useCallback(async (value) => {
@@ -234,6 +240,6 @@ export function useProfiles() {
         profiles, saveProfile, updateProfile, renameProfile, deleteProfile,
         lastLoadedProfileId, markProfileAsLoaded, updateProfileInsights,
         profilesLoaded, saveError, clearSaveError,
-        getHistory, deleteHistoryEntry, updateHistoryEntry, getHistoryLimit, setHistoryLimit,
+        getHistory, deleteHistoryEntry, updateHistoryEntry, addHistoryEntry, getHistoryLimit, setHistoryLimit,
     };
 }

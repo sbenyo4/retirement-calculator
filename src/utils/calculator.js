@@ -232,6 +232,7 @@ export function calculateRetirementProjection(inputs, t = null) {
     return {
         history,
         balanceAtRetirement,
+        accumulationYearlyBreakdown: accumResult.yearlyBreakdown || [],
         balanceAtEnd: decumResult.balanceAtEnd,
         ranOutAtAge: decumResult.ranOutAtAge,
         requiredCapitalAtRetirement: decumResult.requiredCapitalPV,

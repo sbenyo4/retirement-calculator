@@ -295,7 +295,7 @@ function MainApp() {
 
   // Custom hooks (must be called unconditionally at top level)
   // Note: profilesLoaded is available but not currently used
-  const { profiles, saveProfile, updateProfile, renameProfile, deleteProfile, lastLoadedProfileId, markProfileAsLoaded, updateProfileInsights, getHistory, deleteHistoryEntry, updateHistoryEntry, getHistoryLimit, setHistoryLimit } = useProfiles();
+  const { profiles, saveProfile, updateProfile, renameProfile, deleteProfile, lastLoadedProfileId, markProfileAsLoaded, updateProfileInsights, getHistory, deleteHistoryEntry, updateHistoryEntry, addHistoryEntry, getHistoryLimit, setHistoryLimit } = useProfiles();
   const [activeProfileId, setActiveProfileId] = useState(lastLoadedProfileId || null);
 
   useEffect(() => {
@@ -1201,9 +1201,11 @@ function MainApp() {
               onClose={() => setShowProfileHistory(false)}
               profileId={activeProfileId}
               profileName={profiles.find(p => p.id === activeProfileId)?.name}
+              profileData={profiles.find(p => p.id === activeProfileId)?.data}
               getHistory={getHistory}
               deleteHistoryEntry={deleteHistoryEntry}
               updateHistoryEntry={updateHistoryEntry}
+              addHistoryEntry={addHistoryEntry}
               getHistoryLimit={getHistoryLimit}
               setHistoryLimit={setHistoryLimit}
               onRestore={handleRestoreVersion}
