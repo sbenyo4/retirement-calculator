@@ -1050,6 +1050,9 @@ export default function InputForm({
                 onSave={(updates) => {
                     setInputs(prev => ({ ...prev, ...updates }));
                 }}
+                onApplyScenario={(scenarioUpdates) => {
+                    setInputs(prev => ({ ...prev, ...scenarioUpdates }));
+                }}
                 inputs={inputs}
                 results={results}
                 language={language}

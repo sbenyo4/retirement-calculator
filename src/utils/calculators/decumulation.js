@@ -231,6 +231,9 @@ export function calculateDecumulation({
 
     let yearlySafeWithdrawal = 0;
     let yearlySurplusWithdrawal = 0;
+    let yearlyGrossWithdrawal = 0;
+    let yearlyNetWithdrawal = 0;
+    let yearlyTaxPaid = 0;
     let recordedDepletion = false;
     let surplusMarketIndex = 1;
     let surplusMarketPeak = 1;
@@ -679,7 +682,11 @@ export function calculateDecumulation({
 
         accumulatedWithdrawals += grossWithdrawal;
         totalNetWithdrawal += netWithdrawal;
-        totalTaxPaid += Math.max(0, grossWithdrawal - netWithdrawal);
+        const monthTaxPaid = Math.max(0, grossWithdrawal - netWithdrawal);
+        totalTaxPaid += monthTaxPaid;
+        yearlyGrossWithdrawal += grossWithdrawal;
+        yearlyNetWithdrawal += netWithdrawal;
+        yearlyTaxPaid += monthTaxPaid;
 
 
         // Required Capital PV Calculation
@@ -803,6 +810,9 @@ export function calculateDecumulation({
                 surplusBucket: enableBuckets ? Math.max(0, surplusBalance) : 0,
                 safeWithdrawal: enableBuckets ? yearlySafeWithdrawal : 0,
                 surplusWithdrawal: enableBuckets ? yearlySurplusWithdrawal : 0,
+                yearlyGrossWithdrawal,
+                yearlyNetWithdrawal,
+                yearlyTaxPaid,
                 safeRefill: enableBuckets ? yearSafeRefill : 0,
                 safeRefillTax: enableBuckets ? yearSafeRefillTax : 0,
                 surplusRatePct: enableBuckets ? pvSurplusAnnualRate : annualReturnRate,
@@ -814,6 +824,9 @@ export function calculateDecumulation({
             });
             yearlySafeWithdrawal = 0;
             yearlySurplusWithdrawal = 0;
+            yearlyGrossWithdrawal = 0;
+            yearlyNetWithdrawal = 0;
+            yearlyTaxPaid = 0;
         }
 
         if (retirementBalance <= 0) {

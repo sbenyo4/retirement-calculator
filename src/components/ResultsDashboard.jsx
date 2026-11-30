@@ -12,7 +12,8 @@ import { SensitivityHeatmapButton, SensitivityHeatmapModal } from './Sensitivity
 import { InflationButton, InflationModal } from './InflationRealityCheck';
 import { PensionIncomeButton, PensionIncomeModal } from './PensionIncomeModal';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
-import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2 } from 'lucide-react';
+import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText } from 'lucide-react';
+import TaxEfficiencyModal from './TaxEfficiencyModal';
 import { useDraggable } from '../hooks/useDraggable';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
@@ -59,6 +60,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     const [showRetirementTargetModal, setShowRetirementTargetModal] = useState(false);
     const [showEndBalanceTargetModal, setShowEndBalanceTargetModal] = useState(false);
     const [showAccumulationBreakdownModal, setShowAccumulationBreakdownModal] = useState(false);
+    const [showTaxEfficiencyModal, setShowTaxEfficiencyModal] = useState(false);
 
     const showAiLoadingSpinner = useDelayedFlag(aiLoading);
 
@@ -430,7 +432,26 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
         return target / Math.pow(1 + realReturn, yearsToRetirement);
     }, [activeResults?.requiredCapitalAtRetirement, inputs?.retirementStartAge, inputs?.currentAge, inputs?.annualReturnRate, inputs?.inflationRate]);
 
-    // Calculate inputs for sensitivity tools (Heatmap/Range)
+    const fiAgeInfo = useMemo(() => {
+        const target = activeResults?.requiredCapitalAtRetirement;
+        const hist = activeResults?.history;
+        if (!target || target <= 0 || !Array.isArray(hist) || hist.length === 0) return null;
+        const curAge = parseFloat(inputs?.currentAge) || 0;
+        const curSav = parseFloat(inputs?.currentSavings) || 0;
+        if (curSav >= target) return { reached: true, already: true, age: curAge };
+
+        const accumPts = hist.filter((h) => h.phase === 'accumulation');
+        for (let i = 1; i < accumPts.length; i++) {
+            const prev = accumPts[i - 1];
+            const curr = accumPts[i];
+            if (prev.balance < target && curr.balance >= target) {
+                const span = curr.balance - prev.balance;
+                const frac = span > 0 ? (target - prev.balance) / span : 0;
+                return { reached: true, already: false, age: prev.age + frac * (curr.age - prev.age) };
+            }
+        }
+        return { reached: false };
+    }, [activeResults?.requiredCapitalAtRetirement, activeResults?.history, inputs?.currentAge, inputs?.currentSavings]);
     // In comparison mode, use the first selected profile/scenario. Fallback to current inputs.
     const sensitivityInputs = useMemo(() => {
         if (!isCompareMode) return inputs;
@@ -1053,14 +1074,35 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                 value={formatCurrency(requiredCapitalAtRetirement)}
                                 subtext={t('toEndWithZero')}
                                 color="text-purple-400"
-                                extraContent={coastFireNumber != null ? (
-                                    <div className="mt-1 pt-1 border-t border-white/10">
-                                        <span className={`text-xs font-medium block ${isLight ? 'text-teal-600' : 'text-teal-400'}`}>
-                                            {language === 'he' ? 'CoastFIRE היום:' : 'CoastFIRE today:'}
-                                        </span>
-                                        <span className={`text-lg font-bold ${isLight ? 'text-teal-600' : 'text-teal-400'}`}>
-                                            {formatCurrency(Math.round(coastFireNumber))}
-                                        </span>
+                                extraContent={(coastFireNumber != null || fiAgeInfo != null) ? (
+                                    <div className="mt-1 pt-1 border-t border-white/10 flex items-end justify-between gap-2">
+                                        {coastFireNumber != null ? (
+                                            <div>
+                                                <span className={`text-xs font-medium block ${isLight ? 'text-teal-600' : 'text-teal-400'}`}>
+                                                    {language === 'he' ? 'CoastFIRE היום:' : 'CoastFIRE today:'}
+                                                </span>
+                                                <span className={`text-lg font-bold ${isLight ? 'text-teal-600' : 'text-teal-400'}`}>
+                                                    {formatCurrency(Math.round(coastFireNumber))}
+                                                </span>
+                                            </div>
+                                        ) : <div />}
+                                        {fiAgeInfo && (
+                                            <div className="text-end">
+                                                <span className={`text-[10px] font-medium block ${isLight ? 'text-purple-600' : 'text-purple-300'}`}>
+                                                    {language === 'he' ? 'עצמאות פיננסית:' : 'FI Age:'}
+                                                </span>
+                                                <span className={`text-xs font-bold tabular-nums ${fiAgeInfo.reached
+                                                    ? (isLight ? 'text-emerald-600' : 'text-emerald-400')
+                                                    : (isLight ? 'text-slate-500' : 'text-gray-400')}`}
+                                                >
+                                                    {fiAgeInfo.reached
+                                                        ? (fiAgeInfo.already
+                                                            ? (language === 'he' ? '✓ הושג' : '✓ Reached')
+                                                            : (language === 'he' ? `גיל ${fiAgeInfo.age.toFixed(1)}` : `Age ${fiAgeInfo.age.toFixed(1)}`))
+                                                        : (language === 'he' ? 'לא עד פרישה' : 'After ret.')}
+                                                </span>
+                                            </div>
+                                        )}
                                     </div>
                                 ) : null}
                             />
@@ -1095,13 +1137,23 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                 extraContent={
                                     <div className="mt-1 pt-1 border-t border-white/10">
                                         {balanceAtRetirement > 0 && (
-                                            <div className="flex items-baseline gap-1 flex-wrap">
-                                                <span className="text-xs text-amber-300 font-medium">
-                                                    {t('withdrawalRateFromPortfolio')}:
-                                                </span>
-                                                <span className="text-sm font-bold text-amber-300">
-                                                    {(((averageGrossWithdrawal || initialGrossWithdrawal) * 12 / balanceAtRetirement) * 100).toFixed(1)}%
-                                                </span>
+                                            <div className="flex items-center justify-between gap-1">
+                                                <div className="flex items-baseline gap-1 flex-wrap">
+                                                    <span className="text-xs text-amber-300 font-medium">
+                                                        {t('withdrawalRateFromPortfolio')}:
+                                                    </span>
+                                                    <span className="text-sm font-bold text-amber-300">
+                                                        {(((averageGrossWithdrawal || initialGrossWithdrawal) * 12 / balanceAtRetirement) * 100).toFixed(1)}%
+                                                    </span>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowTaxEfficiencyModal(true)}
+                                                    className={`p-0.5 rounded transition-colors shrink-0 ${isLight ? 'text-slate-400 hover:text-amber-600 hover:bg-amber-50' : 'text-gray-400 hover:text-amber-300 hover:bg-white/10'}`}
+                                                    title={language === 'he' ? 'דוח מס מצטבר ויעילות משיכות' : 'Cumulative Tax & Withdrawal Efficiency'}
+                                                >
+                                                    <ReceiptText size={13} />
+                                                </button>
                                             </div>
                                         )}
                                         <div className="flex items-baseline gap-1 flex-wrap">
@@ -1296,6 +1348,13 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 results={activeResults}
                 language={language}
                 formatCurrency={formatCurrency}
+            />
+            <TaxEfficiencyModal
+                isOpen={showTaxEfficiencyModal}
+                onClose={() => setShowTaxEfficiencyModal(false)}
+                inputs={inputs}
+                results={activeResults}
+                language={language}
             />
         </div>
     );

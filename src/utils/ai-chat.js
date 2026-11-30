@@ -60,10 +60,24 @@ export function buildChatSystemPrompt(inputs, results, language) {
         pensionAiSection = `\nPENSION AI ANALYSIS (previously generated):\n${pai.summary}${pai.recommendations?.length ? '\nRecommendations: ' + pai.recommendations.join(' | ') : ''}\n`;
     }
 
-    // Bucket strategy
+    // Bucket strategy (full detail: rates, custom safe amount/years, draw mode, refill, risk metrics)
     let bucketText = 'Single portfolio (no bucket strategy)';
     if (inputs.enableBuckets) {
-        bucketText = `Bucket strategy — Safe: ${inputs.bucketSafeRate ?? 0}%, Surplus: ${inputs.bucketSurplusRate ?? 0}%`;
+        const autoCap = Math.min(results?.balanceAtRetirement || 0, results?.safeBucketAutoRequired || 0);
+        const customAmt = inputs.bucketSafeAmount !== null && inputs.bucketSafeAmount !== undefined && inputs.bucketSafeAmount !== ''
+            ? parseFloat(inputs.bucketSafeAmount)
+            : null;
+        const safeAmt = customAmt !== null && !isNaN(customAmt) ? Math.min(results?.balanceAtRetirement || customAmt, Math.max(0, customAmt)) : autoCap;
+        const approxSafeYrs = autoCap > 0 && yearsInRetirement > 0 ? ((safeAmt / autoCap) * yearsInRetirement).toFixed(1) : '?';
+        const drawModeStr = inputs.bucketSafeDrawMode || 'weak';
+        const refillStr = inputs.bucketSafeRefill
+            ? `Refill ON (${inputs.bucketSafeRefillTaxable !== false ? 'taxable' : 'tax-free'})`
+            : 'Refill OFF';
+
+        bucketText = `Bucket strategy — Safe: ${inputs.bucketSafeRate ?? 0}%, Surplus: ${inputs.bucketSurplusRate ?? 0}%, Allocation: ${customAmt !== null && !isNaN(customAmt) ? `Custom ${currency}${Math.round(safeAmt).toLocaleString()} (~${approxSafeYrs} yrs)` : `Auto Max ${currency}${Math.round(autoCap).toLocaleString()}`}, Draw mode: ${drawModeStr}${drawModeStr !== 'first' ? ` (${inputs.bucketSafeWeakOrder || 'chronological'})` : ''}, ${refillStr}`;
+        if (results?.forcedLossSales !== undefined) {
+            bucketText += ` | Max drawdown: -${(results.maxMarketDrawdownPct || 0).toFixed(1)}%, Forced loss sales: ${currency}${Math.round(results.forcedLossSales || 0).toLocaleString()}, Total tax: ${currency}${Math.round(results.totalTaxPaid || 0).toLocaleString()}`;
+        }
         if (inputs.variableRatesEnabled) {
             const safeRates = Object.values(inputs.safeVariableRates || {});
             const surplusRates = Object.values(inputs.surplusVariableRates || {});
@@ -109,11 +123,18 @@ export function buildChatSystemPrompt(inputs, results, language) {
         ? activeEvents.map(e => `  - ${e.title || e.name}: ${currency}${Math.abs(e.amount || e.monthlyChange || 0)}/mo ${(e.amount || e.monthlyChange || 0) < 0 ? '(expense)' : '(income)'}, from ${e.startDate?.year || '?'}${e.endDate?.year ? ` to ${e.endDate.year}` : ''} [${e.type}]`).join('\n')
         : '  None';
 
-    // Crash scenario
+    // Crash scenario (supports both real historical sequences and parametric crashes)
     let crashText = 'None (no crash scenario active)';
     if (inputs.scenarioEnabled && inputs.scenario) {
         const s = inputs.scenario;
-        crashText = `ACTIVE — ${Math.abs(s.crashDepth)}% drop starting ${s.startYear}, ${s.recoveryYears}-year ${s.recoveryShape} recovery at avg ${s.targetAvgRate}%${inputs.enableBuckets ? (s.affectsSafeBucket ? ', safe bucket EXPOSED' : ', safe bucket PROTECTED') : ''}`;
+        const bucketProtect = inputs.enableBuckets ? (s.affectsSafeBucket ? ', safe bucket EXPOSED' : ', safe bucket PROTECTED') : '';
+        if (Array.isArray(s.historicalRates) && s.historicalRates.length > 0) {
+            const endYr = (s.startYear || 0) + s.historicalRates.length - 1;
+            const seqStr = s.historicalRates.map((r) => `${r > 0 ? '+' : ''}${r}%`).join(', ');
+            crashText = `ACTIVE — Historical crash (${s.startYear}–${endYr}, ${s.historicalRates.length} yrs): [${seqStr}]${bucketProtect}`;
+        } else {
+            crashText = `ACTIVE — ${Math.abs(s.crashDepth)}% drop starting ${s.startYear}, ${s.recoveryYears}-year ${s.recoveryShape} recovery at avg ${s.targetAvgRate}%${bucketProtect}`;
+        }
     }
 
     // Tax brackets compact summary

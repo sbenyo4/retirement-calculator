@@ -34,6 +34,7 @@ export default function SafeBucketAmountModal({
     onCancel,
     onPreview,
     onSave,
+    onApplyScenario,
     inputs,
     results,
     language
@@ -53,8 +54,9 @@ export default function SafeBucketAmountModal({
     const [refillEnabled, setRefillEnabled] = useState(false);
     const [refillTaxable, setRefillTaxable] = useState(true);
     const [riskProfile, setRiskProfile] = useState('balanced'); // 'conservative' | 'balanced' | 'aggressive'
-    const [stressCrashId, setStressCrashId] = useState(null); // 'covid' | 'gfc' | 'dotcom' | 'japan' | 'active' | null
+    const [stressCrashId, setStressCrashId] = useState(null); // 'bear2022' | 'gfc' | 'dotcom' | 'japan' | 'active' | null
     const [stressStartYearStr, setStressStartYearStr] = useState(() => String(retirementStartYear));
+    const [appliedScenarioKey, setAppliedScenarioKey] = useState(null);
 
     // Freeze non-bucket inputs while modal is open so live `onPreview` updates
     // don't bounce back through `inputs` and double-trigger heavy curve/sweep memos.
@@ -1222,6 +1224,32 @@ export default function SafeBucketAmountModal({
                                                 : (isHe ? `פרישה ${crashYearDelta}` : `ret ${crashYearDelta}`)}
                                         </button>
                                     )}
+                                    {stressCrashId && activeStressPreset && onApplyScenario && (() => {
+                                        const curKey = `${stressCrashId}-${effectiveStressStartYear}`;
+                                        const isApplied = appliedScenarioKey === curKey;
+                                        return (
+                                            <button
+                                                type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => {
+                                                    onApplyScenario({
+                                                        scenarioEnabled: true,
+                                                        scenario: buildCrashScenario(activeStressPreset, effectiveStressStartYear),
+                                                    });
+                                                    setAppliedScenarioKey(curKey);
+                                                }}
+                                                title={isHe ? 'החל משבר זה על התרחיש הראשי במחשבון' : 'Apply this crash to the main calculator'}
+                                                className={`inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-md transition-colors whitespace-nowrap ${isApplied
+                                                    ? (isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300')
+                                                    : (isLight ? 'bg-rose-100 text-rose-700 hover:bg-rose-200' : 'bg-rose-500/20 text-rose-200 hover:bg-rose-500/30')}`}
+                                            >
+                                                <Check size={10} />
+                                                {isApplied
+                                                    ? (isHe ? 'הוחל במחשבון' : 'Applied')
+                                                    : (isHe ? 'החל על המחשבון' : 'Apply to Calc')}
+                                            </button>
+                                        );
+                                    })()}
                                     {stressCrashId && (
                                         <button
                                             type="button"

@@ -116,12 +116,49 @@ export const generateInsightPrompt = (inputs, results, language) => {
         }
     }
 
-    // Handle Bucket Strategy
+    // Handle Bucket Strategy (including custom Safe Bucket amount/years, draw mode, refill, and risk metrics)
     let bucketRatesText = "";
     if (inputs.enableBuckets) {
+        const retYears = Math.max(0, (parseFloat(inputs.retirementEndAge) || 0) - (parseFloat(inputs.retirementStartAge) || 0));
+        const autoReq = results?.safeBucketAutoRequired || 0;
+        const retBal = results?.balanceAtRetirement || 0;
+        const autoCap = Math.min(retBal, autoReq);
+        const customAmt = inputs.bucketSafeAmount !== null && inputs.bucketSafeAmount !== undefined && inputs.bucketSafeAmount !== ''
+            ? parseFloat(inputs.bucketSafeAmount)
+            : null;
+        const safeAmt = customAmt !== null && !isNaN(customAmt) ? Math.min(retBal, Math.max(0, customAmt)) : autoCap;
+        const approxSafeYears = autoCap > 0 && retYears > 0 ? ((safeAmt / autoCap) * retYears).toFixed(1) : '?';
+        const drawModeLabels = {
+            weak: 'Weak years (draw Safe when Surplus return < Safe rate)',
+            negative: 'Down years only (draw Safe when Surplus return < 0%)',
+            drawdown: 'Below peak / Drawdown (draw Safe while Surplus market index is below High-Water Mark)',
+            first: 'Always Safe first (classic 2-bucket draw from Safe until depleted)',
+        };
+        const drawModeDesc = drawModeLabels[inputs.bucketSafeDrawMode] || drawModeLabels.weak;
+        const weakOrderDesc = inputs.bucketSafeDrawMode !== 'first'
+            ? (inputs.bucketSafeWeakOrder === 'weakest' ? 'Weakest years first' : 'Chronological order')
+            : 'N/A';
+        const refillDesc = inputs.bucketSafeRefill
+            ? `ENABLED (${inputs.bucketSafeRefillTaxable !== false ? 'Taxable — capital gains tax on profit sold' : 'Tax-free track switch'})`
+            : 'Disabled (one-time Safe Bucket cushion)';
+
         bucketRatesText += `\n    - Withdrawal Strategy: Bucket Strategy (Two-bucket approach)`;
         bucketRatesText += `\n    - Safe Bucket Rate: ${inputs.bucketSafeRate || 0}%`;
         bucketRatesText += `\n    - Surplus/Growth Bucket Rate: ${inputs.bucketSurplusRate || 0}%`;
+        bucketRatesText += `\n    - Safe Bucket Allocation: ${customAmt !== null && !isNaN(customAmt) ? `Custom ${currency}${Math.round(safeAmt).toLocaleString()} (~${approxSafeYears} of ${retYears.toFixed(1)} retirement yrs)` : `Auto Max Required ${currency}${Math.round(autoCap).toLocaleString()} (full ${retYears.toFixed(1)} yrs)`}`;
+        bucketRatesText += `\n    - Safe Bucket Draw Mode: ${drawModeDesc}${inputs.bucketSafeDrawMode !== 'first' ? ` | Overflow order: ${weakOrderDesc}` : ''}`;
+        bucketRatesText += `\n    - Annual Safe Bucket Refill (in good/peak years): ${refillDesc}`;
+        if (results) {
+            if (typeof results.maxMarketDrawdownPct === 'number') {
+                bucketRatesText += `\n    - Portfolio Max Market Drawdown: -${results.maxMarketDrawdownPct.toFixed(1)}%`;
+            }
+            if (typeof results.forcedLossSales === 'number') {
+                bucketRatesText += `\n    - Forced Surplus Sales Below Peak (Loss Sales): ${currency}${Math.round(results.forcedLossSales).toLocaleString()}`;
+            }
+            if (typeof results.totalTaxPaid === 'number' && results.totalTaxPaid > 0) {
+                bucketRatesText += `\n    - Total Retirement Capital Gains Tax Paid: ${currency}${Math.round(results.totalTaxPaid).toLocaleString()}${results.totalRefillTaxPaid > 0 ? ` (includes Refill tax: ${currency}${Math.round(results.totalRefillTaxPaid).toLocaleString()})` : ''}`;
+            }
+        }
         if (inputs.variableRatesEnabled) {
             const safeRates = Object.values(inputs.safeVariableRates || {});
             const surplusRates = Object.values(inputs.surplusVariableRates || {});
@@ -197,14 +234,20 @@ export const generateInsightPrompt = (inputs, results, language) => {
         sensitivityText = "Data unavailable";
     }
 
-    // Format Crash Scenario
+    // Format Crash Scenario (supports both real historical sequences and parametric crashes)
     let crashScenarioText = "None (base case — no market crash simulated)";
     if (inputs.scenarioEnabled && inputs.scenario) {
         const s = inputs.scenario;
         const bucketNote = inputs.enableBuckets
             ? (s.affectsSafeBucket ? " Affects BOTH safe and surplus buckets." : " Affects surplus bucket only (safe bucket protected).")
             : "";
-        crashScenarioText = `ACTIVE — Market crash scenario is enabled:\n    - Crash Start Year: ${s.startYear}\n    - Crash Depth: ${s.crashDepth}%\n    - Recovery Period: ${s.recoveryYears} years (${s.recoveryShape} recovery)\n    - Recovery Mode: ${s.recoveryMode === 'rate' ? `Target avg rate of ${s.targetAvgRate}% during recovery` : 'Recover to original value'}\n    -${bucketNote || ' No bucket strategy active.'}`;
+        if (Array.isArray(s.historicalRates) && s.historicalRates.length > 0) {
+            const endYr = (s.startYear || 0) + s.historicalRates.length - 1;
+            const seqStr = s.historicalRates.map((r) => `${r > 0 ? '+' : ''}${r}%`).join(', ');
+            crashScenarioText = `ACTIVE — Real historical market crash sequence:\n    - Years: ${s.startYear}–${endYr} (${s.historicalRates.length} years)\n    - Annual Returns Sequence: [${seqStr}]\n    -${bucketNote || ' No bucket strategy active.'}`;
+        } else {
+            crashScenarioText = `ACTIVE — Market crash scenario is enabled:\n    - Crash Start Year: ${s.startYear}\n    - Crash Depth: ${s.crashDepth}%\n    - Recovery Period: ${s.recoveryYears} years (${s.recoveryShape} recovery)\n    - Recovery Mode: ${s.recoveryMode === 'rate' ? `Target avg rate of ${s.targetAvgRate}% during recovery` : 'Recover to original value'}\n    -${bucketNote || ' No bucket strategy active.'}`;
+        }
     }
 
     // Format Pension Sources — enriched

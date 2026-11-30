@@ -433,6 +433,14 @@ export const generatePrompt = (inputs) => {
     - **Bucket Strategy Enabled**: Yes
     - Bucket Safe Rate (Yield): ${inputs.bucketSafeRate}%
     - Bucket Surplus Rate (Growth): ${inputs.bucketSurplusRate}%
+    - Safe Bucket Allocation: ${inputs.bucketSafeAmount !== null && inputs.bucketSafeAmount !== undefined && inputs.bucketSafeAmount !== '' ? `Custom ${inputs.bucketSafeAmount}` : 'Auto (Full required capital)'}
+    - Safe Bucket Draw Mode: ${inputs.bucketSafeDrawMode || 'weak'}${inputs.bucketSafeDrawMode !== 'first' ? ` (${inputs.bucketSafeWeakOrder || 'chronological'})` : ''}
+    - Annual Refill in Good Years: ${inputs.bucketSafeRefill ? `Yes (${inputs.bucketSafeRefillTaxable !== false ? 'taxable' : 'tax-free'})` : 'No'}
+    ` : ''}
+    ${inputs.scenarioEnabled && inputs.scenario ? `
+    - **Market Crash Scenario Active**: Start Year ${inputs.scenario.startYear}${Array.isArray(inputs.scenario.historicalRates) && inputs.scenario.historicalRates.length > 0
+        ? `, Historical Annual Returns: [${inputs.scenario.historicalRates.map(r => `${r > 0 ? '+' : ''}${r}%`).join(', ')}]`
+        : `, Crash Depth ${inputs.scenario.crashDepth}%, Recovery ${inputs.scenario.recoveryYears} yrs (${inputs.scenario.recoveryShape})`}${inputs.enableBuckets ? (inputs.scenario.affectsSafeBucket ? ', Safe Bucket Exposed' : ', Safe Bucket Protected') : ''}
     ` : ''}
 
     Specific Calculation Instructions:
