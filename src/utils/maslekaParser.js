@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { normalizeDateToISO } from './dateUtils.js';
 
 const PRODUCTS_SHEET = 'פרטי המוצרים שלי';
 
@@ -356,7 +357,7 @@ export function parseMaslekaWorkbook(arrayBuffer, manualAsOfDate = '') {
                 monthlyDeposits: employeeDeposit + employerDeposit,
                 feesFromDeposits: numberValue(getRowValue(row, indexByHeader, HEADERS.feesFromDeposits)),
                 feesFromBalance: numberValue(getRowValue(row, indexByHeader, HEADERS.feesFromBalance)),
-                dataDate: textValue(getRowValue(row, indexByHeader, HEADERS.dataDate))
+                dataDate: normalizeDateToISO(getRowValue(row, indexByHeader, HEADERS.dataDate)) || textValue(getRowValue(row, indexByHeader, HEADERS.dataDate))
             };
         })
         .filter(product => product.currentBalance > 0 || product.projectedWithContribBalance > 0 || product.projectedNoContribBalance > 0);

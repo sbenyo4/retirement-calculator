@@ -57,6 +57,8 @@ import {
 } from '../utils/pensionCalculator';
 import { FiscalUpdateModal } from './FiscalUpdateModal';
 import { CustomSelect } from './common/CustomSelect';
+import { LocalizedDateInput } from './common/LocalizedDateInput';
+import { formatDisplayDate, normalizeDateToISO } from '../utils/dateUtils';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
 
@@ -116,10 +118,11 @@ function getTodayDateString() {
 
 function formatCurrentAssetDate(dateString, language) {
     if (!dateString) return '';
-
-    const [year, month, day] = String(dateString).split('-').map(Number);
+    const iso = normalizeDateToISO(dateString);
+    if (!iso) return String(dateString);
+    const [year, month, day] = iso.split('-').map(Number);
     const date = new Date(year, (month || 1) - 1, day || 1);
-    if (isNaN(date.getTime())) return dateString;
+    if (isNaN(date.getTime())) return String(dateString);
 
     return new Intl.DateTimeFormat(language === 'he' ? 'he-IL' : 'en-US', {
         day: 'numeric',
@@ -2462,11 +2465,12 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                     <label className={`text-[11px] ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
                                         {language === 'he' ? 'נכון לתאריך' : 'As of'}
                                     </label>
-                                    <input
-                                        type="date"
+                                    <LocalizedDateInput
                                         value={maslekaAsOfDate}
-                                        onChange={(e) => updateMaslekaAsOfDate(e.target.value)}
-                                        className={`rounded-lg border px-2 py-1 text-xs ${isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-black/20 border-white/20 text-white'}`}
+                                        onChange={(val) => updateMaslekaAsOfDate(val)}
+                                        language={language}
+                                        isLight={isLight}
+                                        className={`shrink-0 rounded-lg border px-2 py-1 text-xs ${isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-black/20 border-white/20 text-white'}`}
                                     />
                                     <input
                                         ref={maslekaFileInputRef}
@@ -2507,7 +2511,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                             </div>
                                             <div className={`rounded-lg p-2 ${isLight ? 'bg-slate-50' : 'bg-white/5'}`}>
                                                 <div className={isLight ? 'text-slate-500' : 'text-gray-400'}>{language === 'he' ? 'נכונות' : 'As of'}</div>
-                                                <div className="font-semibold">{maslekaDisplaySummary.asOfDate || '—'}</div>
+                                                <div className="font-semibold" dir="ltr">{maslekaDisplaySummary.asOfDate ? formatDisplayDate(maslekaDisplaySummary.asOfDate, language) : '—'}</div>
                                             </div>
                                             <div className={`rounded-lg p-2 ${isLight ? 'bg-slate-50' : 'bg-white/5'}`}>
                                                 <div className={isLight ? 'text-slate-500' : 'text-gray-400'}>{language === 'he' ? 'מוצרים' : 'Products'}</div>
@@ -2554,7 +2558,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                                 <div className={`flex-1 rounded-lg px-3 py-2.5 space-y-1.5 ${isLight ? 'bg-sky-50 border border-sky-100' : 'bg-sky-500/10 border border-sky-500/20'}`}>
                                                     <div className="flex items-center justify-between gap-1">
                                                         <div className={`text-[10px] font-semibold uppercase tracking-wide ${isLight ? 'text-sky-500' : 'text-sky-400'}`}>{language === 'he' ? 'ללא הפקדות' : 'No deposits'}</div>
-                                                        {maslekaDisplaySummary.asOfDate && <div className={`text-[9px] tabular-nums ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>{maslekaDisplaySummary.asOfDate}</div>}
+                                                        {maslekaDisplaySummary.asOfDate && <div className={`text-[9px] tabular-nums ${isLight ? 'text-slate-400' : 'text-gray-500'}`} dir="ltr">{formatDisplayDate(maslekaDisplaySummary.asOfDate, language)}</div>}
                                                     </div>
                                                     {maslekaDisplaySummary.total.projectedNoContribAnnuity > 0 ? (
                                                         <div>

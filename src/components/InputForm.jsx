@@ -7,6 +7,7 @@ import { SIMULATION_TYPES } from '../utils/simulation-calculator';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
 import { Calculator, Sparkles, Split, Dices, Cpu, Server, Bot, Eye, Settings, X, Check, Calendar, TrendingUp, TrendingDown, Coins, BarChart3, Landmark, PiggyBank, Wallet, Activity, Layers, ShieldCheck, Gem, Target, ClipboardList, PlusCircle, Clock, SlidersHorizontal } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
+import { LocalizedDateInput } from './common/LocalizedDateInput';
 import LifeEventsManager from './LifeEventsManager';
 import VariableRatesModal from './VariableRatesModal';
 import ScenarioModal from './ScenarioModal';
@@ -620,18 +621,20 @@ export default function InputForm({
                                 onChange={handleChange}
                                 prefix={currency}
                                 icon={<Coins size={14} />}
+                                extraContent={
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowTaxExemptRow(v => !v)}
+                                        className={`absolute ${language === 'he' ? 'left-5' : 'right-1.5'} top-1/2 -translate-y-1/2 p-0.5 rounded transition-colors ${(parseFloat(inputs.taxExemptSavings) || 0) > 0
+                                            ? 'text-emerald-400 hover:text-emerald-300'
+                                            : (isLight ? 'text-gray-400 hover:text-gray-600' : 'text-gray-500 hover:text-gray-300')}`}
+                                        title={language === 'he' ? 'הון פטור ממס מתוך החיסכון (קרן השתלמות)' : 'Tax-exempt portion of savings (e.g. Keren Hishtalmut)'}
+                                    >
+                                        <ShieldCheck size={13} />
+                                    </button>
+                                }
                                 titleActions={
                                     <>
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowTaxExemptRow(v => !v)}
-                                            className={`p-1 hover:bg-white/10 rounded transition-colors ${(parseFloat(inputs.taxExemptSavings) || 0) > 0
-                                                ? 'text-emerald-400 hover:text-emerald-300'
-                                                : (isLight ? 'text-gray-400 hover:text-gray-600' : 'text-gray-500 hover:text-gray-300')}`}
-                                            title={language === 'he' ? 'הון פטור ממס מתוך החיסכון (קרן השתלמות)' : 'Tax-exempt portion of savings (e.g. Keren Hishtalmut)'}
-                                        >
-                                            <ShieldCheck size={14} />
-                                        </button>
                                         {showNeededTodayBtn && (
                                             <button
                                                 onClick={() => {
@@ -1216,6 +1219,27 @@ export default function InputForm({
                                 {prefix}
                             </span>
                         )}
+                        {type === 'date' ? (
+                            <LocalizedDateInput
+                                name={name}
+                                value={value}
+                                onChange={(val, e) => onChange?.(e || { target: { name, value: val } })}
+                                language={language}
+                                disabled={disabled}
+                                isLight={isLight}
+                                className={`w-full rounded-lg py-1 px-2 text-xs transition-all ${error
+                                    ? 'border-red-500 focus:ring-red-500'
+                                    : ''
+                                    } ${disabled
+                                        ? (isLight
+                                            ? 'bg-gray-100 border border-gray-200 text-gray-500 cursor-not-allowed'
+                                            : 'bg-white/5 border border-white/20 text-gray-400 cursor-not-allowed')
+                                        : (isLight
+                                            ? 'bg-white border border-gray-300 text-gray-900'
+                                            : 'bg-black/20 border border-white/50 text-white')
+                                    } ${disabledStyle ? 'opacity-50 grayscale' : ''}`}
+                            />
+                        ) : (
                         <input
                             type={type}
                             name={name}
@@ -1236,6 +1260,7 @@ export default function InputForm({
                                         : 'bg-black/20 border border-white/50 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500')
                                 } ${disabledStyle ? 'opacity-50 grayscale' : ''} ${richContent ? 'text-transparent' : ''}`}
                         />
+                        )}
                         {richContent && (
                             <div className="absolute inset-0 flex items-center px-2 pointer-events-none">
                                 {richContent}

@@ -130,7 +130,7 @@ input[type="number"] {
       opacity: 1;
     }
 
-    [dir="rtl"] input[type="date"] {
+    [dir="rtl"] input[type="date"]:not(.localized-date-native) {
       text-align: right;
       padding-left: 24px !important;
     }

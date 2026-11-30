@@ -677,7 +677,7 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
                                             {lastBackupAt && (
                                                 <p className={`text-[11px] mt-1 font-medium ${isLight ? 'text-emerald-700' : 'text-emerald-400/90'}`}>
                                                     {language === 'he' ? 'גיבוי אחרון: ' : 'Last backup: '}
-                                                    {new Date(lastBackupAt).toLocaleString(language === 'he' ? 'he-IL' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' })}
+                                                    {new Date(lastBackupAt).toLocaleString(language === 'he' ? 'he-IL' : 'en-US', { dateStyle: 'short', timeStyle: 'short' })}
                                                 </p>
                                             )}
                                         </div>

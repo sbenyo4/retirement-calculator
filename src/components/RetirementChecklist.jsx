@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { formatCurrency } from '../utils/formatters';
 import { getProjectedAgeDate } from '../utils/dateUtils';
+import { LocalizedDateInput } from './common/LocalizedDateInput';
 import { generateRetirementChecklistInsights, applyChecklistDiff, explainChecklistItem, generateChecklistOverview, localizeAiError } from '../utils/ai-calculator';
 import { getChatResponse } from '../utils/ai-chat';
 import { useAuth } from '../contexts/AuthContext';
@@ -1329,8 +1330,13 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                                         <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{isHe ? 'ימים' : 'days'}</span>
                                     </div>
                                 ) : (
-                                    <input type="date" value={reminderDate} onChange={e => setReminderDate(e.target.value)}
-                                        className={`w-full text-xs px-2 py-1 rounded border outline-none ${isLight ? 'border-slate-200 bg-white text-slate-700' : 'border-white/20 bg-white/10 text-gray-200'}`} />
+                                    <LocalizedDateInput
+                                        value={reminderDate}
+                                        onChange={val => setReminderDate(val)}
+                                        language={isHe ? 'he' : 'en'}
+                                        isLight={isLight}
+                                        className={`w-full text-xs px-2 py-1 rounded border ${isLight ? 'border-slate-200 bg-white text-slate-700' : 'border-white/20 bg-white/10 text-gray-200'}`}
+                                    />
                                 )}
                             </div>
                             <div>

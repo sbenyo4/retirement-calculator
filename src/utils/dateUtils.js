@@ -68,3 +68,86 @@ export const getProjectedYear = (targetAge, currentAge, birthdate, isAgeManual =
     const projectedDate = getProjectedAgeDate(targetAge, currentAge, birthdate, isAgeManual);
     return projectedDate ? projectedDate.getFullYear() : null;
 };
+
+/**
+ * Normalizes a date value (ISO YYYY-MM-DD, Israeli DD/MM/YYYY or DD.MM.YYYY,
+ * Excel serial number, or Date instance) into canonical ISO `YYYY-MM-DD`.
+ * Returns '' if invalid or empty.
+ */
+export const normalizeDateToISO = (value) => {
+    if (value === null || value === undefined || value === '') return '';
+
+    if (value instanceof Date) {
+        if (isNaN(value.getTime())) return '';
+        const y = value.getFullYear();
+        const m = String(value.getMonth() + 1).padStart(2, '0');
+        const d = String(value.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }
+
+    // Excel serial date number (e.g. 46154 -> 2026-05-12)
+    if (typeof value === 'number' && Number.isFinite(value) && value > 20000 && value < 100000) {
+        const utcMs = Math.round((value - 25569) * 86400 * 1000);
+        const dt = new Date(utcMs);
+        if (!isNaN(dt.getTime())) {
+            const y = dt.getUTCFullYear();
+            const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+            const d = String(dt.getUTCDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+    }
+
+    const str = String(value).trim();
+    if (!str) return '';
+
+    // Numeric string Excel serial
+    if (/^\d{5}(\.\d+)?$/.test(str)) {
+        return normalizeDateToISO(parseFloat(str));
+    }
+
+    // ISO YYYY-MM-DD (optionally followed by T...)
+    const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/);
+    if (isoMatch) {
+        const y = Number(isoMatch[1]);
+        const m = Number(isoMatch[2]);
+        const d = Number(isoMatch[3]);
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+            return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        }
+    }
+
+    // DD/MM/YYYY or DD.MM.YYYY or DD-MM-YYYY (Israeli / European format)
+    const dmyMatch = str.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/);
+    if (dmyMatch) {
+        const first = Number(dmyMatch[1]);
+        const second = Number(dmyMatch[2]);
+        let year = Number(dmyMatch[3]);
+        if (year < 100) year += year >= 70 ? 1900 : 2000;
+        // Default to DD/MM/YYYY; if second > 12 and first <= 12, it was MM/DD/YYYY
+        let day = first;
+        let month = second;
+        if (second > 12 && first <= 12) {
+            month = first;
+            day = second;
+        }
+        if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+            return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        }
+    }
+
+    return '';
+};
+
+/**
+ * Formats any date value according to app language:
+ * - Hebrew ('he'): DD/MM/YYYY (or DD/MM/YY when short=true)
+ * - English ('en'): MM/DD/YYYY (or MM/DD/YY when short=true)
+ */
+export const formatDisplayDate = (value, language = 'he', { short = false } = {}) => {
+    if (value === null || value === undefined || value === '') return '';
+    const iso = normalizeDateToISO(value);
+    if (!iso) return String(value);
+    const [y, m, d] = iso.split('-');
+    const yr = short ? y.slice(-2) : y;
+    return language === 'he' ? `${d}/${m}/${yr}` : `${m}/${d}/${yr}`;
+};

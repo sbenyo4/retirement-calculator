@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getMonthsBetweenAges, getProjectedAgeDate, getProjectedYear } from './dateUtils';
+import { getMonthsBetweenAges, getProjectedAgeDate, getProjectedYear, normalizeDateToISO, formatDisplayDate } from './dateUtils';
 
 describe('getProjectedYear', () => {
     it('returns null for null targetAge', () => {
@@ -62,5 +62,21 @@ describe('getMonthsBetweenAges', () => {
     it('maps quarter-age fractions to whole months', () => {
         expect(getMonthsBetweenAges(53, 53.75)).toBe(9);
         expect(getMonthsBetweenAges(53.75, 54)).toBe(3);
+    });
+});
+
+describe('normalizeDateToISO & formatDisplayDate', () => {
+    it('normalizes ISO, DD/MM/YYYY, DD.MM.YYYY and Excel serial dates to YYYY-MM-DD', () => {
+        expect(normalizeDateToISO('2026-11-30')).toBe('2026-11-30');
+        expect(normalizeDateToISO('30/11/2026')).toBe('2026-11-30');
+        expect(normalizeDateToISO('05.03.2026')).toBe('2026-03-05');
+        expect(normalizeDateToISO(46356)).toBe('2026-11-30');
+    });
+
+    it('formats DD/MM/YYYY in Hebrew and MM/DD/YYYY in English', () => {
+        expect(formatDisplayDate('2026-05-12', 'he')).toBe('12/05/2026');
+        expect(formatDisplayDate('2026-05-12', 'en')).toBe('05/12/2026');
+        expect(formatDisplayDate('12/05/2026', 'he')).toBe('12/05/2026');
+        expect(formatDisplayDate('12/05/2026', 'en')).toBe('05/12/2026');
     });
 });

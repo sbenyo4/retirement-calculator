@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { ToggleLeft, ToggleRight, Trash2, MessageSquare, Bell, Save, TrendingUp, Lock, Unlock, RefreshCw } from 'lucide-react';
 import { silenceReminder, nextOccurrenceOf, nextOccurrenceByInterval } from '../../hooks/useReminders';
 import { toMonthly, withReminderPausedState, effectiveIsFixed } from './budgetUtils';
+import { LocalizedDateInput } from '../common/LocalizedDateInput';
 
 export function BudgetItemRow({ item, isHe, isLight, currency, t, onChange, onDelete, onToggleEnabled, projFactor, showInflation, extraActionButton: _extraActionButton, labelAdornment, currentAge, retirementEndAge }) {
     const [editingLabel, setEditingLabel] = useState(false);
@@ -264,8 +265,13 @@ export function BudgetItemRow({ item, isHe, isLight, currency, t, onChange, onDe
                                     <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{isHe ? 'ימים' : 'days'}</span>
                                 </div>
                             ) : (
-                                <input type="date" value={reminderDate} onChange={e => setReminderDate(e.target.value)}
-                                    className={`w-full text-xs px-2 py-1 rounded border outline-none ${isLight ? 'border-slate-200 bg-white text-slate-700' : 'border-white/20 bg-white/10 text-gray-200'}`} />
+                                <LocalizedDateInput
+                                    value={reminderDate}
+                                    onChange={val => setReminderDate(val)}
+                                    language={isHe ? 'he' : 'en'}
+                                    isLight={isLight}
+                                    className={`w-full text-xs px-2 py-1 rounded border ${isLight ? 'border-slate-200 bg-white text-slate-700' : 'border-white/20 bg-white/10 text-gray-200'}`}
+                                />
                             )}
                         </div>
                         <div>

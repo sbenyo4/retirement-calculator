@@ -3,6 +3,8 @@ import { Bell, BellRing, X, Clock, Trash2, FileText, Plus, Pencil, Save, Refresh
 import { useReminders, syncComponentReminders, silenceReminder, updateReminderInSession, nextOccurrenceOf, nextOccurrenceByInterval } from '../hooks/useReminders';
 import { useAuth } from '../contexts/AuthContext';
 import { setGeneralReminders } from '../utils/db';
+import { LocalizedDateInput } from './common/LocalizedDateInput';
+import { formatDisplayDate } from '../utils/dateUtils';
 
 const isLifeEventSource = (source) => typeof source === 'string' && (source === 'lifeEvents' || source.startsWith('lifeEvents:'));
 const SHOW_LEGACY_FUTURE_GROUP = false;
@@ -107,9 +109,7 @@ export function ReminderBell({ id, t: _t, language, isLight, activeProfileId }) 
     const hasDue = visibleDueCount > 0;
 
     function formatDate(dateStr) {
-        if (!dateStr) return '';
-        const [y, m, d] = dateStr.split('-');
-        return isHe ? `${d}/${m}/${y}` : `${m}/${d}/${y}`;
+        return formatDisplayDate(dateStr, isHe ? 'he' : 'en');
     }
 
     function sourceLabel(source) {
@@ -409,11 +409,12 @@ export function ReminderBell({ id, t: _t, language, isLight, activeProfileId }) 
                                             <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{isHe ? 'ימים' : 'days'}</span>
                                         </div>
                                     ) : (
-                                        <input
-                                            type="date"
-                                            className={`w-full px-2 py-2 text-xs rounded-lg border outline-none ${isLight ? 'bg-white border-slate-200' : 'bg-slate-800 border-white/10 text-white'}`}
+                                        <LocalizedDateInput
+                                            language={isHe ? 'he' : 'en'}
+                                            isLight={isLight}
+                                            className={`w-full px-2 py-2 text-xs rounded-lg border ${isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-slate-800 border-white/10 text-white'}`}
                                             value={form.date}
-                                            onChange={e => setForm(f => ({ ...f, date: e.target.value }))}
+                                            onChange={val => setForm(f => ({ ...f, date: val }))}
                                         />
                                     )}
                                 </div>
@@ -532,11 +533,12 @@ function ReminderRow({ r, isLight, isHe, formatDate, sourceLabel, onConfirm, onD
                                 </div>
                             )
                         ) : (
-                            <input
-                                type="date"
+                            <LocalizedDateInput
+                                language={isHe ? 'he' : 'en'}
+                                isLight={isLight}
                                 value={editForm.date}
-                                onChange={e => setEditForm(prev => ({ ...prev, date: e.target.value }))}
-                                className={`w-full px-2 py-2 text-xs rounded-lg border outline-none ${isLight ? 'bg-white border-slate-200' : 'bg-slate-800 border-white/10 text-white'}`}
+                                onChange={val => setEditForm(prev => ({ ...prev, date: val }))}
+                                className={`w-full px-2 py-2 text-xs rounded-lg border ${isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-slate-800 border-white/10 text-white'}`}
                             />
                         )}
                         <label className={`text-[10px] font-bold uppercase tracking-wider ${isLight ? 'text-slate-400' : 'text-gray-500'} pt-1`}>{isHe ? 'טקסט התזכורת' : 'Reminder text'}</label>
