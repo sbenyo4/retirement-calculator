@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { calculateCapitalDuration, calculateIncomeAtAge, calculateRetirementIncomeSummary, projectCurrentPensionSource } from './pensionCalculator';
+import { calculateCapitalDuration, calculateIncomeAtAge, calculatePensionTax, calculateRetirementIncomeSummary, projectCurrentPensionSource } from './pensionCalculator';
+import { calculateRetirementProjection } from './calculator';
 
 describe('calculateCapitalDuration', () => {
     it('returns Infinity when return rate sustains the withdrawal (capital never depletes)', () => {
@@ -278,5 +279,66 @@ describe('calculateRetirementIncomeSummary calculated sources', () => {
         expect(summary.milestones.find(milestone => milestone.age === 67).income.sources).toEqual([]);
         expect(summary.milestones.find(milestone => milestone.age === 70).income.sources.map(source => source.id)).toContain('ni-window');
         expect(summary.milestones.find(milestone => milestone.age === 72).income.sources).toEqual([]);
+    });
+});
+
+describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
+    it('does not apply Pshur 57.5% exemption before official retirement age and applies credit points', () => {
+        const early = calculatePensionTax(12_000, 0, null, 53, 67);
+        const official = calculatePensionTax(12_000, 0, null, 67, 67);
+
+        expect(early.isPensionAge).toBe(false);
+        expect(early.exemptionAmount).toBe(0);
+        expect(early.creditPointsDiscount).toBeGreaterThan(0);
+        expect(early.taxMonthly).toBeLessThan(early.grossTaxMonthly);
+
+        expect(official.isPensionAge).toBe(true);
+        expect(official.exemptionAmount).toBeGreaterThan(0);
+        expect(official.taxMonthly).toBeLessThan(early.taxMonthly);
+    });
+
+    it('reduces capital gains tax proportionally with taxExemptSavings (Keren Hishtalmut)', () => {
+        const baseInputs = {
+            currentAge: 45,
+            retirementStartAge: 55,
+            retirementEndAge: 75,
+            currentSavings: 1_000_000,
+            monthlyContribution: 0,
+            monthlyNetIncomeDesired: 10_000,
+            annualReturnRate: 6,
+            taxRate: 25,
+            inflationRate: 0,
+        };
+        const fullyTaxable = calculateRetirementProjection({ ...baseInputs, taxExemptSavings: 0 });
+        const halfExempt = calculateRetirementProjection({ ...baseInputs, taxExemptSavings: 500_000 });
+        const fullyExempt = calculateRetirementProjection({ ...baseInputs, taxExemptSavings: 1_000_000 });
+
+        expect(fullyExempt.totalTaxPaid).toBe(0);
+        expect(halfExempt.totalTaxPaid).toBeLessThan(fullyTaxable.totalTaxPaid);
+        expect(halfExempt.balanceAtEnd).toBeGreaterThan(fullyTaxable.balanceAtEnd);
+    });
+
+    it('integrates net pension & NI into main projection only when includePensionInProjection is enabled', () => {
+        const baseInputs = {
+            currentAge: 50,
+            retirementStartAge: 60,
+            retirementEndAge: 80,
+            currentSavings: 2_000_000,
+            monthlyContribution: 0,
+            monthlyNetIncomeDesired: 15_000,
+            annualReturnRate: 5,
+            taxRate: 25,
+            inflationRate: 0,
+            pensionOfficialRetirementAge: 67,
+            pensionIncomeSources: [
+                { id: 'p1', type: 'pension', name: 'פנסיה', amount: 8_000, startAge: 67, endAge: null, isTaxable: true, enabled: true },
+                { id: 'ni', type: 'nationalInsurance', name: 'ביטוח לאומי', amount: 2_700, startAge: 67, endAge: null, isTaxable: false, enabled: true, autoCalculated: false },
+            ],
+        };
+        const withoutPension = calculateRetirementProjection({ ...baseInputs, includePensionInProjection: false });
+        const withPension = calculateRetirementProjection({ ...baseInputs, includePensionInProjection: true });
+
+        expect(withPension.balanceAtEnd).toBeGreaterThan(withoutPension.balanceAtEnd);
+        expect(withPension.requiredCapitalAtRetirement).toBeLessThan(withoutPension.requiredCapitalAtRetirement);
     });
 });

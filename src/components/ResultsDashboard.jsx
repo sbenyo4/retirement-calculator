@@ -1292,6 +1292,9 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                             : activeResults
                     }
                     onClose={() => setShowPensionModal(false)}
+                    onToggleIncludeInProjection={(checked) => {
+                        setInputs(prev => ({ ...prev, includePensionInProjection: Boolean(checked) }));
+                    }}
                     onSave={(newIncomeSources, newInterestRate, newAIInsight, newMaslekaSummary, pensionSettings = {}) => {
                         setInputs(prev => ({
                             ...prev,
@@ -1805,9 +1808,17 @@ function RetirementTargetModal({ isOpen, onClose, inputs, results, language, cur
                             </div>
 
                             <p className={`text-[10px] mt-3 ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>
-                                {isHe
-                                    ? `* משיכה חודשית נטו: ${currency}${net.toLocaleString()} · ערכים נומינליים (כסף של גיל ${inputs?.retirementStartAge})`
-                                    : `* Net monthly withdrawal: ${currency}${net.toLocaleString()}/mo · Nominal values at age ${inputs?.retirementStartAge}`}
+                                {(() => {
+                                    const inf = parseFloat(inputs?.inflationRate) || 0;
+                                    if (inf > 0) {
+                                        return isHe
+                                            ? `* משיכה חודשית נטו: ${currency}${net.toLocaleString()} · ערכים ריאליים (כוח קנייה של היום, מנוכה אינפלציה ${inf}%)`
+                                            : `* Net monthly withdrawal: ${currency}${net.toLocaleString()}/mo · Real values (today's purchasing power, ${inf}% inflation)`;
+                                    }
+                                    return isHe
+                                        ? `* משיכה חודשית נטו: ${currency}${net.toLocaleString()} · ערכים נומינליים (אינפלציה 0%, גיל ${inputs?.retirementStartAge})`
+                                        : `* Net monthly withdrawal: ${currency}${net.toLocaleString()}/mo · Nominal values (0% inflation, age ${inputs?.retirementStartAge})`;
+                                })()}
                             </p>
                         </div>
                     )}

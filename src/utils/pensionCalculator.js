@@ -6,7 +6,8 @@
 import {
     DEFAULT_NATIONAL_INSURANCE,
     DEFAULT_TAX_BRACKETS,
-    DEFAULT_PENSION_EXEMPTION
+    DEFAULT_PENSION_EXEMPTION,
+    DEFAULT_TAX_CREDIT_POINTS
 } from './fiscalDefaults.js';
 
 // Re-export centralized defaults for backward compatibility
@@ -62,8 +63,11 @@ export function calculateNationalInsurance(age, contributionYears = 35, paramete
     const threshold = rates.incomeTestThreshold[thresholdKey]
         || NATIONAL_INSURANCE_RATES.incomeTestThreshold[thresholdKey];
 
-    // Eligibility check - Old Age pension starts at age 67
-    if (age < 67) {
+    // Eligibility check - Old Age pension starts at official retirement age (default 67)
+    const eligibilityAge = Number(parameters?.officialRetirementAge) >= 60 && Number(parameters?.officialRetirementAge) <= 70
+        ? Number(parameters.officialRetirementAge)
+        : 67;
+    if (age < eligibilityAge) {
         return {
             basePension: 0, seniorityBonus: 0, seniorityBonusPercent: 0,
             deferralBonus: 0, deferralBonusPercent: 0, totalMonthly: 0,
@@ -127,9 +131,9 @@ export function calculateNationalInsurance(age, contributionYears = 35, paramete
     const seniorityBonusPercent = Math.round(seniorityYears * seniorityRate);
     const seniorityBonus = rawBase * (seniorityBonusPercent / 100);
 
-    // Deferral bonus: calculated on full pension (base + seniority), past age 67
+    // Deferral bonus: calculated on full pension (base + seniority), past eligibility age
     // Per Israeli NI rules, the 5% per year applies to the total pension amount
-    const deferralYears = Math.max(0, Math.min(age - 67, 5));
+    const deferralYears = Math.max(0, Math.min(age - eligibilityAge, 5));
     const deferralBonusPercent = Math.round(deferralYears * deferralRate);
     const deferralBonus = (rawBase + seniorityBonus) * (deferralBonusPercent / 100);
 
@@ -188,7 +192,7 @@ export function calculatePensionTax(qualifiedPension, otherTaxableIncome = 0, pa
     const taxableIncome = Math.max(0, qualifiedPension - exemptionAmount) + otherTaxableIncome;
     const totalGross = qualifiedPension + otherTaxableIncome;
 
-    let tax = 0;
+    let grossTax = 0;
     let remainingIncome = taxableIncome;
     let previousLimit = 0;
 
@@ -199,11 +203,22 @@ export function calculatePensionTax(qualifiedPension, otherTaxableIncome = 0, pa
         const taxableInBracket = Math.min(remainingIncome, effectiveLimit - previousLimit);
 
         if (taxableInBracket > 0) {
-            tax += taxableInBracket * bracket.rate;
+            grossTax += taxableInBracket * bracket.rate;
             remainingIncome -= taxableInBracket;
             previousLimit = effectiveLimit;
         }
     }
+
+    // Apply Israeli income tax credit points (נקודות זיכוי)
+    const creditCfg = parameters?.taxCreditPoints;
+    const creditPoints = typeof creditCfg === 'number'
+        ? Math.max(0, creditCfg)
+        : (creditCfg?.defaultPoints ?? DEFAULT_TAX_CREDIT_POINTS.defaultPoints);
+    const pointValue = (typeof creditCfg === 'object' && creditCfg?.valuePerPointMonthly != null)
+        ? creditCfg.valuePerPointMonthly
+        : DEFAULT_TAX_CREDIT_POINTS.valuePerPointMonthly;
+    const creditPointsDiscount = taxableIncome > 0 ? Math.max(0, creditPoints * pointValue) : 0;
+    const tax = Math.max(0, grossTax - creditPointsDiscount);
 
     return {
         grossMonthly: totalGross,
@@ -211,6 +226,8 @@ export function calculatePensionTax(qualifiedPension, otherTaxableIncome = 0, pa
         otherTaxableIncome: Math.round(otherTaxableIncome),
         exemptionAmount: Math.round(exemptionAmount),
         taxableMonthly: Math.round(taxableIncome),
+        grossTaxMonthly: Math.round(grossTax),
+        creditPointsDiscount: Math.round(creditPointsDiscount),
         taxMonthly: Math.round(tax),
         netMonthly: Math.round(totalGross - tax),
         effectiveRate: totalGross > 0
@@ -716,6 +733,75 @@ export function createDefaultIncomeSources(inputs) {
             calculationDetails: niCalc
         }
     ];
+}
+
+/**
+ * Build a calendarYear -> monthly net pension + National Insurance income map
+ * for integrating pension sources into the main decumulation projection.
+ */
+export function buildProjectedPensionByYear(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement) {
+    if (!inputs?.includePensionInProjection || !Array.isArray(inputs.pensionIncomeSources) || inputs.pensionIncomeSources.length === 0) {
+        return {};
+    }
+    const currentAge = parseFloat(inputs.currentAge) || 30;
+    const retirementStartAge = parseFloat(inputs.retirementStartAge) || 67;
+    const officialAge = parseFloat(inputs.pensionOfficialRetirementAge) || 67;
+    const pensionReturnRate = parseFloat(inputs.pensionInterestRate ?? inputs.annualReturnRate) || 0;
+    const contribYears = parseFloat(inputs.contributionYears) || 35;
+    const familyStatus = inputs.familyStatus || 'single';
+    const baseParams = inputs.fiscalParameters
+        ? { ...inputs.fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest: true }
+        : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest: true };
+
+    const projected = inputs.pensionIncomeSources
+        .filter(s => s && s.enabled !== false)
+        .map(s => projectCurrentPensionSource(s, currentAge, officialAge, pensionReturnRate));
+
+    const annuitySources = getIncomeSourcesWithProvidentAnnuities(projected);
+    const nonNISources = annuitySources.filter(s => s.type !== 'nationalInsurance');
+    const niBaseSource = annuitySources.find(s => s.type === 'nationalInsurance');
+
+    const niSourceActiveAtAge = (age) => {
+        if (!niBaseSource || niBaseSource.enabled === false) return false;
+        const niStart = parseFloat(niBaseSource.startAge);
+        const niEnd = niBaseSource.endAge === null || niBaseSource.endAge === '' ? null : parseFloat(niBaseSource.endAge);
+        return (isNaN(niStart) || age >= niStart) && (niEnd === null || isNaN(niEnd) || age < niEnd);
+    };
+
+    const byYear = {};
+    const totalMonths = Math.max(0, Math.round(monthsInRetirement || 0));
+    const seenYears = new Set();
+
+    for (let i = 1; i <= totalMonths; i++) {
+        const mIdx = startMonthIndex + i;
+        const year = startYear + Math.floor((startMonth - 1 + mIdx) / 12);
+        if (seenYears.has(year)) continue;
+        seenYears.add(year);
+
+        const ageAtYear = retirementStartAge + (i / 12);
+        const incomeExclNI = calculateIncomeAtAge(nonNISources, ageAtYear, baseParams);
+        let niMonthly = 0;
+        if (niSourceActiveAtAge(ageAtYear)) {
+            if (niBaseSource.autoCalculated) {
+                const niRes = calculateNationalInsurance(
+                    Math.floor(ageAtYear),
+                    niBaseSource.details?.contributionYears || contribYears,
+                    baseParams,
+                    familyStatus,
+                    incomeExclNI.workIncome
+                );
+                niMonthly = niRes.totalMonthly;
+            } else {
+                niMonthly = parseFloat(niBaseSource.amount) || 0;
+            }
+        }
+        const netMonthly = Math.max(0, Math.round((incomeExclNI.totalNet || 0) + niMonthly));
+        if (netMonthly > 0) {
+            byYear[year] = netMonthly;
+        }
+    }
+
+    return byYear;
 }
 
 export { NATIONAL_INSURANCE_RATES, PENSION_TAX_BRACKETS, CAPITAL_TAX_RATES, PENSION_EXEMPTION };

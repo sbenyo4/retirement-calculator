@@ -1623,8 +1623,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                         </div>
                     </div>
                     {/* Messages */}
-                    <div className="max-h-52 overflow-y-auto custom-scrollbar px-3 py-2.5 space-y-2">
-                        <div className="max-h-52 overflow-y-auto custom-scrollbar scrollbar-right px-3 py-2.5 space-y-2">
+                    <div className="max-h-52 overflow-y-auto custom-scrollbar scrollbar-right px-3 py-2.5 space-y-2">
                             {chatMessages.length === 0 && (
                                 <p className={`text-xs leading-relaxed ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>
                                     {isHe

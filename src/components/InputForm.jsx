@@ -74,6 +74,7 @@ export default function InputForm({
     const [activeVRType, setActiveVRType] = useState('accumulation'); // 'accumulation' | 'safe' | 'surplus'
     const [showScenario, setShowScenario] = useState(false);
     const [showSafeBucketAmount, setShowSafeBucketAmount] = useState(false);
+    const [showTaxExemptRow, setShowTaxExemptRow] = useState(false);
     const scenarioSnapshotRef = useRef(null);
     const variableRatesSnapshotRef = useRef(null);
     const safeBucketSnapshotRef = useRef(null);
@@ -621,6 +622,16 @@ export default function InputForm({
                                 icon={<Coins size={14} />}
                                 titleActions={
                                     <>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowTaxExemptRow(v => !v)}
+                                            className={`p-1 hover:bg-white/10 rounded transition-colors ${(parseFloat(inputs.taxExemptSavings) || 0) > 0
+                                                ? 'text-emerald-400 hover:text-emerald-300'
+                                                : (isLight ? 'text-gray-400 hover:text-gray-600' : 'text-gray-500 hover:text-gray-300')}`}
+                                            title={language === 'he' ? 'הון פטור ממס מתוך החיסכון (קרן השתלמות)' : 'Tax-exempt portion of savings (e.g. Keren Hishtalmut)'}
+                                        >
+                                            <ShieldCheck size={14} />
+                                        </button>
                                         {showNeededTodayBtn && (
                                             <button
                                                 onClick={() => {
@@ -677,6 +688,39 @@ export default function InputForm({
                                 icon={<Target size={14} className="text-cyan-400" />}
                             />
                         </div>
+
+                        {(showTaxExemptRow || (parseFloat(inputs.taxExemptSavings) || 0) > 0) && (
+                            <div className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${isLight ? 'bg-emerald-50/70 border-emerald-200 text-slate-700' : 'bg-emerald-500/10 border-emerald-400/25 text-emerald-100'}`}>
+                                <ShieldCheck size={13} className="text-emerald-400 shrink-0" />
+                                <span className="shrink-0 font-medium">
+                                    {language === 'he' ? 'מתוכם פטור ממס (קה״ש):' : 'Tax-exempt (Hishtalmut):'}
+                                </span>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={parseFloat(inputs.currentSavings) || undefined}
+                                    value={inputs.taxExemptSavings || ''}
+                                    placeholder="0"
+                                    onChange={(e) => {
+                                        const raw = e.target.value;
+                                        const num = raw === '' ? 0 : Math.max(0, parseFloat(raw) || 0);
+                                        const maxSav = parseFloat(inputs.currentSavings) || 0;
+                                        setInputs(prev => ({ ...prev, taxExemptSavings: maxSav > 0 ? Math.min(num, maxSav) : num }));
+                                    }}
+                                    className={`w-28 h-6 px-2 rounded border text-xs font-semibold ${isLight ? 'bg-white border-emerald-300 text-slate-900' : 'bg-black/30 border-emerald-400/30 text-white'}`}
+                                />
+                                {(() => {
+                                    const sav = parseFloat(inputs.currentSavings) || 0;
+                                    const ex = Math.min(sav, parseFloat(inputs.taxExemptSavings) || 0);
+                                    const pct = sav > 0 ? Math.round((ex / sav) * 100) : 0;
+                                    return (
+                                        <span className={`text-[11px] ms-auto ${isLight ? 'text-emerald-700' : 'text-emerald-300/90'}`}>
+                                            {pct}% {language === 'he' ? 'פטור ממס רווחי הון' : 'tax-exempt'}
+                                        </span>
+                                    );
+                                })()}
+                            </div>
+                        )}
 
                         <div className="grid grid-cols-[1.3fr_0.7fr] gap-3">
                             <InputGroup language={language}

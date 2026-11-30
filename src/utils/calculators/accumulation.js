@@ -23,6 +23,7 @@ export function calculateAccumulation({
     currentAge,
     retirementStartAge,
     currentSavings,
+    taxExemptSavings = 0,
     monthlyContribution,
     annualReturnRate,
     variableRates,
@@ -35,6 +36,8 @@ export function calculateAccumulation({
 
     let balance = currentSavings;
     let totalPrincipal = currentSavings; // Track principal for tax basis
+    // Tax-exempt portion of currentSavings (e.g. Keren Hishtalmut), compounded alongside the portfolio
+    let taxExemptBalance = Math.min(Math.max(0, currentSavings), Math.max(0, parseFloat(taxExemptSavings) || 0));
     let history = [];
     let currentMonth = 0;
 
@@ -181,6 +184,9 @@ export function calculateAccumulation({
         // Interest
         const interest = balance * monthlyRate;
         balance += interest;
+        if (taxExemptBalance > 0) {
+            taxExemptBalance = Math.max(0, taxExemptBalance * (1 + monthlyRate));
+        }
 
         // Contribution (using active contribution which may have been modified by events).
         // Clamp to 0: a large expense event can make activeMonthlyContribution negative,
@@ -224,6 +230,7 @@ export function calculateAccumulation({
     return {
         balanceAtRetirement: balance,
         totalPrincipal,
+        taxExemptBalanceAtRetirement: Math.min(balance, Math.max(0, taxExemptBalance)),
         history,
         lastMonthIndex: currentMonth,
         yearlyBreakdown,

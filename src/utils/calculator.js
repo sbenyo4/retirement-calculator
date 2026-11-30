@@ -34,7 +34,7 @@ export function calculateRetirementProjection(inputs, t = null) {
     // Parse Inputs safely
     const parsedInputs = Object.fromEntries(
         Object.entries(inputs).map(([k, v]) => {
-            if (k === 'variableRates' || k === 'variableRatesEnabled' || k === 'lifeEvents' || k === 'enableBuckets' || k === 'bucketSafeAmount' || k === 'bucketSafeDrawMode' || k === 'bucketSafeWeakOrder' || k === 'bucketSafeRefill' || k === 'bucketSafeRefillTaxable' || k === 'withdrawalStrategy' || k === 'safeVariableRates' || k === 'surplusVariableRates' || k === 'targetEndBalance' || k === 'fourPercentMode' || k === 'autoDisablePastEvents' || k === 'language' || k === 'additionalYearlyIncome' || k === 'yearlyIncomeOverrides' || k === 'capeRatio' || k === 'scenarioEnabled' || k === 'scenario' || k === 'pensionIncomeSources' || k === 'manualAge' || k === 'birthdate' || k === 'fiscalParameters') return [k, v];
+            if (k === 'variableRates' || k === 'variableRatesEnabled' || k === 'lifeEvents' || k === 'enableBuckets' || k === 'bucketSafeAmount' || k === 'bucketSafeDrawMode' || k === 'bucketSafeWeakOrder' || k === 'bucketSafeRefill' || k === 'bucketSafeRefillTaxable' || k === 'withdrawalStrategy' || k === 'safeVariableRates' || k === 'surplusVariableRates' || k === 'targetEndBalance' || k === 'fourPercentMode' || k === 'autoDisablePastEvents' || k === 'language' || k === 'additionalYearlyIncome' || k === 'yearlyIncomeOverrides' || k === 'capeRatio' || k === 'scenarioEnabled' || k === 'scenario' || k === 'pensionIncomeSources' || k === 'includePensionInProjection' || k === 'familyStatus' || k === 'pensionInterestRate' || k === 'pensionOfficialRetirementAge' || k === 'manualAge' || k === 'birthdate' || k === 'fiscalParameters') return [k, v];
             return [k, parseFloat(v) || 0];
         })
     );
@@ -114,6 +114,7 @@ export function calculateRetirementProjection(inputs, t = null) {
         currentAge,
         retirementStartAge,
         currentSavings,
+        taxExemptSavings: parsedInputs.taxExemptSavings || 0,
         monthlyContribution,
         annualReturnRate: realReturnRate,
         variableRates: realVariableRates,
@@ -123,7 +124,11 @@ export function calculateRetirementProjection(inputs, t = null) {
         startMonth
     });
 
-    const { balanceAtRetirement, totalPrincipal, history: accumHistory, lastMonthIndex } = accumResult;
+    const { balanceAtRetirement, totalPrincipal, taxExemptBalanceAtRetirement = 0, history: accumHistory, lastMonthIndex } = accumResult;
+    const taxExemptRatio = balanceAtRetirement > 0
+        ? Math.min(1, Math.max(0, taxExemptBalanceAtRetirement / balanceAtRetirement))
+        : 0;
+    const effectiveTaxRateDecimal = (taxRate / 100) * (1 - taxExemptRatio);
 
     const monthsToRetirement = getMonthsBetweenAges(currentAge, retirementStartAge);
     const monthsInRetirement = getMonthsBetweenAges(retirementStartAge, retirementEndAge);
@@ -165,7 +170,7 @@ export function calculateRetirementProjection(inputs, t = null) {
         retirementStartAge,
         inputs: realInputs,
         annualReturnRate: realReturnRate,
-        taxRateDecimal: taxRate / 100,
+        taxRateDecimal: effectiveTaxRateDecimal,
         startYear,
         startMonth,
         parameters: inputs.fiscalParameters || null // Pass dynamic parameters
@@ -215,7 +220,7 @@ export function calculateRetirementProjection(inputs, t = null) {
         monthlyContribution,
         annualReturnRate: effectiveAccumRate, // Accumulation Rate (for PV to today)
         retirementAnnualReturnRate: effectiveRetirementRate, // Decumulation Rate (for Perpetuity threshold)
-        taxRateDecimal: taxRate / 100,
+        taxRateDecimal: effectiveTaxRateDecimal,
         monthsToRetirement,
         monthsInRetirement,
         accumulatedWithdrawals: decumResult.accumulatedWithdrawals,
@@ -231,12 +236,16 @@ export function calculateRetirementProjection(inputs, t = null) {
 
     // 5. NI Context for AI/UI
     const pensionSources = inputs.pensionIncomeSources || [];
-    const incomeAtNIStart = calculateIncomeAtAge(pensionSources, 67, inputs.fiscalParameters ? { ...inputs.fiscalParameters, familyStatus: inputs.familyStatus } : { familyStatus: inputs.familyStatus });
-    const niDetails = calculateNationalInsurance(67, 35, inputs.fiscalParameters, inputs.familyStatus);
+    const officialAge = parseFloat(inputs.pensionOfficialRetirementAge) || 67;
+    const contribYears = parseFloat(inputs.contributionYears) || 35;
+    const incomeAtNIStart = calculateIncomeAtAge(pensionSources, officialAge, inputs.fiscalParameters ? { ...inputs.fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus: inputs.familyStatus } : { familyStatus: inputs.familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge });
+    const niDetails = calculateNationalInsurance(officialAge, contribYears, inputs.fiscalParameters ? { ...inputs.fiscalParameters, officialRetirementAge: officialAge } : { officialRetirementAge: officialAge }, inputs.familyStatus);
 
     return {
         history,
         balanceAtRetirement,
+        taxExemptBalanceAtRetirement,
+        taxExemptRatio,
         accumulationYearlyBreakdown: accumResult.yearlyBreakdown || [],
         balanceAtEnd: decumResult.balanceAtEnd,
         ranOutAtAge: decumResult.ranOutAtAge,

@@ -34,7 +34,7 @@ export const normalizeInputs = (data) => {
 
     // 4. Ensure numeric fields are numbers (not strings from Inputs)
     const numericFields = [
-        'currentSavings', 'monthlyContribution', 'monthlyNetIncomeDesired',
+        'currentSavings', 'taxExemptSavings', 'monthlyContribution', 'monthlyNetIncomeDesired',
         'annualReturnRate', 'taxRate', 'retirementStartAge',
         'retirementEndAge', 'currentAge',
         'bucketSafeRate', 'bucketSurplusRate', 'withdrawalPercentage',
@@ -68,6 +68,7 @@ export const normalizeInputs = (data) => {
     }
     normalized.bucketSafeRefill = Boolean(normalized.bucketSafeRefill);
     normalized.bucketSafeRefillTaxable = normalized.bucketSafeRefillTaxable !== false;
+    normalized.includePensionInProjection = Boolean(normalized.includePensionInProjection);
 
     // 5. Normalize and Prune nested rate objects
     const rateMappings = {

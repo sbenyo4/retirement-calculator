@@ -1519,7 +1519,7 @@ function CompanyLogo({ company, className = 'w-6 h-6' }) {
 /**
  * Main Pension Income Modal
  */
-export function PensionIncomeModal({ inputs, results, onClose, onSave, t, language, aiProvider, aiModel, apiKeyOverride, geminiApiKey, fiscalParameters, familyStatus, onUpdateFiscalData, getCachedAIAnalysis, onCacheAIAnalysis }) {
+export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleIncludeInProjection, t, language, aiProvider, aiModel, apiKeyOverride, geminiApiKey, fiscalParameters, familyStatus, onUpdateFiscalData, getCachedAIAnalysis, onCacheAIAnalysis }) {
 
     const { theme } = useTheme();
     const isLight = theme === 'light';
@@ -1874,8 +1874,9 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, t, langua
         });
     }, [retirementStartAge, nonNISourcesKey, calculateEffectiveNI, deferralYears]);
 
-    // Calculate summary
+    // Calculate summary (Pshur exemption applies only from official retirement age, not early retirement)
     const summary = useMemo(() => {
+        const officialAge = parseFloat(pensionOfficialRetirementAge) || 67;
         return calculateRetirementIncomeSummary({
             incomeSources,
             retirementStartAge,
@@ -1884,10 +1885,10 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, t, langua
             monthlyExpenses,
             capitalReturnRate,
             parameters: fiscalParameters
-                ? { ...fiscalParameters, retirementAge: retirementStartAge, familyStatus, ignoreIncomeTest: true }
-                : { familyStatus, retirementAge: retirementStartAge, ignoreIncomeTest: true }
+                ? { ...fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest: true }
+                : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest: true }
         });
-    }, [incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus]);
+    }, [incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge]);
 
     // Add new income source
     const addIncomeSource = (type = 'other') => {
@@ -2021,20 +2022,20 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, t, langua
         }),
     [incomeSources]);
 
-    // NI calculation for summary display (at age 67 OR 70 based on income test)
-    // NI calculation for summary display (at age 67, ignoring income test as per user request)
+    // NI calculation for summary display (at official retirement age, using inputs.contributionYears)
     const niCalc = useMemo(() => {
-        // ALWAYS pass 0 as otherIncome to bypass the income test logic
-        // User requested to "cancel the income test entirely" and assume eligibility at 67
-        return calculateNationalInsurance(67, 35, fiscalParameters, familyStatus, 0);
-    }, [fiscalParameters, familyStatus]);
+        const officialAge = parseFloat(pensionOfficialRetirementAge) || 67;
+        const contribYears = inputs.contributionYears || 35;
+        return calculateNationalInsurance(officialAge, contribYears, { ...(fiscalParameters || {}), officialRetirementAge: officialAge }, familyStatus, 0);
+    }, [fiscalParameters, familyStatus, inputs.contributionYears, pensionOfficialRetirementAge]);
 
     // Total gross annuity income (excluding lump sums) at pension period end
     const incomeAtPensionAge = useMemo(() => {
+        const officialAge = parseFloat(pensionOfficialRetirementAge) || 67;
         // Filter only annuity sources (not lump sums)
         const annuitySources = incomeSources.filter(s => !s.isLumpSum);
-        return calculateIncomeAtAge(annuitySources, retirementEndAge, fiscalParameters ? { ...fiscalParameters, retirementAge: retirementStartAge, familyStatus } : { familyStatus, retirementAge: retirementStartAge });
-    }, [incomeSources, retirementEndAge, fiscalParameters, retirementStartAge, familyStatus]);
+        return calculateIncomeAtAge(annuitySources, retirementEndAge, fiscalParameters ? { ...fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus } : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge });
+    }, [incomeSources, retirementEndAge, fiscalParameters, familyStatus, pensionOfficialRetirementAge]);
 
     const deferralCalc = useMemo(() => {
         const niSource = incomeSources.find(s => s.type === 'nationalInsurance' && s.enabled !== false);
@@ -2073,8 +2074,8 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, t, langua
             monthlyExpenses,
             capitalReturnRate,
             parameters: fiscalParameters
-                ? { ...fiscalParameters, retirementAge: retirementStartAge, familyStatus, ignoreIncomeTest: true }
-                : { familyStatus, retirementAge: retirementStartAge, ignoreIncomeTest: true }
+                ? { ...fiscalParameters, retirementAge: parseFloat(pensionOfficialRetirementAge) || 67, officialRetirementAge: parseFloat(pensionOfficialRetirementAge) || 67, familyStatus, ignoreIncomeTest: true }
+                : { familyStatus, retirementAge: parseFloat(pensionOfficialRetirementAge) || 67, officialRetirementAge: parseFloat(pensionOfficialRetirementAge) || 67, ignoreIncomeTest: true }
         });
         const noDeferralMilestone = noDeferralSummary.milestones.find(m => m.age === niStartAge);
         const balAtNiAge = noDeferralMilestone?.accumulatedCapital ?? capitalAtRetirement;
@@ -2406,6 +2407,35 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, t, langua
                                 <div className={`text-lg font-bold ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>{formatCurrency(monthlyExpenses)}</div>
                             </div>
                         </div>
+
+                        {/* Toggle: integrate projected net pension + NI into main calculator projection */}
+                        {onToggleIncludeInProjection && (
+                            <div className={`flex items-center justify-between gap-3 px-3 py-2 rounded-lg border ${inputs.includePensionInProjection
+                                ? (isLight ? 'bg-emerald-50 border-emerald-200' : 'bg-emerald-500/10 border-emerald-500/30')
+                                : (isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10')}`}
+                            >
+                                <div className="min-w-0">
+                                    <div className={`text-xs font-semibold ${isLight ? 'text-slate-800' : 'text-white'}`}>
+                                        {language === 'he' ? 'שלב קצבאות פנסיה וביטוח לאומי בתחזית הראשית' : 'Include pension & National Insurance in main projection'}
+                                    </div>
+                                    <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                        {language === 'he'
+                                            ? 'מפחית אוטומטית את המשיכה הנדרשת מהתיק החל מגיל הזכאות (כולל דליים ומונטה-קרלו).'
+                                            : 'Automatically reduces required portfolio withdrawals from eligibility age (including buckets & Monte Carlo).'}
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    dir="ltr"
+                                    role="switch"
+                                    aria-checked={Boolean(inputs.includePensionInProjection)}
+                                    onClick={() => onToggleIncludeInProjection(!inputs.includePensionInProjection)}
+                                    className={`relative w-10 h-5 rounded-full transition-colors shrink-0 ${inputs.includePensionInProjection ? 'bg-emerald-500' : (isLight ? 'bg-slate-300' : 'bg-gray-600')}`}
+                                >
+                                    <span className={`absolute top-0.5 left-0 w-4 h-4 bg-white rounded-full shadow transition-transform ${inputs.includePensionInProjection ? 'translate-x-5' : 'translate-x-0.5'}`} />
+                                </button>
+                            </div>
+                        )}
 
                         {/* Masleka Upload Summary */}
                         <div className={`rounded-xl border ${isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-white/5 border-white/10'}`}>
@@ -3461,7 +3491,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, t, langua
                                                         : (niCalc.age >= 70 ? 'Total (from age 70):' : 'Total (from age 67):')}
                                                 </span>
                                                 <span>
-                                                    {formatCurrency(niCalc.totalMonthly || calculateNationalInsurance(70, 35, fiscalParameters, familyStatus).totalMonthly)}
+                                                    {formatCurrency(niCalc.totalMonthly || calculateNationalInsurance(70, inputs.contributionYears || 35, fiscalParameters, familyStatus).totalMonthly)}
                                                 </span>
                                             </div>
 

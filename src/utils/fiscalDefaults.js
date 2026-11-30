@@ -45,10 +45,16 @@ export const DEFAULT_PENSION_EXEMPTION = {
 };
 
 // Combined default fiscal parameters
+export const DEFAULT_TAX_CREDIT_POINTS = {
+    valuePerPointMonthly: 242, // ₪242/month per credit point (2026)
+    defaultPoints: 2.25        // 2.25 standard resident (2.75 for women)
+};
+
 export const DEFAULT_FISCAL_PARAMETERS = {
     nationalInsurance: DEFAULT_NATIONAL_INSURANCE,
     taxBrackets: DEFAULT_TAX_BRACKETS,
-    pensionExemption: DEFAULT_PENSION_EXEMPTION
+    pensionExemption: DEFAULT_PENSION_EXEMPTION,
+    taxCreditPoints: DEFAULT_TAX_CREDIT_POINTS
 };
 
 // Sanity ranges — very wide bounds to catch obvious hallucinations only.

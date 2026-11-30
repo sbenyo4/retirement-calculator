@@ -2,6 +2,7 @@
 import { WITHDRAWAL_STRATEGIES, EVENT_TYPES } from '../../constants.js';
 import { getCalendarYearForMonth, getMonthFromDate, getMonthlyAmount, getMonthlyRateForMonth } from './helpers.js';
 import { calculatePrePassRequiredCapital } from './buckets.js';
+import { buildProjectedPensionByYear } from '../pensionCalculator.js';
 
 /**
  * Calculates the decumulation phase (Retirement Start -> End).
@@ -66,6 +67,16 @@ export function calculateDecumulation({
             }
         }
     });
+    // Optionally merge projected net pension + National Insurance income by calendar year
+    if (inputs.includePensionInProjection) {
+        const pensionByYear = buildProjectedPensionByYear(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement);
+        Object.entries(pensionByYear).forEach(([yr, amt]) => {
+            const y = parseInt(yr, 10);
+            if (y > 0 && amt > 0) {
+                additionalIncomeByYear[y] = (additionalIncomeByYear[y] || 0) + amt;
+            }
+        });
+    }
     const hasAdditionalIncome = Object.keys(additionalIncomeByYear).length > 0;
 
     let history = [];
