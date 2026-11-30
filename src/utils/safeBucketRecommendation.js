@@ -277,3 +277,205 @@ export function evaluateResilienceMatrix({
         }
     });
 }
+
+/**
+ * Sweeps crash start year across the retirement horizon to reveal the "Danger Zone"
+ * (which crash start years hurt End Balance most, and where the Safe Bucket helps most).
+ */
+export function computeCrashTimingSweep({
+    inputs,
+    stressPreset,
+    retirementStartYear,
+    totalRetYears,
+    bucketSafeAmount,
+    drawMode,
+    weakOrder,
+    refill = false,
+    refillTaxable = true,
+}) {
+    if (!inputs || !stressPreset || totalRetYears <= 0) return null;
+
+    const span = Math.max(1, Math.floor(totalRetYears));
+    const step = span > 25 ? 2 : 1;
+    const years = [];
+    for (let offset = 0; offset < span; offset += step) {
+        years.push(retirementStartYear + offset);
+    }
+    if (years.length === 0) return null;
+
+    let normalEnd = 0;
+    try {
+        const normProj = calculateRetirementProjection({
+            ...inputs,
+            scenarioEnabled: false,
+            bucketSafeAmount,
+            bucketSafeDrawMode: drawMode,
+            bucketSafeWeakOrder: weakOrder,
+            bucketSafeRefill: refill,
+            bucketSafeRefillTaxable: refillTaxable,
+        });
+        normalEnd = normProj?.balanceAtEnd || 0;
+    } catch {
+        normalEnd = 0;
+    }
+
+    const points = [];
+    for (const yr of years) {
+        const scenario = buildCrashScenario(stressPreset, yr);
+        try {
+            const curProj = calculateRetirementProjection({
+                ...inputs,
+                scenarioEnabled: true,
+                scenario,
+                bucketSafeAmount,
+                bucketSafeDrawMode: drawMode,
+                bucketSafeWeakOrder: weakOrder,
+                bucketSafeRefill: refill,
+                bucketSafeRefillTaxable: refillTaxable,
+            });
+            const zeroProj = calculateRetirementProjection({
+                ...inputs,
+                scenarioEnabled: true,
+                scenario,
+                bucketSafeAmount: 0,
+                bucketSafeDrawMode: drawMode,
+                bucketSafeWeakOrder: weakOrder,
+                bucketSafeRefill: refill,
+                bucketSafeRefillTaxable: refillTaxable,
+            });
+            const curEnd = curProj?.balanceAtEnd || 0;
+            const zeroEnd = zeroProj?.balanceAtEnd || 0;
+            points.push({
+                year: yr,
+                curEnd,
+                zeroEnd,
+                savedVsZero: curEnd - zeroEnd,
+                curRanOut: curProj?.ranOutAtAge ?? null,
+                zeroRanOut: zeroProj?.ranOutAtAge ?? null,
+            });
+        } catch {
+            // skip failed year
+        }
+    }
+
+    if (points.length === 0) return null;
+
+    let worstPoint = points[0];
+    let maxBenefitPoint = points[0];
+    for (const pt of points) {
+        if (pt.curEnd < worstPoint.curEnd) worstPoint = pt;
+        if (pt.savedVsZero > maxBenefitPoint.savedVsZero) maxBenefitPoint = pt;
+    }
+
+    return {
+        points,
+        normalEnd,
+        worstPoint,
+        maxBenefitPoint,
+    };
+}
+
+/**
+ * Seeded PRNG (Mulberry32) + Box-Muller for reproducible Common-Random-Numbers Monte Carlo.
+ */
+function createSeededRandom(seed) {
+    let t = seed >>> 0;
+    return () => {
+        t += 0x6D2B79F5;
+        let x = Math.imul(t ^ (t >>> 15), 1 | t);
+        x ^= x + Math.imul(x ^ (x >>> 7), 61 | x);
+        return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function sampleNormal(rand) {
+    const u1 = Math.max(1e-9, rand());
+    const u2 = rand();
+    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+function percentile(sorted, p) {
+    if (!sorted.length) return 0;
+    const idx = Math.max(0, Math.min(sorted.length - 1, Math.floor((p / 100) * (sorted.length - 1))));
+    return sorted[idx];
+}
+
+/**
+ * Runs a fast Common-Random-Numbers Monte Carlo comparison across candidate Safe Bucket options.
+ * Every option faces the exact same random Surplus Bucket annual return sequences so
+ * P10, P50, and Success Rate differences reflect pure strategy impact without random noise.
+ */
+export function runSafeBucketMonteCarlo({
+    inputs,
+    options, // [{ id, label, amount, isAuto }]
+    retirementStartYear,
+    totalRetYears,
+    drawMode,
+    weakOrder,
+    refill = false,
+    refillTaxable = true,
+    numRuns = 200,
+    surplusStdDev = 15,
+    seed = 202605,
+}) {
+    if (!inputs || !Array.isArray(options) || options.length === 0 || totalRetYears <= 0) return [];
+
+    const meanSurplus = parseFloat(inputs.bucketSurplusRate) || 6;
+    const span = Math.max(1, Math.ceil(totalRetYears) + 2);
+    const rand = createSeededRandom(seed);
+
+    // Pre-generate `numRuns` identical annual return maps for retirement years
+    const scenarios = [];
+    for (let r = 0; r < numRuns; r++) {
+        const rateMap = { ...(inputs.surplusVariableRates || {}) };
+        for (let offset = 0; offset < span; offset++) {
+            const yr = retirementStartYear + offset;
+            // Clamp extreme single-year returns to realistic equity bounds [-55%, +60%]
+            const raw = meanSurplus + sampleNormal(rand) * surplusStdDev;
+            rateMap[yr] = Math.max(-55, Math.min(60, raw));
+        }
+        scenarios.push(rateMap);
+    }
+
+    return options.map((opt) => {
+        const ends = [];
+        let survivedCount = 0;
+        let totalForcedLoss = 0;
+
+        for (let r = 0; r < numRuns; r++) {
+            try {
+                const proj = calculateRetirementProjection({
+                    ...inputs,
+                    scenarioEnabled: false,
+                    variableRatesEnabled: true,
+                    surplusVariableRates: scenarios[r],
+                    bucketSafeAmount: opt.isAuto ? null : opt.amount,
+                    bucketSafeDrawMode: drawMode,
+                    bucketSafeWeakOrder: weakOrder,
+                    bucketSafeRefill: refill,
+                    bucketSafeRefillTaxable: refillTaxable,
+                });
+                ends.push(proj?.balanceAtEnd || 0);
+                if (proj?.ranOutAtAge === null) survivedCount++;
+                totalForcedLoss += proj?.forcedLossSales || 0;
+            } catch {
+                ends.push(0);
+            }
+        }
+
+        ends.sort((a, b) => a - b);
+        return {
+            id: opt.id,
+            label: opt.label,
+            amount: opt.amount,
+            isAuto: opt.isAuto,
+            isCurrent: opt.isCurrent,
+            isRec: opt.isRec,
+            successRate: (survivedCount / numRuns) * 100,
+            p10: percentile(ends, 10),
+            p50: percentile(ends, 50),
+            p90: percentile(ends, 90),
+            avgForcedLossSales: totalForcedLoss / numRuns,
+        };
+    });
+}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ShieldCheck, Check, RotateCcw, Sparkles, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { X, ShieldCheck, Check, RotateCcw, Sparkles, AlertTriangle, CheckCircle2, BookOpen } from 'lucide-react';
 import { Line } from 'react-chartjs-2';
 import {
     Chart as ChartJS,
@@ -19,8 +19,11 @@ import {
     computeDualCurve,
     recommendSafeBucket,
     evaluateResilienceMatrix,
+    computeCrashTimingSweep,
 } from '../utils/safeBucketRecommendation';
 import BucketWithdrawalsChart from './BucketWithdrawalsChart';
+import CrashTimingChart from './CrashTimingChart';
+import SafeBucketMonteCarloCard from './SafeBucketMonteCarloCard';
 
 ChartJS.register(CategoryScale, LinearScale, LineElement, PointElement, Title, Tooltip, Legend, Filler);
 
@@ -287,6 +290,22 @@ export default function SafeBucketAmountModal({
     const activeWithdrawalHistory = activeScenarioDetails.history;
     const activeRiskMetrics = activeScenarioDetails.metrics;
 
+    // Crash Timing Sweep: End Balance across all possible crash start years (when a crash is selected)
+    const crashTimingSweep = useMemo(() => {
+        if (!isOpen || !inputs || !activeStressPreset || totalRetYears <= 1) return null;
+        return computeCrashTimingSweep({
+            inputs,
+            stressPreset: activeStressPreset,
+            retirementStartYear,
+            totalRetYears,
+            bucketSafeAmount: effectiveCustomValue,
+            drawMode,
+            weakOrder,
+            refill: refillEnabled,
+            refillTaxable,
+        });
+    }, [isOpen, inputs, activeStressPreset, retirementStartYear, totalRetYears, effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable]);
+
     const fmt = (v) => formatCurrencyUtil(Math.round(v || 0), language);
     const fmtShort = (v) => {
         const abs = Math.abs(v || 0);
@@ -461,9 +480,16 @@ export default function SafeBucketAmountModal({
         responsive: true,
         maintainAspectRatio: false,
         interaction: { mode: 'index', intersect: false },
-        onClick: (_evt, elements) => {
-            if (!elements || elements.length === 0) return;
-            const idx = elements[0].index;
+        onClick: (evt, elements, chart) => {
+            let idx = elements?.[0]?.index;
+            if (idx === undefined && chart?.scales?.x) {
+                const xVal = chart.scales.x.getValueForPixel(evt.x);
+                if (typeof xVal === 'number' && !isNaN(xVal)) {
+                    const rounded = Math.round(xVal);
+                    if (rounded >= 0 && rounded < curvePoints.length) idx = rounded;
+                }
+            }
+            if (idx === undefined) return;
             const pt = curvePoints[idx];
             if (!pt) return;
             hasEditedRef.current = true;
@@ -1346,11 +1372,120 @@ export default function SafeBucketAmountModal({
                         <BucketWithdrawalsChart
                             history={activeWithdrawalHistory}
                             scenarioLabel={activeStressPreset ? stressChartLabel : (isHe ? 'מצב רגיל' : 'Normal')}
+                            onSelectCrashYear={activeStressPreset ? (yr) => setStressStartYearStr(String(yr)) : undefined}
                             isHe={isHe}
                             isLight={isLight}
                             language={language}
                         />
                     )}
+
+                    {/* Crash Timing Sensitivity Sweep (Danger Zone by Crash Start Year) */}
+                    {activeStressPreset && crashTimingSweep && (
+                        <CrashTimingChart
+                            sweep={crashTimingSweep}
+                            crashLabel={stressLabel}
+                            activeCrashYear={effectiveStressStartYear}
+                            onSelectYear={(yr) => setStressStartYearStr(String(yr))}
+                            isHe={isHe}
+                            isLight={isLight}
+                            language={language}
+                        />
+                    )}
+
+                    {/* On-Demand Monte Carlo Stress Comparison (200 Common Random Paths) */}
+                    {deltaComparisonRows.length > 0 && (
+                        <SafeBucketMonteCarloCard
+                            inputs={inputs}
+                            options={deltaComparisonRows}
+                            retirementStartYear={retirementStartYear}
+                            totalRetYears={totalRetYears}
+                            drawMode={drawMode}
+                            weakOrder={weakOrder}
+                            refill={refillEnabled}
+                            refillTaxable={refillTaxable}
+                            onSelectOption={(opt) => (opt.isAuto ? selectAuto() : selectCustom(opt.amount))}
+                            isHe={isHe}
+                            isLight={isLight}
+                        />
+                    )}
+
+                    {/* Rate Spread Diagnostic + Actionable Retirement Playbook */}
+                    {comparison && curvePoints.length > 1 && (() => {
+                        const safeR = parseFloat(inputs?.bucketSafeRate) || 0;
+                        const surplusR = parseFloat(inputs?.bucketSurplusRate) || 0;
+                        const spread = surplusR - safeR;
+                        const zeroNorm = curvePoints[0]?.normalEnd || 0;
+                        const maxNorm = curvePoints[curvePoints.length - 1]?.normalEnd || 0;
+                        const avgCostPerYr = totalRetYears > 0 ? Math.max(0, (zeroNorm - maxNorm) / totalRetYears) : 0;
+                        const avgCostPctPerYr = zeroNorm > 0 ? (avgCostPerYr / zeroNorm) * 100 : 0;
+                        const verdict = spread <= 2.5 || avgCostPctPerYr < 0.35
+                            ? {
+                                label: isHe ? 'ביטוח זול — כדאי דלי נדיב' : 'Cheap insurance — generous bucket pays off',
+                                cls: isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300',
+                            }
+                            : spread <= 4.5
+                                ? {
+                                    label: isHe ? 'ביטוח מאוזן — דלי ממוקד (3–5 ש׳)' : 'Balanced spread — focused 3–5 yr bucket',
+                                    cls: isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/20 text-blue-300',
+                                }
+                                : {
+                                    label: isHe ? 'ביטוח יקר — דלי קצר + Refill' : 'Costly spread — short bucket + Refill',
+                                    cls: isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/20 text-amber-300',
+                                };
+
+                        const drawRuleText = drawMode === 'drawdown'
+                            ? (isHe ? 'בכל חודש משוך מהעודף כל עוד השוק בשיא; אם השוק מתחת לשיא — משוך מהדלי הבטוח.' : 'Draw from Surplus while at highs; switch to Safe whenever the market is below its peak.')
+                            : drawMode === 'weak'
+                                ? (isHe ? `בכל שנה משוך מהעודף כשהוא עולה מעל ${safeR}%; בשנים חלשות מ-${safeR}% — משוך מהדלי הבטוח.` : `Draw from Surplus when returns exceed ${safeR}%; switch to Safe in weaker years.`)
+                                : drawMode === 'negative'
+                                    ? (isHe ? 'משוך מהעודף בכל שנה חיובית, ועבור לדלי הבטוח רק בשנים שליליות (< 0%).' : 'Draw from Surplus in positive years, switching to Safe only in down (< 0%) years.')
+                                    : (isHe ? 'משוך תמיד מהדלי הבטוח תחילה (הכנסה יציבה 100%), ועבור לעודף רק לאחר שמתרוקן.' : 'Always draw from Safe first for maximum income stability, then Surplus.');
+
+                        const refillRuleText = refillEnabled
+                            ? (refillTaxable
+                                ? (isHe ? `בסוף כל שנה שהעודף בשיא חדש — השלם את הדלי הבטוח חזרה ל-${fmtShort(comparison.safeBal)} (כולל מס רווחי הון על הרווח שנמכר).` : `At year-end when Surplus hits a new high, refill Safe back to ${fmtShort(comparison.safeBal)} (paying capital gains tax on profit sold).`)
+                                : (isHe ? `בסוף כל שנה שהעודף בשיא חדש — השלם את הדלי הבטוח חזרה ל-${fmtShort(comparison.safeBal)} ללא אירוע מס (שינוי מסלול).` : `At year-end when Surplus hits a new high, refill Safe back to ${fmtShort(comparison.safeBal)} tax-free.`))
+                            : (isHe ? 'ללא מילוי מחדש שנתי — הדלי הבטוח משמש ככרית הגנה חד-פעמית לאורך הפרישה.' : 'No annual refill — Safe Bucket acts as a one-time cushion over retirement.');
+
+                        return (
+                            <div className={`rounded-xl p-3 border space-y-2 ${isLight ? 'bg-emerald-50/40 border-emerald-200/80' : 'bg-emerald-500/5 border-emerald-400/20'}`}>
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                    <div className="flex items-center gap-1.5">
+                                        <BookOpen size={13} className={isLight ? 'text-emerald-600' : 'text-emerald-400'} />
+                                        <span className={`text-[11px] font-bold ${isLight ? 'text-slate-700' : 'text-gray-200'}`}>
+                                            {isHe ? 'אבחון פער ריביות וכללי פעולה לפרישה' : 'Rate Spread & Retirement Playbook'}
+                                        </span>
+                                    </div>
+                                    <span className={`text-[9.5px] font-semibold px-2 py-0.5 rounded-full ${verdict.cls}`}>
+                                        {verdict.label}
+                                    </span>
+                                </div>
+
+                                <div className={`text-[10.5px] tabular-nums flex items-center gap-2 flex-wrap ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
+                                    <span>
+                                        {isHe ? `פער תשואות: ` : `Spread: `}
+                                        <strong>{spread.toFixed(1)}%</strong> ({safeR}% {isHe ? 'מול' : 'vs'} {surplusR}%)
+                                    </span>
+                                    <span>•</span>
+                                    <span>
+                                        {isHe ? 'עלות ממוצעת לשנת הגנה: ' : 'Avg cost / yr: '}
+                                        <strong><span dir="ltr" className="inline-block">{fmtShort(avgCostPerYr)}</span></strong>
+                                        {avgCostPctPerYr >= 0.05 && ` (${avgCostPctPerYr.toFixed(2)}%)`}
+                                    </span>
+                                </div>
+
+                                <ul className={`text-[10.5px] space-y-1 leading-snug list-disc ps-4 ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
+                                    <li>
+                                        {isHe
+                                            ? `בפרישה (${retirementStartYear}): הקצה ${fmtShort(comparison.safeBal)} (~${comparison.approxYears.toFixed(1)} שנים) לדלי בטוח (${safeR}%) ו-${fmtShort(comparison.surplusBal)} לדלי עודף (${surplusR}%).`
+                                            : `At retirement (${retirementStartYear}): allocate ${fmtShort(comparison.safeBal)} (~${comparison.approxYears.toFixed(1)}y) to Safe (${safeR}%) and ${fmtShort(comparison.surplusBal)} to Surplus (${surplusR}%).`}
+                                    </li>
+                                    <li>{drawRuleText}</li>
+                                    <li>{refillRuleText}</li>
+                                </ul>
+                            </div>
+                        );
+                    })()}
                 </div>
 
                 {/* Footer */}

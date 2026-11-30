@@ -70,6 +70,7 @@ export function buildYearlyBucketRows(history) {
 export default function BucketWithdrawalsChart({
     history,
     scenarioLabel,
+    onSelectCrashYear,
     isHe,
     isLight,
     language,
@@ -212,6 +213,20 @@ export default function BucketWithdrawalsChart({
         responsive: true,
         maintainAspectRatio: false,
         interaction: { mode: 'index', intersect: false },
+        onClick: (evt, elements, chart) => {
+            if (!onSelectCrashYear) return;
+            let idx = elements?.[0]?.index;
+            if (idx === undefined && chart?.scales?.x) {
+                const xVal = chart.scales.x.getValueForPixel(evt.x);
+                if (typeof xVal === 'number' && !isNaN(xVal)) {
+                    const rounded = Math.round(xVal);
+                    if (rounded >= 0 && rounded < rows.length) idx = rounded;
+                }
+            }
+            if (idx === undefined) return;
+            const r = rows[idx];
+            if (r?.year) onSelectCrashYear(r.year);
+        },
         plugins: {
             legend: {
                 display: true,
@@ -377,6 +392,8 @@ export default function BucketWithdrawalsChart({
                             <div
                                 key={`${r.year}-${idx}`}
                                 onMouseEnter={() => setHoveredIdx(idx)}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => onSelectCrashYear?.(r.year)}
                                 className="flex-1 flex flex-col items-center gap-[2px] cursor-pointer h-full justify-end"
                             >
                                 {r.isDownYear ? (
@@ -430,7 +447,7 @@ export default function BucketWithdrawalsChart({
             </div>
 
             {/* Stacked Bar Chart */}
-            <div className="h-44">
+            <div className={`h-44 ${onSelectCrashYear ? 'cursor-pointer' : ''}`}>
                 <Bar data={chartData} options={chartOptions} plugins={[crashHighlightPlugin]} />
             </div>
         </div>

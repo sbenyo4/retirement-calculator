@@ -6,6 +6,8 @@ import {
     evaluateResilienceMatrix,
     getRetirementStartYear,
     buildCrashScenario,
+    computeCrashTimingSweep,
+    runSafeBucketMonteCarlo,
 } from '../safeBucketRecommendation';
 import { HISTORICAL_CRASH_PRESETS } from '../scenarioUtils';
 
@@ -244,5 +246,53 @@ describe('safeBucketRecommendation', () => {
         expect(zeroSafe.forcedLossSales).toBeGreaterThan(100000);
         expect(bigSafe.forcedLossSales).toBe(0);
         expect(zeroSafe.totalTaxPaid).toBeGreaterThan(0);
+    });
+
+    it('computes crash timing sweep across retirement years and finds worst year', () => {
+        const retYear = getRetirementStartYear(baseInputs);
+        const dotcom = HISTORICAL_CRASH_PRESETS.find((p) => p.id === 'dotcom');
+        const sweep = computeCrashTimingSweep({
+            inputs: baseInputs,
+            stressPreset: dotcom,
+            retirementStartYear: retYear,
+            totalRetYears: 20,
+            bucketSafeAmount: 1000000,
+            drawMode: 'drawdown',
+            weakOrder: 'chronological',
+        });
+
+        expect(sweep).not.toBeNull();
+        expect(sweep.points.length).toBe(20);
+        expect(sweep.worstPoint).toBeDefined();
+        expect(sweep.maxBenefitPoint).toBeDefined();
+        expect(sweep.worstPoint.curEnd).toBeLessThanOrEqual(sweep.points[0].curEnd);
+        expect(sweep.maxBenefitPoint.savedVsZero).toBeGreaterThan(0);
+    });
+
+    it('runs reproducible Monte Carlo comparison across options', () => {
+        const retYear = getRetirementStartYear(baseInputs);
+        const options = [
+            { id: 'zero', label: '0', amount: 0, isAuto: false },
+            { id: 'mid',  label: '3y', amount: 700000, isAuto: false },
+            { id: 'max',  label: 'Max', amount: 3000000, isAuto: true },
+        ];
+        const mc = runSafeBucketMonteCarlo({
+            inputs: baseInputs,
+            options,
+            retirementStartYear: retYear,
+            totalRetYears: 20,
+            drawMode: 'drawdown',
+            weakOrder: 'chronological',
+            numRuns: 40,
+            seed: 42,
+        });
+
+        expect(mc).toHaveLength(3);
+        const zeroRow = mc.find((r) => r.id === 'zero');
+        const maxRow = mc.find((r) => r.id === 'max');
+        expect(zeroRow.p90).toBeGreaterThanOrEqual(zeroRow.p50);
+        expect(zeroRow.p50).toBeGreaterThanOrEqual(zeroRow.p10);
+        // Full safe bucket eliminates forced loss sales on average
+        expect(maxRow.avgForcedLossSales).toBeLessThan(zeroRow.avgForcedLossSales);
     });
 });
