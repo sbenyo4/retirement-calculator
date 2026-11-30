@@ -246,25 +246,46 @@ export default function SafeBucketAmountModal({
         });
     }, [isOpen, inputs, totalRetYears, effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, effectiveStressStartYear]);
 
-    // Year-by-year history for the Buckets & Withdrawals visualization (uses active crash if selected, else normal)
-    const activeWithdrawalHistory = useMemo(() => {
-        if (!isOpen || !inputs || totalRetYears <= 0) return [];
+    // Year-by-year history + risk/pain metrics for the active scenario (crash if selected, else normal)
+    const activeScenarioDetails = useMemo(() => {
+        if (!isOpen || !inputs || totalRetYears <= 0) return { history: [], metrics: null };
         try {
-            const proj = calculateRetirementProjection({
-                ...inputs,
+            const scenarioOpts = {
                 scenarioEnabled: Boolean(activeStressPreset),
                 scenario: activeStressPreset ? buildCrashScenario(activeStressPreset, effectiveStressStartYear) : inputs.scenario,
-                bucketSafeAmount: effectiveCustomValue,
                 bucketSafeDrawMode: drawMode,
                 bucketSafeWeakOrder: weakOrder,
                 bucketSafeRefill: refillEnabled,
                 bucketSafeRefillTaxable: refillTaxable,
+            };
+            const curProj = calculateRetirementProjection({
+                ...inputs,
+                ...scenarioOpts,
+                bucketSafeAmount: effectiveCustomValue,
             });
-            return proj?.history || [];
+            const zeroProj = calculateRetirementProjection({
+                ...inputs,
+                ...scenarioOpts,
+                bucketSafeAmount: 0,
+            });
+            return {
+                history: curProj?.history || [],
+                metrics: {
+                    maxDrawdownPct: curProj?.maxMarketDrawdownPct || 0,
+                    zeroMaxDrawdownPct: zeroProj?.maxMarketDrawdownPct || 0,
+                    forcedLossSales: curProj?.forcedLossSales || 0,
+                    zeroForcedLossSales: zeroProj?.forcedLossSales || 0,
+                    totalTaxPaid: curProj?.totalTaxPaid || 0,
+                    zeroTotalTaxPaid: zeroProj?.totalTaxPaid || 0,
+                    totalRefillTaxPaid: curProj?.totalRefillTaxPaid || 0,
+                },
+            };
         } catch {
-            return [];
+            return { history: [], metrics: null };
         }
     }, [isOpen, inputs, totalRetYears, activeStressPreset, effectiveStressStartYear, effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable]);
+    const activeWithdrawalHistory = activeScenarioDetails.history;
+    const activeRiskMetrics = activeScenarioDetails.metrics;
 
     const fmt = (v) => formatCurrencyUtil(Math.round(v || 0), language);
     const fmtShort = (v) => {
@@ -829,18 +850,26 @@ export default function SafeBucketAmountModal({
 
                         {/* Quick Presets */}
                         <div className="flex flex-wrap gap-1.5">
-                            {presets.map((p, idx) => (
-                                <button
-                                    key={idx}
-                                    type="button"
-                                    onClick={() => p.isAuto ? selectAuto() : selectCustom(p.value)}
-                                    className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors border ${isLight
-                                        ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                                        : 'bg-white/5 border-white/15 text-gray-200 hover:bg-white/15'}`}
-                                >
-                                    {p.label}
-                                </button>
-                            ))}
+                            {presets.map((p, idx) => {
+                                const isPresetActive = p.isAuto
+                                    ? mode === 'auto'
+                                    : (mode === 'custom' && effectiveCustomValue !== null && Math.abs(effectiveCustomValue - Math.round(p.value)) <= 50);
+                                return (
+                                    <button
+                                        key={idx}
+                                        type="button"
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={() => p.isAuto ? selectAuto() : selectCustom(p.value)}
+                                        className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors border ${isPresetActive
+                                            ? 'bg-emerald-600 border-emerald-500 text-white shadow-sm'
+                                            : (isLight
+                                                ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                                                : 'bg-white/5 border-white/15 text-gray-200 hover:bg-white/15')}`}
+                                    >
+                                        {p.label}
+                                    </button>
+                                );
+                            })}
                         </div>
 
                         {/* Slider */}
@@ -1230,6 +1259,84 @@ export default function SafeBucketAmountModal({
                                         </button>
                                     );
                                 })}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Risk, Forced Sales & Tax Strip (Your Choice vs 0 Safe Bucket) */}
+                    {activeRiskMetrics && (
+                        <div className="grid grid-cols-3 gap-2">
+                            {/* Max Portfolio Drawdown */}
+                            <div className={`rounded-xl p-2.5 border ${isLight ? 'bg-rose-50/60 border-rose-200/80' : 'bg-rose-500/10 border-rose-400/20'}`}>
+                                <div className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                    {isHe ? 'ירידה מקסימלית בתיק' : 'Max Drawdown'}
+                                </div>
+                                <div className={`text-xs font-bold mt-0.5 tabular-nums ${activeRiskMetrics.maxDrawdownPct > 0.1 ? (isLight ? 'text-rose-700' : 'text-rose-300') : (isLight ? 'text-emerald-700' : 'text-emerald-300')}`}>
+                                    <span dir="ltr" className="inline-block">
+                                        {activeRiskMetrics.maxDrawdownPct > 0.1 ? `-${activeRiskMetrics.maxDrawdownPct.toFixed(1)}%` : '0%'}
+                                    </span>
+                                </div>
+                                <div className={`text-[9.5px] mt-0.5 tabular-nums ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                    {activeRiskMetrics.zeroMaxDrawdownPct - activeRiskMetrics.maxDrawdownPct > 0.2 ? (
+                                        <span className="text-emerald-500 font-medium">
+                                            {isHe
+                                                ? `מול -${activeRiskMetrics.zeroMaxDrawdownPct.toFixed(1)}% בלי דלי`
+                                                : `vs -${activeRiskMetrics.zeroMaxDrawdownPct.toFixed(1)}% at 0`}
+                                        </span>
+                                    ) : (
+                                        <span>{isHe ? 'ללא ירידות שוק' : 'No market drop'}</span>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Forced Sales at a Loss */}
+                            <div className={`rounded-xl p-2.5 border ${isLight ? 'bg-amber-50/60 border-amber-200/80' : 'bg-amber-500/10 border-amber-400/20'}`}>
+                                <div className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                    {isHe ? 'מכירות בהפסד (מתחת לשיא)' : 'Forced Loss Sales'}
+                                </div>
+                                <div className={`text-xs font-bold mt-0.5 tabular-nums ${activeRiskMetrics.forcedLossSales < 500 ? (isLight ? 'text-emerald-700' : 'text-emerald-300') : (isLight ? 'text-amber-700' : 'text-amber-300')}`}>
+                                    <span dir="ltr" className="inline-block">{fmtShort(activeRiskMetrics.forcedLossSales)}</span>
+                                </div>
+                                <div className={`text-[9.5px] mt-0.5 tabular-nums ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                    {activeRiskMetrics.zeroForcedLossSales - activeRiskMetrics.forcedLossSales > 500 ? (
+                                        <span className="text-emerald-500 font-medium">
+                                            {isHe ? 'נחסכו ' : 'Saved '}
+                                            <span dir="ltr" className="inline-block">
+                                                {fmtShort(activeRiskMetrics.zeroForcedLossSales - activeRiskMetrics.forcedLossSales)}
+                                            </span>
+                                        </span>
+                                    ) : (
+                                        <span>{isHe ? 'ללא מכירה בהפסד' : 'No loss sales'}</span>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Total Capital Gains Tax Paid */}
+                            <div className={`rounded-xl p-2.5 border ${isLight ? 'bg-slate-50/80 border-slate-200' : 'bg-white/5 border-white/15'}`}>
+                                <div className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                    {isHe ? 'סה״כ מס בפרישה' : 'Total Tax Paid'}
+                                </div>
+                                <div className={`text-xs font-bold mt-0.5 tabular-nums ${isLight ? 'text-slate-800' : 'text-white'}`}>
+                                    <span dir="ltr" className="inline-block">{fmtShort(activeRiskMetrics.totalTaxPaid)}</span>
+                                </div>
+                                <div className={`text-[9.5px] mt-0.5 tabular-nums ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                    {activeRiskMetrics.totalRefillTaxPaid > 500 ? (
+                                        <span className="text-sky-400 font-medium">
+                                            {isHe ? 'מזה Refill: ' : 'Refill: '}
+                                            <span dir="ltr" className="inline-block">{fmtShort(activeRiskMetrics.totalRefillTaxPaid)}</span>
+                                        </span>
+                                    ) : Math.abs(activeRiskMetrics.totalTaxPaid - activeRiskMetrics.zeroTotalTaxPaid) > 500 ? (
+                                        <span>
+                                            <span dir="ltr" className="inline-block">
+                                                {activeRiskMetrics.totalTaxPaid - activeRiskMetrics.zeroTotalTaxPaid > 0 ? '+' : ''}
+                                                {fmtShort(activeRiskMetrics.totalTaxPaid - activeRiskMetrics.zeroTotalTaxPaid)}
+                                            </span>
+                                            {' '}{isHe ? 'מול 0' : 'vs 0'}
+                                        </span>
+                                    ) : (
+                                        <span>{isHe ? 'דומה ל-0' : 'Same as 0'}</span>
+                                    )}
+                                </div>
                             </div>
                         </div>
                     )}

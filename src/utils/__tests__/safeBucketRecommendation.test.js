@@ -214,5 +214,35 @@ describe('safeBucketRecommendation', () => {
 
         // Tax-free refill leaves slightly higher end balance than taxable refill (no capital gains drag)
         expect(taxFreeRefill.balanceAtEnd).toBeGreaterThan(taxableRefill.balanceAtEnd);
+        expect(taxableRefill.totalRefillTaxPaid).toBeGreaterThan(0);
+        expect(taxFreeRefill.totalRefillTaxPaid).toBe(0);
+    });
+
+    it('tracks maxMarketDrawdownPct and forcedLossSales accurately in a crash', () => {
+        const retYear = getRetirementStartYear(baseInputs) + 1;
+        const gfc = HISTORICAL_CRASH_PRESETS.find((p) => p.id === 'gfc');
+        const scenario = buildCrashScenario(gfc, retYear);
+
+        const zeroSafe = calculateRetirementProjection({
+            ...baseInputs,
+            scenarioEnabled: true,
+            scenario,
+            bucketSafeAmount: 0,
+            bucketSafeDrawMode: 'drawdown',
+        });
+        const bigSafe = calculateRetirementProjection({
+            ...baseInputs,
+            scenarioEnabled: true,
+            scenario,
+            bucketSafeAmount: 1500000,
+            bucketSafeDrawMode: 'drawdown',
+        });
+
+        // Safe bucket lowers blended portfolio max drawdown and eliminates forced sales at a loss
+        expect(zeroSafe.maxMarketDrawdownPct).toBeGreaterThan(30);
+        expect(bigSafe.maxMarketDrawdownPct).toBeLessThan(zeroSafe.maxMarketDrawdownPct);
+        expect(zeroSafe.forcedLossSales).toBeGreaterThan(100000);
+        expect(bigSafe.forcedLossSales).toBe(0);
+        expect(zeroSafe.totalTaxPaid).toBeGreaterThan(0);
     });
 });

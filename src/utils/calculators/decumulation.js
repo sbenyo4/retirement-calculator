@@ -233,6 +233,12 @@ export function calculateDecumulation({
     let yearlySurplusWithdrawal = 0;
     let surplusMarketIndex = 1;
     let surplusMarketPeak = 1;
+    let portfolioMarketIndex = 1;
+    let portfolioMarketPeak = 1;
+    let maxMarketDrawdownPct = 0;
+    let forcedLossSales = 0;
+    let totalTaxPaid = 0;
+    let totalRefillTaxPaid = 0;
 
     for (let i = 1; i <= monthsInRetirement; i++) {
         currentMonth++;
@@ -347,8 +353,19 @@ export function calculateDecumulation({
             surplusMarketIndex *= (1 + surplusMonthlyRate);
             if (surplusMarketIndex > surplusMarketPeak) surplusMarketPeak = surplusMarketIndex;
 
+            const preInterestTotal = safeBalance + surplusBalance;
             safeInterest = safeBalance * safeMonthlyRate;
             surplusInterest = surplusBalance * surplusMonthlyRate;
+
+            if (preInterestTotal > 0) {
+                const blendedReturn = (safeInterest + surplusInterest) / preInterestTotal;
+                portfolioMarketIndex *= (1 + blendedReturn);
+                if (portfolioMarketIndex > portfolioMarketPeak) portfolioMarketPeak = portfolioMarketIndex;
+                const ddPct = portfolioMarketPeak > 0
+                    ? ((portfolioMarketPeak - portfolioMarketIndex) / portfolioMarketPeak) * 100
+                    : 0;
+                if (ddPct > maxMarketDrawdownPct) maxMarketDrawdownPct = ddPct;
+            }
 
             // Growth compounds tax-free (no annual tax deduction)
             safeBalance += safeInterest;
@@ -644,12 +661,21 @@ export function calculateDecumulation({
                 }
             }
             retirementBalance = safeBalance + surplusBalance;
-            yearlySafeWithdrawal += Math.max(0, safeBeforeDraw - safeBalance);
-            yearlySurplusWithdrawal += Math.max(0, surplusBeforeDraw - surplusBalance);
+            const monthSafeDraw = Math.max(0, safeBeforeDraw - safeBalance);
+            const monthSurplusDraw = Math.max(0, surplusBeforeDraw - surplusBalance);
+            yearlySafeWithdrawal += monthSafeDraw;
+            yearlySurplusWithdrawal += monthSurplusDraw;
+            const curSurplusDD = surplusMarketPeak > 0
+                ? (surplusMarketPeak - surplusMarketIndex) / surplusMarketPeak
+                : 0;
+            if (monthSurplusDraw > 0 && curSurplusDD > 0.005) {
+                forcedLossSales += monthSurplusDraw;
+            }
         }
 
         accumulatedWithdrawals += grossWithdrawal;
         totalNetWithdrawal += netWithdrawal;
+        totalTaxPaid += Math.max(0, grossWithdrawal - netWithdrawal);
 
 
         // Required Capital PV Calculation
@@ -742,6 +768,8 @@ export function calculateDecumulation({
                     retirementBalance = safeBalance + surplusBalance;
                     yearSafeRefill = netTransfer;
                     yearSafeRefillTax = taxPaid;
+                    totalTaxPaid += taxPaid;
+                    totalRefillTaxPaid += taxPaid;
                 } else {
                     // Tax-free rebalance (e.g. track switch inside Provident Fund / Kupat Gemel):
                     // carry over cost basis proportionally between buckets.
@@ -805,6 +833,10 @@ export function calculateDecumulation({
         totalNetWithdrawal, // Total net
         requiredCapitalPV: finalRequiredCapitalPV, // The Magic Number (Required Capital At Retirement)
         safeBucketAutoRequired,
-        monthsInRetirement
+        monthsInRetirement,
+        maxMarketDrawdownPct,
+        forcedLossSales,
+        totalTaxPaid,
+        totalRefillTaxPaid
     };
 }
