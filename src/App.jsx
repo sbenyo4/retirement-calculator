@@ -226,7 +226,7 @@ function MainApp() {
     dismissSimulationError,
     goalSeekWithdrawal,
     memoizedDebouncedInputs
-  } = useCalculation(React.useMemo(() => ({ ...inputs, language, fourPercentMode: settings.fourPercentMode, capeRatio }), [inputs, language, settings.fourPercentMode, capeRatio]), settings);
+  } = useCalculation(React.useMemo(() => ({ ...inputs, language, fourPercentMode: settings.fourPercentMode, autoDisablePastEvents: settings.autoDisablePastEvents ?? true, capeRatio }), [inputs, language, settings.fourPercentMode, settings.autoDisablePastEvents, capeRatio]), settings);
 
   useEffect(() => {
     if (!settingsLoaded || !inputsLoaded) {
@@ -766,13 +766,13 @@ function MainApp() {
         return { id, name: profile?.name || id, results: null };
       }
       try {
-        const { projection } = runProjectionWithGoalSeek(data);
+        const { projection } = runProjectionWithGoalSeek({ ...data, autoDisablePastEvents: settings.autoDisablePastEvents ?? true });
         return { id, name: profile?.name || id, results: projection || null };
       } catch {
         return { id, name: profile?.name || id, results: null };
       }
     });
-  }, [selectedProfileIds, selectedProfilesData, profiles]);
+  }, [selectedProfileIds, selectedProfilesData, profiles, settings.autoDisablePastEvents]);
 
   // Manual AI Calculation Handler
   const handleAiCalculate = useCallback(async () => {
@@ -1018,6 +1018,7 @@ function MainApp() {
               goalSeekWithdrawal={goalSeekWithdrawal}
 
               // Settings Props
+              autoDisablePastEvents={settings.autoDisablePastEvents ?? true}
               calculationMode={settings.calculationMode}
               setCalculationMode={(mode) => startTransition(() => dispatchSettings({ type: SETTINGS_ACTIONS.SET_CALCULATION_MODE, payload: mode }))}
               aiProvider={settings.aiProvider}
@@ -1252,6 +1253,8 @@ function MainApp() {
               onScreenLockTimeoutChange={v => dispatchSettings({ type: SETTINGS_ACTIONS.SET_SCREEN_LOCK_TIMEOUT, payload: v })}
               fourPercentMode={settings.fourPercentMode ?? 'net'}
               onFourPercentModeChange={v => dispatchSettings({ type: SETTINGS_ACTIONS.SET_FOUR_PERCENT_MODE, payload: v })}
+              autoDisablePastEvents={settings.autoDisablePastEvents ?? true}
+              onAutoDisablePastEventsChange={v => dispatchSettings({ type: SETTINGS_ACTIONS.SET_AUTO_DISABLE_PAST_EVENTS, payload: v })}
               disabledAlerts={disabledAlerts}
               onToggleAlert={toggleAlert}
               aiProvider={settings.aiProvider}

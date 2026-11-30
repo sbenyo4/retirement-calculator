@@ -14,8 +14,20 @@
 export function generateScenarioRates(scenario, baseRate) {
     if (!scenario || scenario.type !== 'crash') return {};
 
-    const { startYear, crashDepth, recoveryYears, recoveryShape = 'linear', recoveryMode = 'rate', targetAvgRate } = scenario;
-    if (!startYear || isNaN(crashDepth) || !(recoveryYears >= 1)) return {};
+    const { startYear, crashDepth, recoveryYears, recoveryShape = 'linear', recoveryMode = 'rate', targetAvgRate, historicalRates } = scenario;
+    if (!startYear) return {};
+
+    // Real historical year-by-year return sequence (e.g. 2008 GFC, 2000 Dot-com, 1990 Japan)
+    if (Array.isArray(historicalRates) && historicalRates.length > 0) {
+        const rates = {};
+        historicalRates.forEach((r, idx) => {
+            const parsed = parseFloat(r);
+            if (!isNaN(parsed)) rates[startYear + idx] = parsed;
+        });
+        return rates;
+    }
+
+    if (isNaN(crashDepth) || !(recoveryYears >= 1)) return {};
 
     const rates = {};
     rates[startYear] = crashDepth;

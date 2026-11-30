@@ -17,7 +17,7 @@ const ALL_ALERTS = [
     { id: 'late_retirement',  severity: 'info',     labelHe: 'גיל פרישה מאוחר (מעל 70)',                   labelEn: 'Late retirement age (above 70)' },
 ];
 
-export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, uid, idleTimeoutEnabled = true, onIdleTimeoutEnabledChange, idleTimeoutMinutes = 5, onIdleTimeoutChange, screenLockEnabled = true, onScreenLockEnabledChange, screenLockTimeoutMinutes = 2, onScreenLockTimeoutChange, fourPercentMode = 'net', onFourPercentModeChange, disabledAlerts = [], onToggleAlert, aiProvider, aiModel, apiKeyOverride }) {
+export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, uid, idleTimeoutEnabled = true, onIdleTimeoutEnabledChange, idleTimeoutMinutes = 5, onIdleTimeoutChange, screenLockEnabled = true, onScreenLockEnabledChange, screenLockTimeoutMinutes = 2, onScreenLockTimeoutChange, fourPercentMode = 'net', onFourPercentModeChange, autoDisablePastEvents = true, onAutoDisablePastEventsChange, disabledAlerts = [], onToggleAlert, aiProvider, aiModel, apiKeyOverride }) {
     const { theme } = useTheme();
     const isLight = theme === 'light';
     const [loading, setLoading] = useState(false);
@@ -414,6 +414,33 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
                                         {fourPercentMode === 'net'
                                             ? ((t && t('fourPercentModeNetDesc')) || (language === 'he' ? 'מקבל 4%/שנה נטו. התיק מתרוקן מהר יותר בגלל גיוס ברוטו למס.' : 'You receive 4%/year net after tax. Portfolio actually depletes faster.'))
                                             : ((t && t('fourPercentModeGrossDesc')) || (language === 'he' ? 'התיק מושך בדיוק 4% ברוטו/שנה. אחרי מס רווחי הון מקבל פחות.' : 'Portfolio withdraws exactly 4% gross/year. You receive less after capital gains tax.'))}
+                                    </p>
+                                </div>
+
+                                {/* Auto-disable past life events */}
+                                <div className={`pt-3 border-t ${isLight ? 'border-gray-200' : 'border-white/10'}`}>
+                                    <div className="flex items-center justify-between gap-3">
+                                        <span className={`text-sm font-medium ${isLight ? 'text-gray-700' : 'text-gray-300'}`}>
+                                            {(t && t('autoDisablePastEventsLabel')) || (language === 'he' ? 'כיבוי אוטומטי לאירועי חיים שעבר זמנם' : 'Auto-disable past life events')}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            role="switch"
+                                            aria-checked={autoDisablePastEvents}
+                                            onClick={() => onAutoDisablePastEventsChange?.(!autoDisablePastEvents)}
+                                            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${autoDisablePastEvents ? 'bg-emerald-600' : (isLight ? 'bg-gray-300' : 'bg-white/20')}`}
+                                        >
+                                            <span
+                                                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${autoDisablePastEvents
+                                                    ? (language === 'he' ? '-translate-x-[18px]' : 'translate-x-[18px]')
+                                                    : (language === 'he' ? '-translate-x-1' : 'translate-x-1')}`}
+                                            />
+                                        </button>
+                                    </div>
+                                    <p className={`text-[11px] mt-1.5 ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
+                                        {(t && t('autoDisablePastEventsDesc')) || (language === 'he'
+                                            ? 'אירועים חד-פעמיים (או חוזרים שהסתיימו) שתאריכם עבר נכבים אוטומטית, בהנחה שהסכום שלהם כבר כלול בחסכונות הנוכחיים.'
+                                            : 'Past one-time events (or ended recurring events) are automatically disabled, assuming they are already included in current savings.')}
                                     </p>
                                 </div>
 

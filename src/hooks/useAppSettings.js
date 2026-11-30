@@ -17,6 +17,7 @@ const SETTINGS_ACTIONS = {
     SET_SCREEN_LOCK_TIMEOUT: 'SET_SCREEN_LOCK_TIMEOUT',
     SET_SCREEN_LOCK_ENABLED: 'SET_SCREEN_LOCK_ENABLED',
     SET_FOUR_PERCENT_MODE: 'SET_FOUR_PERCENT_MODE',
+    SET_AUTO_DISABLE_PAST_EVENTS: 'SET_AUTO_DISABLE_PAST_EVENTS',
     SET_ACTIVE_VIEW: 'SET_ACTIVE_VIEW',
     SET_DISABLED_ALERTS: 'SET_DISABLED_ALERTS',
     RESET_TO_DEFAULTS: 'RESET_TO_DEFAULTS'
@@ -38,6 +39,7 @@ function getDefaultSettings() {
         screenLockTimeoutMinutes: 2,
         screenLockEnabled: true,
         fourPercentMode: 'net',
+        autoDisablePastEvents: true,
         activeView: 'parameters',
         disabledAlerts: []
     };
@@ -64,6 +66,7 @@ function settingsReducer(state, action) {
                 screenLockTimeoutMinutes: db.screenLockTimeoutMinutes ?? state.screenLockTimeoutMinutes,
                 screenLockEnabled: db.screenLockEnabled ?? state.screenLockEnabled,
                 fourPercentMode: db.fourPercentMode ?? state.fourPercentMode,
+                autoDisablePastEvents: db.autoDisablePastEvents ?? state.autoDisablePastEvents,
                 disabledAlerts: Array.isArray(db.disabledAlerts) ? db.disabledAlerts : state.disabledAlerts,
             };
         }
@@ -132,6 +135,9 @@ function settingsReducer(state, action) {
 
         case SETTINGS_ACTIONS.SET_FOUR_PERCENT_MODE:
             return { ...state, fourPercentMode: action.payload };
+
+        case SETTINGS_ACTIONS.SET_AUTO_DISABLE_PAST_EVENTS:
+            return { ...state, autoDisablePastEvents: action.payload };
 
         case SETTINGS_ACTIONS.SET_ACTIVE_VIEW:
             return { ...state, activeView: action.payload };
@@ -205,6 +211,7 @@ export function useAppSettings() {
             screenLockTimeoutMinutes: settings.screenLockTimeoutMinutes,
             screenLockEnabled: settings.screenLockEnabled,
             fourPercentMode: settings.fourPercentMode,
+            autoDisablePastEvents: settings.autoDisablePastEvents,
             disabledAlerts: settings.disabledAlerts,
         };
 
@@ -228,6 +235,7 @@ export function useAppSettings() {
         settings.screenLockTimeoutMinutes,
         settings.screenLockEnabled,
         settings.fourPercentMode,
+        settings.autoDisablePastEvents,
         settings.disabledAlerts,
         uid,
     ]);

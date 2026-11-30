@@ -51,6 +51,22 @@ export const normalizeInputs = (data) => {
         }
     });
 
+    // Optional custom Safe Bucket amount: null means auto/full required capital
+    if (normalized.bucketSafeAmount === '' || normalized.bucketSafeAmount === undefined || normalized.bucketSafeAmount === null) {
+        normalized.bucketSafeAmount = null;
+    } else {
+        const parsedSafeAmount = parseFloat(normalized.bucketSafeAmount);
+        normalized.bucketSafeAmount = isNaN(parsedSafeAmount) ? null : Math.max(0, parsedSafeAmount);
+    }
+
+    // Safe bucket draw order mode: 'weak' (default), 'negative', or 'first'
+    if (!['weak', 'negative', 'first'].includes(normalized.bucketSafeDrawMode)) {
+        normalized.bucketSafeDrawMode = 'weak';
+    }
+    if (!['chronological', 'weakest'].includes(normalized.bucketSafeWeakOrder)) {
+        normalized.bucketSafeWeakOrder = 'chronological';
+    }
+
     // 5. Normalize and Prune nested rate objects
     const rateMappings = {
         'variableRates': 'annualReturnRate',

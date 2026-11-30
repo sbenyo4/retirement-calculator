@@ -29,6 +29,9 @@ export function calculateDecumulation({
         enableBuckets,
         bucketSafeRate = 0,
         bucketSurplusRate = 0,
+        bucketSafeAmount = null,
+        bucketSafeDrawMode = 'weak',
+        bucketSafeWeakOrder = 'chronological',
         safeVariableRates = {},
         surplusVariableRates = {},
         additionalYearlyIncome = [],
@@ -98,6 +101,11 @@ export function calculateDecumulation({
     // Using a per-month cumulative factor instead of (1+r)^i lets us discount with the actual
     // variable rate for each month, so requiredCapitalPV is consistent with the simulation.
     let requiredCapitalCumulativeFactor = 1;
+    // In buckets mode, track exact gross PV discounted by the actual bucket funding each month
+    // (safe rate while safe bucket covers withdrawals, surplus rate once safe bucket depletes).
+    let bucketRequiredCapitalPV = 0;
+    let bucketPVCumulativeFactor = 1;
+    let hasCustomSafeAmount = false;
 
     // Track active adjustments
     let activeExpenseAdjustment = 0;
@@ -109,6 +117,7 @@ export function calculateDecumulation({
     // Track principal per bucket for accurate tax calculation
     let safePrincipal = 0;
     let surplusPrincipal = 0;
+    let safeBucketAutoRequired = 0;
 
     if (enableBuckets) {
         // Calculate profit ratio at retirement for pre-pass principal ratio evolution
@@ -121,6 +130,7 @@ export function calculateDecumulation({
             lifeEvents,
             monthlyNetIncomeDesired,
             yearlyIncomeOverrides: incomeOverrideByYear,
+            additionalIncomeByYear,
             bucketSafeRate,
             taxRateDecimal,
             profitRatioAtRetirement,
@@ -130,11 +140,19 @@ export function calculateDecumulation({
             startMonth
         });
 
-        if (balanceAtRetirement >= prePassRequiredCapital) {
-            safeBalance = prePassRequiredCapital;
-            surplusBalance = balanceAtRetirement - prePassRequiredCapital;
+        safeBucketAutoRequired = prePassRequiredCapital;
+        const parsedCustomSafe = (bucketSafeAmount !== null && bucketSafeAmount !== undefined && bucketSafeAmount !== '')
+            ? parseFloat(bucketSafeAmount)
+            : NaN;
+        hasCustomSafeAmount = !isNaN(parsedCustomSafe);
+        const desiredSafeBalance = hasCustomSafeAmount
+            ? Math.max(0, parsedCustomSafe)
+            : prePassRequiredCapital;
+        if (balanceAtRetirement >= desiredSafeBalance) {
+            safeBalance = desiredSafeBalance;
+            surplusBalance = balanceAtRetirement - desiredSafeBalance;
             // Split principal proportionally between buckets
-            const safeRatio = safeBalance / balanceAtRetirement;
+            const safeRatio = balanceAtRetirement > 0 ? (safeBalance / balanceAtRetirement) : 0;
             safePrincipal = currentPrincipal * safeRatio;
             surplusPrincipal = currentPrincipal * (1 - safeRatio);
         } else {
@@ -150,6 +168,51 @@ export function calculateDecumulation({
         startMonth: getMonthFromDate(event.startDate),
         endMonth: event.endDate ? getMonthFromDate(event.endDate) : null
     }));
+
+    // When bucketSafeWeakOrder === 'weakest', pre-select the weakest qualifying months
+    // up to the Safe Bucket's capacity so the Safe Bucket targets the worst downturns first.
+    let weakestMonthSet = null;
+    if (enableBuckets && hasCustomSafeAmount && bucketSafeDrawMode !== 'first' && bucketSafeWeakOrder === 'weakest' && safeBalance > 0) {
+        const initProfitRatio = balanceAtRetirement > 0
+            ? Math.max(0, Math.min(1, (balanceAtRetirement - principalAtRetirement) / balanceAtRetirement))
+            : 0;
+        const initPrincipalRatio = 1 - initProfitRatio;
+        let cumSafeFactor = 1;
+        const candidates = [];
+
+        for (let m = 1; m <= monthsInRetirement; m++) {
+            const simMonth = startMonthIndex + m;
+            const yr = getCalendarYearForMonth(simMonth, startYear, startMonth);
+            const parsedSafe = variableRatesEnabled && safeVariableRates[yr] !== undefined ? parseFloat(safeVariableRates[yr]) : NaN;
+            const sAnnual = !isNaN(parsedSafe) ? parsedSafe : bucketSafeRate;
+            const parsedSurplus = variableRatesEnabled && surplusVariableRates[yr] !== undefined ? parseFloat(surplusVariableRates[yr]) : NaN;
+            const spAnnual = !isNaN(parsedSurplus) ? parsedSurplus : bucketSurplusRate;
+
+            const sMonthly = Math.pow(1 + sAnnual / 100, 1 / 12) - 1;
+            cumSafeFactor *= (1 + sMonthly);
+
+            const qualifies = bucketSafeDrawMode === 'negative' ? spAnnual < 0 : spAnnual < sAnnual;
+            if (!qualifies) continue;
+
+            const targetInc = getTargetIncomeForYear(yr);
+            const addInc = hasAdditionalIncome ? (additionalIncomeByYear[yr] || 0) : 0;
+            const estNet = Math.max(0, targetInc - addInc);
+            const pRatio = initPrincipalRatio / cumSafeFactor;
+            const effTax = Math.max(0, 1 - pRatio) * taxRateDecimal;
+            const estGross = effTax < 1 ? estNet / (1 - effTax) : estNet;
+
+            candidates.push({ month: m, rate: spAnnual, pvCost: estGross / cumSafeFactor });
+        }
+
+        candidates.sort((a, b) => (a.rate !== b.rate ? a.rate - b.rate : a.month - b.month));
+        weakestMonthSet = new Set();
+        let allocatedPV = 0;
+        for (const c of candidates) {
+            if (allocatedPV >= safeBalance) break;
+            weakestMonthSet.add(c.month);
+            allocatedPV += c.pvCost;
+        }
+    }
 
     for (let i = 1; i <= monthsInRetirement; i++) {
         currentMonth++;
@@ -240,6 +303,7 @@ export function calculateDecumulation({
 
         // Buckets Interest
         let pvSafeAnnualRate = bucketSafeRate; // used below for requiredCapitalPV discount
+        let pvSurplusAnnualRate = bucketSurplusRate;
         let safeInterest = 0;   // exposed for INTEREST_ONLY bucket gross-up
         let surplusInterest = 0;
         if (enableBuckets) {
@@ -256,6 +320,7 @@ export function calculateDecumulation({
                 ? parseFloat(surplusVariableRates[monthYear])
                 : NaN;
             const surplusAnnualRate = !isNaN(parsedSurplusRate) ? parsedSurplusRate : bucketSurplusRate;
+            pvSurplusAnnualRate = surplusAnnualRate;
 
             const safeMonthlyRate = Math.pow(1 + safeAnnualRate / 100, 1 / 12) - 1;
             const surplusMonthlyRate = Math.pow(1 + surplusAnnualRate / 100, 1 / 12) - 1;
@@ -414,6 +479,28 @@ export function calculateDecumulation({
         // buckets diverge (safe grows slowly → higher principal ratio than surplus).
         const preWithdrawalBalance = retirementBalance + effectiveInterest;
 
+        // Decide bucket withdrawal priority for this month:
+        //   'first'    -> always draw Safe first, then Surplus
+        //   'weak'     -> draw Safe when surplus return < safe return OR when Safe covers remaining retirement
+        //   'negative' -> draw Safe when surplus return < 0% OR when Safe covers remaining retirement
+        // Full/auto Safe Bucket (!hasCustomSafeAmount) always draws Safe first.
+        let drawSafeFirst = true;
+        if (enableBuckets && hasCustomSafeAmount && bucketSafeDrawMode !== 'first') {
+            const monthsRemaining = monthsInRetirement - i + 1;
+            const isWeakPeriod = weakestMonthSet
+                ? weakestMonthSet.has(i)
+                : (bucketSafeDrawMode === 'negative'
+                    ? pvSurplusAnnualRate < 0
+                    : pvSurplusAnnualRate < pvSafeAnnualRate);
+            const safeMonthlyEst = Math.pow(1 + pvSafeAnnualRate / 100, 1 / 12) - 1;
+            const estMonthlyGross = safeEffTaxRate < 1 ? netWithdrawal / (1 - safeEffTaxRate) : netWithdrawal;
+            const pvFactor = Math.abs(safeMonthlyEst) < 1e-9
+                ? monthsRemaining
+                : (1 - Math.pow(1 + safeMonthlyEst, -monthsRemaining)) / safeMonthlyEst;
+            const safeCoversRemaining = estMonthlyGross > 0 && safeBalance >= estMonthlyGross * pvFactor * 0.99;
+            drawSafeFirst = isWeakPeriod || safeCoversRemaining;
+        }
+
         let grossWithdrawal;
 
         if (withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY && enableBuckets) {
@@ -424,14 +511,26 @@ export function calculateDecumulation({
             // at its own per-bucket rate.
             grossWithdrawal = effectiveInterest;
         } else if (enableBuckets) {
-            // Gross-up drawing from safe first, then surplus
-            const maxNetFromSafe = safeBalance * (1 - safeEffTaxRate);
-            if (netWithdrawal <= maxNetFromSafe) {
-                grossWithdrawal = safeEffTaxRate < 1 ? netWithdrawal / (1 - safeEffTaxRate) : netWithdrawal;
+            if (drawSafeFirst) {
+                // Gross-up drawing from safe first, then surplus
+                const maxNetFromSafe = safeBalance * (1 - safeEffTaxRate);
+                if (netWithdrawal <= maxNetFromSafe) {
+                    grossWithdrawal = safeEffTaxRate < 1 ? netWithdrawal / (1 - safeEffTaxRate) : netWithdrawal;
+                } else {
+                    const remainingNet = netWithdrawal - maxNetFromSafe;
+                    const grossFromSurplus = surplusEffTaxRate < 1 ? remainingNet / (1 - surplusEffTaxRate) : remainingNet;
+                    grossWithdrawal = safeBalance + grossFromSurplus;
+                }
             } else {
-                const remainingNet = netWithdrawal - maxNetFromSafe;
-                const grossFromSurplus = surplusEffTaxRate < 1 ? remainingNet / (1 - surplusEffTaxRate) : remainingNet;
-                grossWithdrawal = safeBalance + grossFromSurplus;
+                // Gross-up drawing from surplus first (good year), overflow to safe
+                const maxNetFromSurplus = surplusBalance * (1 - surplusEffTaxRate);
+                if (netWithdrawal <= maxNetFromSurplus) {
+                    grossWithdrawal = surplusEffTaxRate < 1 ? netWithdrawal / (1 - surplusEffTaxRate) : netWithdrawal;
+                } else {
+                    const remainingNet = netWithdrawal - maxNetFromSurplus;
+                    const grossFromSafe = safeEffTaxRate < 1 ? remainingNet / (1 - safeEffTaxRate) : remainingNet;
+                    grossWithdrawal = surplusBalance + grossFromSafe;
+                }
             }
         } else {
             // Non-bucket: combined portfolio profit ratio
@@ -465,30 +564,55 @@ export function calculateDecumulation({
         currentPrincipal = Math.max(0, currentPrincipal - principalWithdrawn);
 
         // Buckets Withdrawal with principal tracking
+        let usedSafePrimarily = false;
         if (enableBuckets) {
             let remainingWithdrawal = grossWithdrawal;
+            const safeBeforeDraw = safeBalance;
+            const surplusBeforeDraw = surplusBalance;
 
-            if (safeBalance >= remainingWithdrawal) {
-                // Calculate principal reduction for safe bucket
-                const safePrincipalRatio = safeBalance > 0 ? (safePrincipal / safeBalance) : 0;
-                safePrincipal = Math.max(0, safePrincipal - remainingWithdrawal * safePrincipalRatio);
-                safeBalance -= remainingWithdrawal;
-                remainingWithdrawal = 0;
+            if (drawSafeFirst) {
+                usedSafePrimarily = safeBeforeDraw > 0;
+                if (safeBalance >= remainingWithdrawal) {
+                    const safePrincipalRatio = safeBalance > 0 ? (safePrincipal / safeBalance) : 0;
+                    safePrincipal = Math.max(0, safePrincipal - remainingWithdrawal * safePrincipalRatio);
+                    safeBalance -= remainingWithdrawal;
+                    remainingWithdrawal = 0;
+                } else {
+                    safePrincipal = 0;
+                    remainingWithdrawal -= safeBalance;
+                    safeBalance = 0;
+
+                    if (surplusBalance >= remainingWithdrawal) {
+                        const surplusPrincipalRatio = surplusBalance > 0 ? (surplusPrincipal / surplusBalance) : 0;
+                        surplusPrincipal = Math.max(0, surplusPrincipal - remainingWithdrawal * surplusPrincipalRatio);
+                        surplusBalance = Math.max(0, surplusBalance - remainingWithdrawal);
+                        remainingWithdrawal = 0;
+                    } else {
+                        surplusPrincipal = 0;
+                        surplusBalance = 0;
+                    }
+                }
             } else {
-                // Deplete safe bucket
-                safePrincipal = 0;
-                remainingWithdrawal -= safeBalance;
-                safeBalance = 0;
-
+                usedSafePrimarily = surplusBeforeDraw <= 0 && safeBeforeDraw > 0;
                 if (surplusBalance >= remainingWithdrawal) {
-                    // Calculate principal reduction for surplus bucket
                     const surplusPrincipalRatio = surplusBalance > 0 ? (surplusPrincipal / surplusBalance) : 0;
                     surplusPrincipal = Math.max(0, surplusPrincipal - remainingWithdrawal * surplusPrincipalRatio);
                     surplusBalance = Math.max(0, surplusBalance - remainingWithdrawal);
                     remainingWithdrawal = 0;
                 } else {
                     surplusPrincipal = 0;
+                    remainingWithdrawal -= surplusBalance;
                     surplusBalance = 0;
+
+                    if (safeBalance >= remainingWithdrawal) {
+                        const safePrincipalRatio = safeBalance > 0 ? (safePrincipal / safeBalance) : 0;
+                        safePrincipal = Math.max(0, safePrincipal - remainingWithdrawal * safePrincipalRatio);
+                        safeBalance = Math.max(0, safeBalance - remainingWithdrawal);
+                        remainingWithdrawal = 0;
+                    } else {
+                        safePrincipal = 0;
+                        safeBalance = 0;
+                    }
                 }
             }
             retirementBalance = safeBalance + surplusBalance;
@@ -514,19 +638,27 @@ export function calculateDecumulation({
 
         // Advance the cumulative discount factor by the actual rate for this month.
         // Non-bucket: uses the variable-rate-aware monthlyRate so step-mode rates are reflected.
-        // Bucket: uses the safe-bucket rate because requiredCapitalPV represents the
-        // liability reserve needed to fund withdrawals, not the expected surplus growth.
-        const pvMonthlyRate = enableBuckets
-            ? (() => {
-                return (Math.pow(1 + pvSafeAnnualRate / 100, 1 / 12) - 1) * (1 - taxRateDecimal);
-            })()
-            : monthlyRate * (1 - taxRateDecimal);
-        requiredCapitalCumulativeFactor *= (1 + pvMonthlyRate);
-
-        if (requiredCapitalCumulativeFactor !== 1) {
-            requiredCapitalPV += monthlyNeed / requiredCapitalCumulativeFactor;
+        // Bucket: uses the actual bucket rate funding this month (safe while safeBalance > 0,
+        // surplus once safe depletes), with gross withdrawals and without subtracting post-retirement
+        // ONE_TIME_INCOME (which goes directly into the Surplus Bucket).
+        if (enableBuckets) {
+            const fundingAnnualRate = usedSafePrimarily ? pvSafeAnnualRate : pvSurplusAnnualRate;
+            const fundingMonthlyRate = Math.pow(1 + fundingAnnualRate / 100, 1 / 12) - 1;
+            bucketPVCumulativeFactor *= (1 + fundingMonthlyRate);
+            if (bucketPVCumulativeFactor !== 1) {
+                bucketRequiredCapitalPV += grossWithdrawal / bucketPVCumulativeFactor;
+            } else {
+                bucketRequiredCapitalPV += grossWithdrawal;
+            }
         } else {
-            requiredCapitalPV += monthlyNeed;
+            const pvMonthlyRate = monthlyRate * (1 - taxRateDecimal);
+            requiredCapitalCumulativeFactor *= (1 + pvMonthlyRate);
+
+            if (requiredCapitalCumulativeFactor !== 1) {
+                requiredCapitalPV += monthlyNeed / requiredCapitalCumulativeFactor;
+            } else {
+                requiredCapitalPV += monthlyNeed;
+            }
         }
 
         if (i % 12 === 0 || retirementBalance <= 0) {
@@ -551,6 +683,10 @@ export function calculateDecumulation({
         }
     }
 
+    const finalRequiredCapitalPV = enableBuckets
+        ? (hasCustomSafeAmount ? bucketRequiredCapitalPV : safeBucketAutoRequired)
+        : requiredCapitalPV;
+
     return {
         history,
         balanceAtRetirement: balanceAtRetirement, // From start
@@ -560,7 +696,8 @@ export function calculateDecumulation({
         initialNetWithdrawal,
         accumulatedWithdrawals, // Total gross
         totalNetWithdrawal, // Total net
-        requiredCapitalPV, // The Magic Number (Required Capital At Retirement)
+        requiredCapitalPV: finalRequiredCapitalPV, // The Magic Number (Required Capital At Retirement)
+        safeBucketAutoRequired,
         monthsInRetirement
     };
 }

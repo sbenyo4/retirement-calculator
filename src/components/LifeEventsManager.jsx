@@ -5,6 +5,7 @@ import { Calendar, Plus, Edit2, Trash2, ToggleLeft, ToggleRight, TrendingUp, Tre
 import AddEventModal from './AddEventModal';
 import LifeEventsTimelineModal from './LifeEventsTimelineModal';
 import { syncComponentReminders } from '../hooks/useReminders';
+import { isLifeEventPast } from '../utils/calculators/helpers';
 
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTHS_SHORT_HE = ['ינו', 'פבר', 'מרץ', 'אפר', 'מאי', 'יונ', 'יול', 'אוג', 'ספט', 'אוק', 'נוב', 'דצמ'];
@@ -25,7 +26,8 @@ export default function LifeEventsManager({
     setInputs,
     profiles,
     updateProfile,
-    currentProfileId
+    currentProfileId,
+    autoDisablePastEvents = true
 }) {
     const classes = useThemeClasses();
     const [showAddModal, setShowAddModal] = useState(false);
@@ -134,7 +136,7 @@ export default function LifeEventsManager({
 
     const syncLifeEventReminders = (nextEvents) => {
         if (!reminderSourceKey) return;
-        const activeEvents = nextEvents.filter(evt => evt?.enabled !== false && evt?.reminder?.date);
+        const activeEvents = nextEvents.filter(evt => evt?.enabled !== false && !(autoDisablePastEvents && isLifeEventPast(evt)) && evt?.reminder?.date);
         syncComponentReminders(reminderSourceKey, activeEvents, true);
     };
 
@@ -341,11 +343,15 @@ export default function LifeEventsManager({
                                     const ay = a.startDate?.year ?? 9999, am = a.startDate?.month ?? 1;
                                     const by = b.startDate?.year ?? 9999, bm = b.startDate?.month ?? 1;
                                     return ay !== by ? ay - by : am - bm;
-                                }).slice(viewOffset, viewOffset + itemsPerView).map(event => (
+                                }).slice(viewOffset, viewOffset + itemsPerView).map(event => {
+                                    const isPast = isLifeEventPast(event);
+                                    const autoDisabled = autoDisablePastEvents && isPast;
+                                    const effectiveEnabled = event.enabled && !autoDisabled;
+                                    return (
                                     <div
                                         key={event.id}
                                         data-event-item
-                                        className={`${classes.container} border ${event.enabled ? classes.border : 'border-gray-600'} rounded-lg px-2 py-1.5 ${!event.enabled ? 'opacity-50' : ''} select-none h-[48px] flex flex-col justify-center`}
+                                        className={`${classes.container} border ${effectiveEnabled ? classes.border : 'border-gray-600'} rounded-lg px-2 py-1.5 ${!effectiveEnabled ? 'opacity-50' : ''} select-none h-[48px] flex flex-col justify-center`}
                                     >
                                         <div className="flex items-center justify-between gap-2">
                                             <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -357,6 +363,14 @@ export default function LifeEventsManager({
                                                     <div className={`text-[10px] ${classes.label} flex flex-wrap items-center gap-1 leading-tight mt-0.5`}>
                                                         <span>{formatDate(event.startDate)}</span>
                                                         {event.endDate && <span>→ {formatDate(event.endDate)}</span>}
+                                                        {autoDisabled && (
+                                                            <span
+                                                                className="px-1 py-0 rounded bg-gray-500/25 text-gray-300 text-[9px] font-medium"
+                                                                title={(t && t('pastEventAutoDisabled')) || (language === 'he' ? 'כבוי אוטומטית — תאריך האירוע עבר (ניתן לשנות בהגדרות הכלליות)' : 'Auto-disabled — event date has passed (configurable in General Settings)')}
+                                                            >
+                                                                {(t && t('pastEventBadge')) || (language === 'he' ? 'עבר' : 'Past')}
+                                                            </span>
+                                                        )}
                                                         <span className="text-yellow-400 font-medium ml-1">
                                                             {formatAmount(event)}
                                                         </span>
@@ -365,12 +379,17 @@ export default function LifeEventsManager({
                                             </div>
                                             <div className="flex items-center gap-1">
                                                 <button
-                                                    onClick={() => handleToggleEvent(event.id)}
-                                                    className={`p-1 rounded hover:bg-white/10 ${classes.icon}`}
-                                                    title={event.enabled ? (t ? t('disableEvent') : 'Disable') : (t ? t('enableEvent') : 'Enable')}
-                                                    aria-label={event.enabled ? (t ? t('disableEvent') : 'Disable') : (t ? t('enableEvent') : 'Enable')}
+                                                    onClick={() => !autoDisabled && handleToggleEvent(event.id)}
+                                                    disabled={autoDisabled}
+                                                    className={`p-1 rounded ${autoDisabled ? 'cursor-not-allowed opacity-60' : 'hover:bg-white/10'} ${classes.icon}`}
+                                                    title={autoDisabled
+                                                        ? ((t && t('pastEventAutoDisabled')) || (language === 'he' ? 'כבוי אוטומטית — תאריך האירוע עבר (ניתן לשנות בהגדרות הכלליות)' : 'Auto-disabled — event date has passed (configurable in General Settings)'))
+                                                        : (effectiveEnabled ? (t ? t('disableEvent') : 'Disable') : (t ? t('enableEvent') : 'Enable'))}
+                                                    aria-label={autoDisabled
+                                                        ? ((t && t('pastEventAutoDisabled')) || (language === 'he' ? 'כבוי אוטומטית — תאריך האירוע עבר' : 'Auto-disabled — event date has passed'))
+                                                        : (effectiveEnabled ? (t ? t('disableEvent') : 'Disable') : (t ? t('enableEvent') : 'Enable'))}
                                                 >
-                                                    {event.enabled ? <ToggleRight className="w-4 h-4 text-green-500" /> : <ToggleLeft className="w-4 h-4" />}
+                                                    {effectiveEnabled ? <ToggleRight className="w-4 h-4 text-green-500" /> : <ToggleLeft className="w-4 h-4" />}
                                                 </button>
                                                 <button
                                                     onClick={() => handleToggleReminder(event.id)}
@@ -407,7 +426,8 @@ export default function LifeEventsManager({
                                             </div>
                                         </div>
                                     </div>
-                                ))}
+                                    );
+                                })}
                             </div>
 
                         </div>

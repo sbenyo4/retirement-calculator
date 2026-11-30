@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { applyChartScenarioInput } from '../utils/chartScenarioInputs';
-import { getProjectedYear } from '../utils/dateUtils';
+import { getProjectedYear, getMonthsBetweenAges } from '../utils/dateUtils';
+import { getCalendarYearForMonth } from '../utils/calculators/helpers';
+import { rebalanceRatesToTarget } from '../utils/variableRatesUtils';
 import { AmortizationTable, AmortizationTableButton, AmortizationTableModal } from './AmortizationTable';
 import { SensitivityRangeChart, SensitivityRangeButton, SensitivityRangeModal } from './SensitivityRangeChart';
 import { SensitivityHeatmapButton, SensitivityHeatmapModal } from './SensitivityHeatmap';
@@ -443,61 +445,87 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     const variableRatesBounds = useMemo(() => {
         if (!inputs?.variableRatesEnabled) return null;
 
-        const buildSortedMap = (vrMap, fromYear, toYear, fallbackRate, descending) => {
-            if (!vrMap || Object.keys(vrMap).length === 0) return null;
-            const years = [];
-            const values = [];
-            for (let y = fromYear; y <= toYear; y++) {
-                const v = parseFloat(vrMap[y]);
-                years.push(y);
-                values.push(!isNaN(v) ? v : (parseFloat(fallbackRate) || 0));
+        const now = new Date();
+        const startYear = now.getFullYear();
+        const startMonth = now.getMonth() + 1;
+        const monthsToRetirement = Math.max(0, getMonthsBetweenAges(inputs.currentAge, inputs.retirementStartAge) || 0);
+        const monthsInRetirement = Math.max(0, getMonthsBetweenAges(inputs.retirementStartAge, inputs.retirementEndAge) || 0);
+
+        const getYearMonthCounts = (fromIdx, toIdx) => {
+            const counts = new Map();
+            for (let m = fromIdx; m <= toIdx; m++) {
+                const y = getCalendarYearForMonth(m, startYear, startMonth);
+                counts.set(y, (counts.get(y) || 0) + 1);
             }
-            if (years.length === 0) return null;
-            const sorted = [...values].sort((a, b) => descending ? b - a : a - b);
-            const result = {};
-            years.forEach((y, i) => { result[y] = sorted[i]; });
-            return result;
+            return counts;
+        };
+
+        // Sort the exact simulated years' rates best-first or worst-first AND rebalance back
+        // to the exact same time-weighted average, so the bounds reflect pure Sequence-of-Returns
+        // Risk without distorting the average when rates swap between full and partial years.
+        const buildSortedMap = (vrMap, yearCounts, fallbackRate, isBest) => {
+            if (!vrMap || Object.keys(vrMap).length === 0 || yearCounts.size === 0) return null;
+            const years = Array.from(yearCounts.keys());
+            const weights = years.map(y => yearCounts.get(y));
+            const totalMonths = weights.reduce((s, w) => s + w, 0);
+            if (totalMonths === 0) return null;
+
+            const rates = years.map(y => {
+                const v = parseFloat(vrMap[y]);
+                return !isNaN(v) ? v : (parseFloat(fallbackRate) || 0);
+            });
+            const weightedAvg = rates.reduce((s, r, i) => s + r * weights[i], 0) / totalMonths;
+
+            const sortedRates = [...rates].sort((a, b) => isBest ? b - a : a - b);
+            const rawMap = {};
+            years.forEach((y, i) => { rawMap[y] = sortedRates[i]; });
+            return rebalanceRatesToTarget(years, rawMap, weightedAvg, weights);
         };
 
         try {
-            const retirementYear = getProjectedYear(inputs.retirementStartAge, inputs.currentAge, inputs.birthdate, inputs.manualAge);
-            const finalYear = getProjectedYear(inputs.retirementEndAge, inputs.currentAge, inputs.birthdate, inputs.manualAge);
-            const currentYear = new Date().getFullYear();
+            const accumCounts = getYearMonthCounts(1, monthsToRetirement);
+            const retCounts = getYearMonthCounts(monthsToRetirement + 1, monthsToRetirement + monthsInRetirement);
+            const allCounts = getYearMonthCounts(1, monthsToRetirement + monthsInRetirement);
 
-            const buildScenario = (descending) => {
+            const buildScenario = (isBest) => {
                 const overrides = {};
                 if (inputs.enableBuckets) {
                     // Accumulation phase (before retirement)
-                    if (inputs.variableRates && Object.keys(inputs.variableRates).length > 0) {
-                        const m = buildSortedMap(inputs.variableRates, currentYear, retirementYear, inputs.annualReturnRate, descending);
+                    if (inputs.variableRates && Object.keys(inputs.variableRates).length > 0 && accumCounts.size > 0) {
+                        const m = buildSortedMap(inputs.variableRates, accumCounts, inputs.annualReturnRate, isBest);
                         if (m) overrides.variableRates = m;
                     }
-                    // Safe bucket
-                    if (inputs.safeVariableRates && Object.keys(inputs.safeVariableRates).length > 0) {
-                        const m = buildSortedMap(inputs.safeVariableRates, retirementYear, finalYear + 1, inputs.bucketSafeRate, descending);
+                    // Safe bucket (retirement phase)
+                    if (inputs.safeVariableRates && Object.keys(inputs.safeVariableRates).length > 0 && retCounts.size > 0) {
+                        const m = buildSortedMap(inputs.safeVariableRates, retCounts, inputs.bucketSafeRate, isBest);
                         if (m) overrides.safeVariableRates = m;
                     }
-                    // Surplus bucket
-                    if (inputs.surplusVariableRates && Object.keys(inputs.surplusVariableRates).length > 0) {
-                        const m = buildSortedMap(inputs.surplusVariableRates, retirementYear, finalYear + 1, inputs.bucketSurplusRate, descending);
+                    // Surplus bucket (retirement phase)
+                    if (inputs.surplusVariableRates && Object.keys(inputs.surplusVariableRates).length > 0 && retCounts.size > 0) {
+                        const m = buildSortedMap(inputs.surplusVariableRates, retCounts, inputs.bucketSurplusRate, isBest);
                         if (m) overrides.surplusVariableRates = m;
                     }
                     if (Object.keys(overrides).length === 0) return null;
                 } else {
-                    if (!inputs.variableRates || Object.keys(inputs.variableRates).length === 0) return null;
-                    const m = buildSortedMap(inputs.variableRates, currentYear, finalYear + 1, inputs.annualReturnRate, descending);
+                    if (!inputs.variableRates || Object.keys(inputs.variableRates).length === 0 || allCounts.size === 0) return null;
+                    const m = buildSortedMap(inputs.variableRates, allCounts, inputs.annualReturnRate, isBest);
                     if (!m) return null;
                     overrides.variableRates = m;
                 }
                 return calculateRetirementProjection({ ...inputs, ...overrides }).balanceAtEnd || 0;
             };
 
-            const maxBal = buildScenario(true);
-            const minBal = buildScenario(false);
-            if (maxBal === null || minBal === null) return null;
-            return { minBal, maxBal };
+            const rawMax = buildScenario(true);
+            const rawMin = buildScenario(false);
+            if (rawMax === null || rawMin === null) return null;
+            const actualEnd = activeResults?.balanceAtEnd;
+            const candidates = actualEnd != null ? [rawMin, rawMax, actualEnd] : [rawMin, rawMax];
+            return {
+                minBal: Math.min(...candidates),
+                maxBal: Math.max(...candidates),
+            };
         } catch { return null; }
-    }, [inputs]);
+    }, [inputs, activeResults?.balanceAtEnd]);
 
     const sensitivitySourceName = useMemo(() => {
         if (!isCompareMode) return t('currentInputs') || 'Current Inputs';
@@ -710,7 +738,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                             {formatCurrency(balanceAtEnd)}
                                         </span>
                                     </div>
-                                    {variableRatesBounds ? (
+                                    {!simulationRange && variableRatesBounds ? (
                                         <div className="text-[10px] font-mono mt-0.5 flex items-center gap-1" dir="ltr">
                                             <bdi className="text-red-400">{formatCurrency(variableRatesBounds.minBal)}</bdi>
                                             <span className="opacity-40">–</span>

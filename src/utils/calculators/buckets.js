@@ -24,6 +24,7 @@ export function calculatePrePassRequiredCapital({
     lifeEvents,
     monthlyNetIncomeDesired,
     yearlyIncomeOverrides = {},
+    additionalIncomeByYear = {},
     bucketSafeRate,
     taxRateDecimal,
     profitRatioAtRetirement,
@@ -94,7 +95,8 @@ export function calculatePrePassRequiredCapital({
         });
 
         // Calculate Net Need for this month
-        const monthlyNetNeed = Math.max(0, targetMonthlyIncome + ppActiveExpense - ppActiveIncome);
+        const additionalInc = additionalIncomeByYear?.[currentYear] || 0;
+        const monthlyNetNeed = Math.max(0, targetMonthlyIncome + ppActiveExpense - ppActiveIncome - additionalInc);
         const monthlyGrossNeed = monthlyNetNeed * grossUpFactor_j;
 
         // Discount to T=0 of Retirement at pre-tax safe rate

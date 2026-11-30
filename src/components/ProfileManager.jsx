@@ -98,6 +98,9 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         if (!rest.enableBuckets) {
             delete rest.bucketSafeRate;
             delete rest.bucketSurplusRate;
+            delete rest.bucketSafeAmount;
+            delete rest.bucketSafeDrawMode;
+            delete rest.bucketSafeWeakOrder;
             delete rest.safeVariableRates;
             delete rest.surplusVariableRates;
         } else {

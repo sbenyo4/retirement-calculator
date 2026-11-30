@@ -5,13 +5,14 @@ import { calculateAgeFromDate, getProjectedYear as getProjectedYearUtil } from '
 import { generateBalancedVariableRates, computeAverageRate } from '../utils/variableRatesUtils';
 import { SIMULATION_TYPES } from '../utils/simulation-calculator';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
-import { Calculator, Sparkles, Split, Dices, Cpu, Server, Bot, Eye, Settings, X, Check, Calendar, TrendingUp, TrendingDown, Coins, BarChart3, Landmark, PiggyBank, Wallet, Activity, Layers, ShieldCheck, Gem, Target, ClipboardList, PlusCircle, Clock } from 'lucide-react';
+import { Calculator, Sparkles, Split, Dices, Cpu, Server, Bot, Eye, Settings, X, Check, Calendar, TrendingUp, TrendingDown, Coins, BarChart3, Landmark, PiggyBank, Wallet, Activity, Layers, ShieldCheck, Gem, Target, ClipboardList, PlusCircle, Clock, SlidersHorizontal } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
 import LifeEventsManager from './LifeEventsManager';
 import VariableRatesModal from './VariableRatesModal';
 import ScenarioModal from './ScenarioModal';
 import { AdditionalIncomeModal } from './AdditionalIncomeModal';
 import { IncomeScheduleModal } from './IncomeScheduleModal';
+import SafeBucketAmountModal from './SafeBucketAmountModal';
 
 export default function InputForm({
     inputs,
@@ -25,6 +26,7 @@ export default function InputForm({
     capitalPreservationNeededToday,
     results,
     calculationMode,
+    autoDisablePastEvents = true,
     setCalculationMode,
     aiProvider,
     setAiProvider,
@@ -71,8 +73,10 @@ export default function InputForm({
     const [showVariableRates, setShowVariableRates] = useState(false);
     const [activeVRType, setActiveVRType] = useState('accumulation'); // 'accumulation' | 'safe' | 'surplus'
     const [showScenario, setShowScenario] = useState(false);
+    const [showSafeBucketAmount, setShowSafeBucketAmount] = useState(false);
     const scenarioSnapshotRef = useRef(null);
     const variableRatesSnapshotRef = useRef(null);
+    const safeBucketSnapshotRef = useRef(null);
 
 
     // Update button visibility based on values (once shown, never hidden)
@@ -136,6 +140,10 @@ export default function InputForm({
                     finalValue = '120';
                 }
             }
+
+            if (name === 'annualReturnRate') userEditedRatesRef.current.annual = true;
+            if (name === 'bucketSafeRate') userEditedRatesRef.current.safe = true;
+            if (name === 'bucketSurplusRate') userEditedRatesRef.current.surplus = true;
 
             setInputs(prev => ({
                 ...prev,
@@ -206,13 +214,17 @@ export default function InputForm({
         return count > 0 ? sum / count : base;
     }, [currentYear, endYear, hasIncomeOverrides, inputs.monthlyNetIncomeDesired, inputs.yearlyIncomeOverrides, startYear]);
 
-    // Auto-regenerate variable rates (balanced) when the target rate changes
+    // Auto-regenerate variable rates (balanced) ONLY when the user manually edits a target rate
+    // (never on initial Firestore hydration, profile load/switch, or history restore).
     const prevRatesRef = useRef({});
+    const userEditedRatesRef = useRef({ annual: false, safe: false, surplus: false });
     useEffect(() => {
         const prev = prevRatesRef.current;
-        const annualChanged = prev.annual !== undefined && parseFloat(inputs.annualReturnRate) !== parseFloat(prev.annual);
-        const safeChanged = prev.safe !== undefined && parseFloat(inputs.bucketSafeRate) !== parseFloat(prev.safe);
-        const surplusChanged = prev.surplus !== undefined && parseFloat(inputs.bucketSurplusRate) !== parseFloat(prev.surplus);
+        const edited = userEditedRatesRef.current;
+        const annualChanged = edited.annual && prev.annual !== undefined && parseFloat(inputs.annualReturnRate) !== parseFloat(prev.annual);
+        const safeChanged = edited.safe && prev.safe !== undefined && parseFloat(inputs.bucketSafeRate) !== parseFloat(prev.safe);
+        const surplusChanged = edited.surplus && prev.surplus !== undefined && parseFloat(inputs.bucketSurplusRate) !== parseFloat(prev.surplus);
+        userEditedRatesRef.current = { annual: false, safe: false, surplus: false };
 
         prevRatesRef.current = {
             annual: inputs.annualReturnRate,
@@ -225,7 +237,7 @@ export default function InputForm({
         const updates = {};
 
         const accYears = [];
-        const accEnd = inputs.enableBuckets ? startYear : endYear + 1;
+        const accEnd = inputs.enableBuckets ? startYear : endYear;
         for (let y = currentYear; y <= accEnd; y++) accYears.push(y);
 
         if (annualChanged && inputs.variableRates && Object.keys(inputs.variableRates).length > 0) {
@@ -237,7 +249,7 @@ export default function InputForm({
 
         if (inputs.enableBuckets) {
             const bucketYears = [];
-            for (let y = startYear; y <= endYear + 1; y++) bucketYears.push(y);
+            for (let y = startYear; y <= endYear; y++) bucketYears.push(y);
 
             if (safeChanged && inputs.safeVariableRates && Object.keys(inputs.safeVariableRates).length > 0) {
                 const newRate = parseFloat(inputs.bucketSafeRate) || 0;
@@ -808,8 +820,8 @@ export default function InputForm({
                                                     }));
                                                 }
                                             }}
-                                            className={`p-1 transition-colors h-full flex items-center justify-center ${inputs.enableBuckets
-                                                ? 'text-indigo-500' // Distinct color for Buckets
+                                            className={`p-1 rounded transition-colors h-full flex items-center justify-center ${inputs.enableBuckets
+                                                ? (isLight ? 'bg-indigo-100 text-indigo-600' : 'bg-indigo-500/20 text-indigo-400')
                                                 : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')
                                                 }`}
                                             title={t('bucketStrategy')}
@@ -839,59 +851,91 @@ export default function InputForm({
                         />
                     </div>
 
-                    {/* Bucket Strategy Details (Conditional) */}
-                    {inputs.enableBuckets && (
-                        <div className={`grid grid-cols-2 gap-1 animate-in fade-in slide-in-from-top-1 ${isLight ? 'bg-indigo-50/50' : 'bg-indigo-900/10'} p-1 rounded-lg border border-indigo-100 dark:border-indigo-900/30`}>
-                            <InputGroup language={language}
-                                label={t('safeRate')}
-                                name="bucketSafeRate"
-                                value={inputs.bucketSafeRate}
-                                onChange={handleChange}
-                                icon={<ShieldCheck size={14} className="text-emerald-500" />}
-                                prefix="%"
-                                endAction={
+                    {/* Bucket Strategy Details (Greyed out when Buckets mode is off) */}
+                    <div className={`grid grid-cols-2 gap-3 p-1 rounded-lg border transition-all ${inputs.enableBuckets
+                        ? (isLight ? 'bg-indigo-50/60 border-indigo-200' : 'bg-indigo-900/20 border-indigo-400/40')
+                        : (isLight ? 'bg-gray-100/60 border-gray-200 opacity-50 grayscale' : 'bg-white/5 border-white/10 opacity-45 grayscale')
+                        }`}>
+                        <InputGroup language={language}
+                            label={t('safeRate')}
+                            name="bucketSafeRate"
+                            value={inputs.bucketSafeRate}
+                            onChange={handleChange}
+                            disabled={!inputs.enableBuckets}
+                            disabledStyle={!inputs.enableBuckets}
+                            icon={<ShieldCheck size={14} className={inputs.enableBuckets ? 'text-emerald-500' : 'text-gray-400'} />}
+                            prefix="%"
+                            endAction={
+                                <div className="flex h-full">
                                     <button
                                         onClick={() => {
                                             variableRatesSnapshotRef.current = { variableRates: inputs.variableRates, safeVariableRates: inputs.safeVariableRates, surplusVariableRates: inputs.surplusVariableRates, variableRatesEnabled: inputs.variableRatesEnabled };
                                             setActiveVRType('safe');
                                             setShowVariableRates(true);
                                         }}
-                                        disabled={!inputs.variableRatesEnabled}
-                                        className={`p-1 transition-colors flex items-center justify-center ${!inputs.variableRatesEnabled
+                                        disabled={!inputs.enableBuckets || !inputs.variableRatesEnabled}
+                                        className={`p-1 transition-colors h-full flex items-center justify-center ${(!inputs.enableBuckets || !inputs.variableRatesEnabled)
                                             ? 'text-gray-500 cursor-not-allowed opacity-40'
                                             : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')}`}
                                         title={t ? t('variableRates') : 'Variable Rates'}
                                     >
                                         <Activity size={16} />
                                     </button>
-                                }
-                            />
-                            <InputGroup language={language}
-                                label={t('surplusRate')}
-                                name="bucketSurplusRate"
-                                value={inputs.bucketSurplusRate}
-                                onChange={handleChange}
-                                icon={<Gem size={14} className="text-purple-500" />}
-                                prefix="%"
-                                endAction={
+                                    <div className={`w-px mx-0.5 ${isLight ? 'bg-gray-300' : 'bg-gray-700'}`}></div>
                                     <button
+                                        type="button"
                                         onClick={() => {
-                                            variableRatesSnapshotRef.current = { variableRates: inputs.variableRates, safeVariableRates: inputs.safeVariableRates, surplusVariableRates: inputs.surplusVariableRates, variableRatesEnabled: inputs.variableRatesEnabled };
-                                            setActiveVRType('surplus');
-                                            setShowVariableRates(true);
+                                            safeBucketSnapshotRef.current = {
+                                                bucketSafeAmount: inputs.bucketSafeAmount ?? null,
+                                                bucketSafeDrawMode: inputs.bucketSafeDrawMode || 'weak',
+                                                bucketSafeWeakOrder: inputs.bucketSafeWeakOrder || 'chronological',
+                                            };
+                                            setShowSafeBucketAmount(true);
                                         }}
-                                        disabled={!inputs.variableRatesEnabled}
-                                        className={`p-1 transition-colors flex items-center justify-center ${!inputs.variableRatesEnabled
+                                        disabled={!inputs.enableBuckets}
+                                        className={`p-1 rounded transition-colors h-full flex items-center justify-center ${!inputs.enableBuckets
                                             ? 'text-gray-500 cursor-not-allowed opacity-40'
-                                            : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')}`}
-                                        title={t ? t('variableRates') : 'Variable Rates'}
+                                            : (inputs.bucketSafeAmount !== null && inputs.bucketSafeAmount !== undefined && inputs.bucketSafeAmount !== '')
+                                                ? (isLight ? 'bg-emerald-100 text-emerald-600' : 'bg-emerald-500/20 text-emerald-400')
+                                                : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')}`}
+                                        title={inputs.bucketSafeAmount !== null && inputs.bucketSafeAmount !== undefined && inputs.bucketSafeAmount !== ''
+                                            ? (language === 'he'
+                                                ? `סכום דלי בטוח: ₪${Math.round(parseFloat(inputs.bucketSafeAmount) || 0).toLocaleString()}`
+                                                : `Safe Bucket: $${Math.round(parseFloat(inputs.bucketSafeAmount) || 0).toLocaleString()}`)
+                                            : (language === 'he' ? 'קביעת סכום לדלי הבטוח (אוטומטי: מקסימום נדרש)' : 'Set Safe Bucket amount (Auto: max required)')}
                                     >
-                                        <Activity size={16} />
+                                        <SlidersHorizontal size={15} />
                                     </button>
-                                }
-                            />
-                        </div>
-                    )}
+                                </div>
+                            }
+                        />
+                        <InputGroup language={language}
+                            label={t('surplusRate')}
+                            name="bucketSurplusRate"
+                            value={inputs.bucketSurplusRate}
+                            onChange={handleChange}
+                            disabled={!inputs.enableBuckets}
+                            disabledStyle={!inputs.enableBuckets}
+                            icon={<Gem size={14} className={inputs.enableBuckets ? 'text-purple-500' : 'text-gray-400'} />}
+                            prefix="%"
+                            endAction={
+                                <button
+                                    onClick={() => {
+                                        variableRatesSnapshotRef.current = { variableRates: inputs.variableRates, safeVariableRates: inputs.safeVariableRates, surplusVariableRates: inputs.surplusVariableRates, variableRatesEnabled: inputs.variableRatesEnabled };
+                                        setActiveVRType('surplus');
+                                        setShowVariableRates(true);
+                                    }}
+                                    disabled={!inputs.enableBuckets || !inputs.variableRatesEnabled}
+                                    className={`p-1 transition-colors flex items-center justify-center ${(!inputs.enableBuckets || !inputs.variableRatesEnabled)
+                                        ? 'text-gray-500 cursor-not-allowed opacity-40'
+                                        : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')}`}
+                                    title={t ? t('variableRates') : 'Variable Rates'}
+                                >
+                                    <Activity size={16} />
+                                </button>
+                            }
+                        />
+                    </div>
 
                     {/* Withdrawal Strategy Selector */}
                     <div className={`${containerClass} rounded-xl p-2 space-y-1 mt-2`}>
@@ -987,9 +1031,28 @@ export default function InputForm({
                         updateProfile={updateProfile}
                         currentProfileId={currentProfileId}
                         currentInputs={inputs}
+                        autoDisablePastEvents={autoDisablePastEvents}
                     />
                 </div>
             )}
+            <SafeBucketAmountModal
+                isOpen={showSafeBucketAmount}
+                onClose={() => setShowSafeBucketAmount(false)}
+                onCancel={() => {
+                    if (safeBucketSnapshotRef.current) {
+                        setInputs(prev => ({ ...prev, ...safeBucketSnapshotRef.current }));
+                    }
+                }}
+                onPreview={(updates) => {
+                    setInputs(prev => ({ ...prev, ...updates }));
+                }}
+                onSave={(updates) => {
+                    setInputs(prev => ({ ...prev, ...updates }));
+                }}
+                inputs={inputs}
+                results={results}
+                language={language}
+            />
             <VariableRatesModal
                 isOpen={showVariableRates}
                 onClose={() => setShowVariableRates(false)}
@@ -1003,7 +1066,7 @@ export default function InputForm({
                     setInputs(prev => ({ ...prev, [key]: newRates, variableRatesEnabled: true }));
                 }}
                 startYear={inputs.enableBuckets ? (activeVRType === 'accumulation' ? currentYear : startYear) : currentYear}
-                endYear={inputs.enableBuckets ? (activeVRType === 'accumulation' ? startYear : endYear + 1) : endYear + 1}
+                endYear={inputs.enableBuckets ? (activeVRType === 'accumulation' ? startYear : endYear) : endYear}
                 retirementStartYear={startYear}
                 retirementEndYear={endYear}
                 currentRate={

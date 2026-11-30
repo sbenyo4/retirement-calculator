@@ -4,7 +4,7 @@ import { validateInputs } from './calculators/validators.js';
 import { calculateAccumulation } from './calculators/accumulation.js';
 import { calculateDecumulation } from './calculators/decumulation.js';
 import { calculateStatistics } from './calculators/statistics.js';
-import { getCalendarYearForMonth } from './calculators/helpers.js';
+import { getCalendarYearForMonth, isLifeEventPast } from './calculators/helpers.js';
 import { calculateIncomeAtAge, calculateNationalInsurance } from './pensionCalculator.js';
 import { mergeScenarioIntoRates } from './scenarioUtils.js';
 import { translations } from './translations.js';
@@ -34,12 +34,17 @@ export function calculateRetirementProjection(inputs, t = null) {
     // Parse Inputs safely
     const parsedInputs = Object.fromEntries(
         Object.entries(inputs).map(([k, v]) => {
-            if (k === 'variableRates' || k === 'variableRatesEnabled' || k === 'lifeEvents' || k === 'enableBuckets' || k === 'withdrawalStrategy' || k === 'safeVariableRates' || k === 'surplusVariableRates' || k === 'targetEndBalance' || k === 'fourPercentMode' || k === 'language' || k === 'additionalYearlyIncome' || k === 'yearlyIncomeOverrides' || k === 'capeRatio' || k === 'scenarioEnabled' || k === 'scenario' || k === 'pensionIncomeSources' || k === 'manualAge' || k === 'birthdate' || k === 'fiscalParameters') return [k, v];
+            if (k === 'variableRates' || k === 'variableRatesEnabled' || k === 'lifeEvents' || k === 'enableBuckets' || k === 'bucketSafeAmount' || k === 'bucketSafeDrawMode' || k === 'bucketSafeWeakOrder' || k === 'withdrawalStrategy' || k === 'safeVariableRates' || k === 'surplusVariableRates' || k === 'targetEndBalance' || k === 'fourPercentMode' || k === 'autoDisablePastEvents' || k === 'language' || k === 'additionalYearlyIncome' || k === 'yearlyIncomeOverrides' || k === 'capeRatio' || k === 'scenarioEnabled' || k === 'scenario' || k === 'pensionIncomeSources' || k === 'manualAge' || k === 'birthdate' || k === 'fiscalParameters') return [k, v];
             return [k, parseFloat(v) || 0];
         })
     );
     // Ensure array and filter only active events (LifeEventsManager uses 'enabled' property)
-    parsedInputs.lifeEvents = (parsedInputs.lifeEvents || []).filter(event => event.enabled !== false);
+    const autoDisablePastEvents = parsedInputs.autoDisablePastEvents !== false;
+    parsedInputs.lifeEvents = (parsedInputs.lifeEvents || []).filter(event => {
+        if (event.enabled === false) return false;
+        if (autoDisablePastEvents && isLifeEventPast(event)) return false;
+        return true;
+    });
 
     const {
         currentAge,
@@ -237,6 +242,7 @@ export function calculateRetirementProjection(inputs, t = null) {
         ranOutAtAge: decumResult.ranOutAtAge,
         requiredCapitalAtRetirement: decumResult.requiredCapitalPV,
         requiredCapitalForPerpetuity: statsResult.requiredCapitalForPerpetuity,
+        safeBucketAutoRequired: decumResult.safeBucketAutoRequired,
         surplus: statsResult.surplus,
         pvOfDeficit: statsResult.pvOfDeficit,
         pvOfCapitalPreservation: statsResult.pvOfCapitalPreservation,

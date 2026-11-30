@@ -5,6 +5,7 @@ import { useDraggable } from '../hooks/useDraggable';
 import { useTheme } from '../contexts/ThemeContext';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { generateScenarioRates } from '../utils/scenarioUtils';
+import { getProjectedYear } from '../utils/dateUtils';
 import CrashAnalysisModal from './CrashAnalysisModal';
 
 export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCancel, inputs, language, t, aiProvider, aiModel, apiKeyOverride }) {
@@ -14,10 +15,12 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
 
     const currentYear = new Date().getFullYear();
     const defaultStartYear = useMemo(() => {
+        const projected = getProjectedYear(inputs.retirementStartAge, inputs.currentAge, inputs.birthdate, inputs.manualAge);
+        if (projected) return projected;
         const age = parseFloat(inputs.currentAge) || 30;
         const retAge = parseFloat(inputs.retirementStartAge) || 50;
         return currentYear + Math.round(retAge - age);
-    }, [inputs.currentAge, inputs.retirementStartAge, currentYear]);
+    }, [inputs.currentAge, inputs.retirementStartAge, inputs.birthdate, inputs.manualAge, currentYear]);
 
     const [enabled, setEnabled] = useState(false);
     const [startYear, setStartYear] = useState(defaultStartYear);
@@ -27,6 +30,7 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
     const [recoveryMode, setRecoveryMode] = useState('rate');
     const [targetAvgRate, setTargetAvgRate] = useState(null);
     const [affectsSafeBucket, setAffectsSafeBucket] = useState(false);
+    const [historicalRates, setHistoricalRates] = useState(null);
     const [showAnalysis, setShowAnalysis] = useState(false);
     const [selectedPresetId, setSelectedPresetId] = useState(null);
 
@@ -43,29 +47,33 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
         setRecoveryMode(inputs.scenario?.recoveryMode || 'rate');
         setTargetAvgRate(inputs.scenario?.targetAvgRate ?? baseR);
         setAffectsSafeBucket(inputs.scenario?.affectsSafeBucket || false);
+        setHistoricalRates(Array.isArray(inputs.scenario?.historicalRates) ? inputs.scenario.historicalRates : null);
         setSelectedPresetId(null);
         setTimeout(() => { previewReadyRef.current = true; }, 0);
     }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         if (!isOpen || !onPreview || !previewReadyRef.current) return;
-        onPreview({ scenarioEnabled: enabled, scenario: { type: 'crash', startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket } });
-    }, [enabled, startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket]); // eslint-disable-line react-hooks/exhaustive-deps
+        onPreview({ scenarioEnabled: enabled, scenario: { type: 'crash', startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket, historicalRates } });
+    }, [enabled, startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket, historicalRates]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const baseRate = parseFloat(inputs.annualReturnRate) || 5;
 
     // Build preview points: one year before crash → crash → recovery → one year after
     const previewPoints = useMemo(() => {
-        const scenario = { type: 'crash', startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate };
+        const scenario = { type: 'crash', startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, historicalRates };
         const rates = generateScenarioRates(scenario, baseRate);
         const firstYear = startYear - 1;
-        const lastYear = startYear + recoveryYears + 1;
+        const windowLen = Array.isArray(historicalRates) && historicalRates.length > 0
+            ? historicalRates.length
+            : (recoveryYears + 1);
+        const lastYear = startYear + windowLen;
         const points = [];
         for (let y = firstYear; y <= lastYear; y++) {
             points.push({ year: y, rate: rates[y] !== undefined ? rates[y] : baseRate });
         }
         return points;
-    }, [startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, baseRate]);
+    }, [startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, historicalRates, baseRate]);
 
     // Crash+recovery window = all points except first (pre-crash) and last (post-recovery)
     const windowPoints = useMemo(() => previewPoints.slice(1, previewPoints.length - 1), [previewPoints]);
@@ -107,22 +115,17 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
     const labelCls = `block text-xs mb-1 ${isLight ? 'text-gray-600' : 'text-gray-400'}`;
 
     const PRESETS = [
-        // COVID-19: S&P -19% in 2020 calendar year (crashed -34% peak-to-trough then recovered same year).
-        // Portfolio impact: ~1 bad year, then immediate V-shape bounce in 2021 (+27%).
-        { id: 'covid',      en: 'COVID 2020',          he: 'קורונה 2020',     depth: -19, recovery: 1,  shape: 'v',      mode: 'rate', yearOffset: 0 },
-        // 2008 Crisis: S&P -37% in 2008, then positive from 2009 onward (+26%, +15%, +2%, +16%).
-        // 4-year U-shape recovery (market was grinding upward slowly from 2009 trough).
-        { id: 'gfc',        en: '2008 Crisis',         he: 'משבר 2008',       depth: -37, recovery: 4,  shape: 'u',      mode: 'rate', yearOffset: 0 },
-        // Dot-com: 3 consecutive down years (-9%, -12%, -22% in 2000-2002). Modelled as single -35% crash
-        // with 5-year U-shape recovery (market returned to growth 2003-2007 slowly).
-        { id: 'dotcom',     en: 'Dot-com 2000',        he: 'דוטקום 2000',     depth: -35, recovery: 5,  shape: 'u',      mode: 'rate', yearOffset: 0 },
-        // Japan 1990: Nikkei -39% in 1990, followed by -3%, -26% in 1991-92. Never recovered to 1989 peak.
-        // Modelled as -40% crash with 10-year U-shape stagnation (rate recovery = permanent loss of principal).
-        { id: 'japan',      en: 'Japan 1990',          he: 'יפן 1990',        depth: -40, recovery: 10, shape: 'u',      mode: 'rate', yearOffset: 0 },
-        // Planning scenario: moderate crash right at retirement start — worst-case sequence-of-returns risk.
-        { id: 'retirement', en: 'Retirement Shock',    he: 'זעזוע פרישה',     depth: -35, recovery: 4,  shape: 'linear', mode: 'rate', yearOffset: 0 },
-        // Extreme stress test: no historical basis — tests portfolio survival under catastrophic conditions.
-        { id: 'swan',       en: 'Black Swan',          he: 'ברבור שחור',      depth: -60, recovery: 10, shape: 'u',      mode: 'rate', yearOffset: 0 },
+        // COVID-19: sharp shock followed by strong 2021 S&P 500 rebound (+27%)
+        { id: 'covid',      en: 'COVID 2020',          he: 'קורונה 2020',     depth: -19, recovery: 1,  shape: 'v',      mode: 'value', yearOffset: 0, historicalRates: [-19, 27] },
+        // 2008 Global Financial Crisis: actual S&P 500 total returns 2008–2012
+        { id: 'gfc',        en: '2008 Crisis',         he: 'משבר 2008',       depth: -37, recovery: 4,  shape: 'u',      mode: 'value', yearOffset: 0, historicalRates: [-37, 26, 15, 2, 16] },
+        // Dot-com 2000: actual S&P 500 total returns 2000–2006 (3 down years + recovery)
+        { id: 'dotcom',     en: 'Dot-com 2000',        he: 'דוטקום 2000',     depth: -22, recovery: 6,  shape: 'u',      mode: 'value', yearOffset: 0, historicalRates: [-9, -12, -22, 29, 11, 5, 16] },
+        // Japan 1990: actual Nikkei 225 annual returns 1990–1999 (Lost Decade)
+        { id: 'japan',      en: 'Japan 1990',          he: 'יפן 1990',        depth: -39, recovery: 9,  shape: 'u',      mode: 'rate',  yearOffset: 0, historicalRates: [-39, -4, -26, 3, 13, 1, -3, -21, -9, 37] },
+        // Planning stress tests (parametric — editable freely)
+        { id: 'retirement', en: 'Retirement Shock',    he: 'זעזוע פרישה',     depth: -35, recovery: 4,  shape: 'linear', mode: 'rate',  yearOffset: 0, historicalRates: null },
+        { id: 'swan',       en: 'Black Swan',          he: 'ברבור שחור',      depth: -60, recovery: 10, shape: 'u',      mode: 'rate',  yearOffset: 0, historicalRates: null },
     ];
 
     const applyPreset = (preset) => {
@@ -130,6 +133,7 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
         setRecoveryYears(preset.recovery);
         setRecoveryShape(preset.shape);
         setRecoveryMode(preset.mode);
+        setHistoricalRates(preset.historicalRates || null);
         setStartYear(defaultStartYear + preset.yearOffset);
         setTargetAvgRate(baseRate);
         if (!enabled) setEnabled(true);
@@ -137,7 +141,7 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
     };
 
     const handleSave = () => {
-        onSave({ scenarioEnabled: enabled, scenario: { type: 'crash', startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket } });
+        onSave({ scenarioEnabled: enabled, scenario: { type: 'crash', startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket, historicalRates } });
         onClose();
     };
 
@@ -145,8 +149,8 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
     const analysisInputs = useMemo(() => ({
         ...inputs,
         scenarioEnabled: true,
-        scenario: { type: 'crash', startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket }
-    }), [inputs, startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket]); // eslint-disable-line react-hooks/exhaustive-deps
+        scenario: { type: 'crash', startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket, historicalRates }
+    }), [inputs, startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket, historicalRates]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(isOpen);
 
@@ -227,8 +231,23 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
                         {/* Crash year */}
                         <div>
                             <label className={labelCls}>{he ? 'שנת הקריסה' : 'Crash year'}</label>
-                            <input type="number" value={startYear} className={inputCls}
-                                onChange={e => { setStartYear(parseInt(e.target.value) || defaultStartYear); setSelectedPresetId(null); }} />
+                            <input
+                                type="number"
+                                value={startYear}
+                                className={`${inputCls} [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+                                onChange={e => { setStartYear(parseInt(e.target.value) || defaultStartYear); setSelectedPresetId(null); }}
+                                onKeyDown={e => {
+                                    if (e.key === 'ArrowUp') {
+                                        e.preventDefault();
+                                        setStartYear(y => (parseInt(y) || defaultStartYear) + 1);
+                                        setSelectedPresetId(null);
+                                    } else if (e.key === 'ArrowDown') {
+                                        e.preventDefault();
+                                        setStartYear(y => Math.max(currentYear, (parseInt(y) || defaultStartYear) - 1));
+                                        setSelectedPresetId(null);
+                                    }
+                                }}
+                            />
                             <div className={`text-xs mt-0.5 ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>
                                 {startYear > currentYear
                                     ? `+${startYear - currentYear} ${he ? 'שנים' : 'yrs'}`
@@ -239,7 +258,7 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
                         <div>
                             <label className={labelCls}>{he ? 'ירידה בשנת הקריסה %' : 'Drop in crash year %'}</label>
                             <input type="number" value={Math.abs(crashDepth)} min="0" className={inputCls}
-                                onChange={e => { setCrashDepth(-Math.abs(parseFloat(e.target.value) || 40)); setSelectedPresetId(null); }} />
+                                onChange={e => { setCrashDepth(-Math.abs(parseFloat(e.target.value) || 40)); setHistoricalRates(null); setSelectedPresetId(null); }} />
                         </div>
                     </div>
 
@@ -251,9 +270,9 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
                                 ['rate',  he ? 'שיעור חוזר' : 'Rate recovery'],
                                 ['value', he ? 'ערך חוזר' : 'Value recovery'],
                             ].map(([val, label]) => (
-                                <button key={val} onClick={() => { setRecoveryMode(val); setSelectedPresetId(null); }}
+                                <button key={val} onClick={() => { setRecoveryMode(val); setHistoricalRates(null); setSelectedPresetId(null); }}
                                     className={`flex-1 py-1.5 text-xs rounded-lg border transition-colors ${
-                                        recoveryMode === val
+                                        !historicalRates && recoveryMode === val
                                             ? 'bg-purple-500 border-purple-500 text-white'
                                             : (isLight ? 'border-gray-300 text-gray-600 hover:bg-gray-50' : 'border-white/30 text-gray-300 hover:bg-white/5')
                                     }`}>
@@ -268,7 +287,7 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
                         <div>
                             <label className={labelCls}>{he ? 'שנות התאוששות' : 'Recovery years'}</label>
                             <input type="number" min="1" max="20" value={recoveryYears} className={inputCls}
-                                onChange={e => { setRecoveryYears(Math.max(1, parseInt(e.target.value) || 5)); setSelectedPresetId(null); }} />
+                                onChange={e => { setRecoveryYears(Math.max(1, parseInt(e.target.value) || 5)); setHistoricalRates(null); setSelectedPresetId(null); }} />
                         </div>
                         {/* Right side: shape (rate mode) or target avg rate (value mode) */}
                         {recoveryMode === 'rate' ? (
@@ -280,9 +299,9 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
                                         ['v',      he ? 'מהיר' : 'Fast V'],
                                         ['u',      he ? 'איטי' : 'Slow U'],
                                     ].map(([val, label]) => (
-                                        <button key={val} onClick={() => { setRecoveryShape(val); setSelectedPresetId(null); }}
+                                        <button key={val} onClick={() => { setRecoveryShape(val); setHistoricalRates(null); setSelectedPresetId(null); }}
                                             className={`flex-1 py-1.5 text-xs rounded-lg border transition-colors ${
-                                                recoveryShape === val
+                                                !historicalRates && recoveryShape === val
                                                     ? 'bg-blue-500 border-blue-500 text-white'
                                                     : (isLight ? 'border-gray-300 text-gray-600 hover:bg-gray-50' : 'border-white/30 text-gray-300 hover:bg-white/5')
                                             }`}>
@@ -295,15 +314,32 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
                             <div>
                                 <label className={labelCls}>{he ? 'יעד ממוצע גיאומטרי %' : 'Target geom avg %'}</label>
                                 <input type="number" value={targetAvgRate ?? baseRate} className={inputCls}
-                                    onChange={e => { setTargetAvgRate(parseFloat(e.target.value) || baseRate); setSelectedPresetId(null); }} />
+                                    onChange={e => { setTargetAvgRate(parseFloat(e.target.value) || baseRate); setHistoricalRates(null); setSelectedPresetId(null); }} />
                             </div>
                         )}
                     </div>
 
-                    {/* Value mode: calculated recovery rate per year — always rendered to reserve space */}
-                    <div className={`text-xs rounded-lg px-3 py-2 ${recoveryMode === 'value' && calcRecoveryRate !== null ? (isLight ? 'bg-purple-50 text-purple-700' : 'bg-purple-900/30 text-purple-300') : 'invisible'}`}>
-                        {he ? 'ריבית נדרשת לכל שנת התאוששות:' : 'Required rate each recovery year:'}
-                        {' '}<span className="font-bold" dir="ltr">{(calcRecoveryRate ?? 0).toFixed(2)}%</span>
+                    {/* Historical sequence strip OR Value mode calculated recovery rate */}
+                    <div className={`text-xs rounded-lg px-3 py-2 ${
+                        historicalRates
+                            ? (isLight ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-amber-500/15 text-amber-200 border border-amber-400/25')
+                            : (recoveryMode === 'value' && calcRecoveryRate !== null
+                                ? (isLight ? 'bg-purple-50 text-purple-700' : 'bg-purple-900/30 text-purple-300')
+                                : 'invisible')
+                    }`}>
+                        {historicalRates ? (
+                            <div>
+                                <span className="font-semibold">{he ? 'רצף היסטורי אמיתי:' : 'Actual historical sequence:'}</span>{' '}
+                                <span dir="ltr" className="font-mono text-[11px]">
+                                    {historicalRates.map(r => `${r > 0 ? '+' : ''}${r}%`).join(' → ')}
+                                </span>
+                            </div>
+                        ) : (
+                            <>
+                                {he ? 'ריבית נדרשת לכל שנת התאוששות:' : 'Required rate each recovery year:'}
+                                {' '}<span className="font-bold" dir="ltr">{(calcRecoveryRate ?? 0).toFixed(2)}%</span>
+                            </>
+                        )}
                     </div>
 
                     {/* SVG preview */}
@@ -333,7 +369,7 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
                             )}
                         </svg>
                         <div className="flex justify-between mt-1 text-xs">
-                            {recoveryMode === 'rate' ? (<>
+                            {historicalRates || recoveryMode === 'rate' ? (<>
                                 <span className={isLight ? 'text-gray-500' : 'text-gray-400'}>
                                     {he ? 'ממוצע אריתמטי' : 'Arith avg'}
                                     {' '}<span dir="ltr" className={`font-semibold ${meanWindowRate < baseRate ? 'text-orange-400' : 'text-green-400'}`}>{meanWindowRate.toFixed(1)}%</span>

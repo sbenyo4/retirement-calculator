@@ -8,8 +8,9 @@ import { useThemeClasses } from '../hooks/useThemeClasses';
 import { X, Dices, ArrowDown, Calculator, RotateCcw, TrendingUp, TrendingDown, Shuffle, StepForward } from 'lucide-react';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { formatCurrency as formatCurrencyUtil } from '../utils/formatters';
-import { generateRandomRates as generateRandomRatesUtil, applyBalancedSort } from '../utils/variableRatesUtils';
-import { getProjectedAgeDate } from '../utils/dateUtils';
+import { generateRandomRates as generateRandomRatesUtil, rebalanceRatesToTarget } from '../utils/variableRatesUtils';
+import { getProjectedAgeDate, getMonthsBetweenAges } from '../utils/dateUtils';
+import { getCalendarYearForMonth } from '../utils/calculators/helpers';
 
 export default function VariableRatesModal({
     isOpen,
@@ -47,45 +48,45 @@ export default function VariableRatesModal({
     // Guard: don't fire onPreview during initial population of rates
     const previewReadyRef = useRef(false);
 
-    // Helper: Calculate months in year for weighting
+    // Exact count of simulated months per calendar year for this bucket (matches calculator.js)
+    const simYearMonthCounts = useMemo(() => {
+        const counts = new Map();
+        if (!inputs) return counts;
+        const now = new Date();
+        const simStartYear = now.getFullYear();
+        const simStartMonth = now.getMonth() + 1;
+        const monthsToRetirement = Math.max(0, getMonthsBetweenAges(inputs.currentAge, inputs.retirementStartAge) || 0);
+        const monthsInRetirement = Math.max(0, getMonthsBetweenAges(inputs.retirementStartAge, inputs.retirementEndAge) || 0);
+
+        const fromIdx = (inputs.enableBuckets && bucketType !== 'accumulation') ? (monthsToRetirement + 1) : 1;
+        const toIdx = (inputs.enableBuckets && bucketType === 'accumulation')
+            ? monthsToRetirement
+            : (monthsToRetirement + monthsInRetirement);
+
+        for (let m = fromIdx; m <= toIdx; m++) {
+            const y = getCalendarYearForMonth(m, simStartYear, simStartMonth);
+            counts.set(y, (counts.get(y) || 0) + 1);
+        }
+        return counts;
+    }, [inputs, bucketType]);
+
+    // Helper: Exact simulated months in a year for weighting (0 for unsimulated padding years like endYear+1)
     const getMonthsForYear = useCallback((year) => {
-        const bDate = inputs?.birthDate || inputs?.birthdate;
-        const getTargetDate = (targetAge) => getProjectedAgeDate(targetAge, inputs?.currentAge, bDate, inputs?.manualAge);
+        if (simYearMonthCounts.size === 0) return 12;
+        return simYearMonthCounts.get(year) || 0;
+    }, [simYearMonthCounts]);
 
-        // 1. First Year of simulation
-        if (year === startYear) {
-            // If this is also retirement start year, use the selected retirement month.
-            if (startYear === retirementStartYear && inputs) {
-                const retirementDate = getTargetDate(inputs.retirementStartAge);
-                if (retirementDate) return 12 - retirementDate.getMonth();
-            }
-            // Otherwise (accumulation phase), use current month
-            const currentMonth = new Date().getMonth(); // 0-11
-            return 12 - currentMonth;
-        }
+    // Helper for user-initiated edits: enables live preview only after the user changes something
+    const updateRates = useCallback((updater) => {
+        previewReadyRef.current = true;
+        setRates(updater);
+    }, []);
 
-        // 2. Last Year (End of Simulation)
-        if (year === endYear) {
-            // For accumulation bucket (ends before retirement), use retirementStartAge
-            // For retirement buckets, use retirementEndAge
-            const isAccumulation = endYear < retirementStartYear;
-            const targetAge = isAccumulation ? inputs.retirementStartAge : inputs.retirementEndAge;
-
-            if (inputs && targetAge) {
-                const targetDate = getTargetDate(targetAge);
-                if (targetDate) return targetDate.getMonth() + 1;
-            }
-            return 12; // Fallback
-        }
-
-        // 3. Intermediate Years
-        return 12;
-    }, [inputs, startYear, endYear, retirementStartYear]);
-
-    // Initialize rates on open only — not on every prop change, which would
-    // cause a re-init loop when onPreview updates inputs (and thus variableRates prop)
+    // Initialize rates on open only — read-only inspection must NEVER regenerate saved rates
+    // or trigger onPreview until the user actually edits something inside the modal.
     useEffect(() => {
-        if (!isOpen) { previewReadyRef.current = false; return; }
+        previewReadyRef.current = false;
+        if (!isOpen) return;
         const newCurrentRate = parseFloat(currentRate) || 0;
         const years = [];
         for (let y = startYear; y <= endYear; y++) years.push(y);
@@ -93,37 +94,12 @@ export default function VariableRatesModal({
         const existingRates = { ...variableRates };
         years.forEach(y => { if (existingRates[y] === undefined) existingRates[y] = newCurrentRate; });
 
-        // If existing rates have a significantly different weighted average than the new
-        // currentRate, regenerate them centered on the new target using balanced ordering.
-        // (getMonthsForYear and generateRandomRates are defined below but accessible at runtime)
-        const hasExisting = Object.keys(variableRates).length > 0;
-        let finalRates = existingRates;
-        if (hasExisting) {
-            let tw = 0, tm = 0;
-            years.forEach(y => {
-                const parsed = parseFloat(existingRates[y]);
-                if (isNaN(parsed)) return;
-                const m = getMonthsForYear(y);
-                tw += parsed * m;
-                tm += m;
-            });
-            const existingAvg = tm > 0 ? tw / tm : 0;
-
-            if (Math.abs(existingAvg - newCurrentRate) > 0.25) {
-                const weights = years.map(y => getMonthsForYear(y));
-                const generated = generateRandomRatesUtil(years, newCurrentRate, weights);
-                finalRates = applyBalancedSort(years, generated);
-            }
-        }
-
-        setRates(finalRates);
+        setRates(existingRates);
         setAverageRate(newCurrentRate);
         setStepTargetRate(newCurrentRate);
         setShowStepForm(false);
         setActiveScope('all');
         setActiveSort(null);
-        // Allow preview after React flushes the state updates above
-        setTimeout(() => { previewReadyRef.current = true; }, 0);
     }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Live preview: push debounced rates to parent so the chart updates immediately
@@ -185,6 +161,12 @@ export default function VariableRatesModal({
         return allYears.slice(splitPoint);
     };
 
+    const getActiveScopeYears = () => {
+        const scope = getScopeYears();
+        const active = scope.filter(y => getMonthsForYear(y) > 0);
+        return active.length > 0 ? active : scope;
+    };
+
     const getScopeBaseRate = () => {
         if (activeScope === 'b' && showStepForm) return parseFloat(stepTargetRate) || 0;
         if (activeScope === 'a' && showStepForm) return parseFloat(currentRate) || 0;
@@ -225,41 +207,52 @@ export default function VariableRatesModal({
             const projection = calculateRetirementProjection(scenarioInputs);
             const finalBal = projection.balanceAtEnd || 0;
 
-            // 2. Average (Benchmark)
-            const averageRateKey = bucketType === 'accumulation' ? 'annualReturnRate' :
-                bucketType === 'safe' ? 'bucketSafeRate' : 'bucketSurplusRate';
+            // 2. Average (Benchmark) — hold all other buckets' rates constant and replace
+            // ONLY this bucket with a flat `calculatedAverage`, so `gap` measures the pure
+            // impact of variable rates in this bucket (and equals 0 when rates are flat).
+            const simYears = Array.from(simYearMonthCounts.keys());
+            const simWeights = simYears.map(y => simYearMonthCounts.get(y));
+            const flatAvgMap = {};
+            simYears.forEach((y) => { flatAvgMap[y] = calculatedAverage; });
             const avgScenarioInputs = {
                 ...inputs,
-                variableRatesEnabled: false,
-                [averageRateKey]: calculatedAverage
+                variableRatesEnabled: true,
+                [ratesKey]: flatAvgMap
             };
             const avgProjection = calculateRetirementProjection(avgScenarioInputs);
             const avgBal = avgProjection.balanceAtEnd || 0;
 
             // 3. Bounds Calculation (Optimistic vs Pessimistic)
-            // Extract values
-            const years = [];
-            const values = [];
-            for (let y = startYear; y <= endYear; y++) {
-                years.push(y);
-                values.push(debouncedRates[y] !== undefined ? parseFloat(debouncedRates[y]) : calculatedAverage);
-            }
+            // Reorder the exact simulated years' rates AND rebalance both extremes back to the
+            // exact same time-weighted average (`calculatedAverage`), so the range measures pure
+            // Sequence-of-Returns Risk rather than an artificial shift in the average return when
+            // extreme rates swap between full 12-month years and 1-2 month partial years.
+            const simRates = simYears.map(y => (
+                debouncedRates[y] !== undefined && !isNaN(parseFloat(debouncedRates[y]))
+                    ? parseFloat(debouncedRates[y])
+                    : calculatedAverage
+            ));
 
-            // Optimistic (Best First - Descending)
-            const valuesOpt = [...values].sort((a, b) => b - a);
-            const ratesOpt = {};
-            years.forEach((y, i) => ratesOpt[y] = valuesOpt[i]);
+            // Optimistic (Best First - Descending, preserving exact weighted average)
+            const valuesOpt = [...simRates].sort((a, b) => b - a);
+            const rawOptMap = {};
+            simYears.forEach((y, i) => { rawOptMap[y] = valuesOpt[i]; });
+            const ratesOpt = rebalanceRatesToTarget(simYears, rawOptMap, calculatedAverage, simWeights);
             const optInputs = { ...inputs, variableRatesEnabled: true, [ratesKey]: ratesOpt };
             const optProj = calculateRetirementProjection(optInputs);
-            const maxBal = optProj.balanceAtEnd || 0;
+            const rawMax = optProj.balanceAtEnd || 0;
 
-            // Pessimistic (Worst First - Ascending)
-            const valuesPess = [...values].sort((a, b) => a - b);
-            const ratesPess = {};
-            years.forEach((y, i) => ratesPess[y] = valuesPess[i]);
+            // Pessimistic (Worst First - Ascending, preserving exact weighted average)
+            const valuesPess = [...simRates].sort((a, b) => a - b);
+            const rawPessMap = {};
+            simYears.forEach((y, i) => { rawPessMap[y] = valuesPess[i]; });
+            const ratesPess = rebalanceRatesToTarget(simYears, rawPessMap, calculatedAverage, simWeights);
             const pessInputs = { ...inputs, variableRatesEnabled: true, [ratesKey]: ratesPess };
             const pessProj = calculateRetirementProjection(pessInputs);
-            const minBal = pessProj.balanceAtEnd || 0;
+            const rawMin = pessProj.balanceAtEnd || 0;
+
+            const minBal = Math.min(rawMin, rawMax, finalBal);
+            const maxBal = Math.max(rawMin, rawMax, finalBal);
 
             return {
                 projectedBalance: finalBal,
@@ -275,7 +268,7 @@ export default function VariableRatesModal({
             logger.warn("Calculation error (likely invalid inputs):", error.message);
             return zeroResult;
         }
-    }, [debouncedRates, inputs, calculatedAverage, startYear, endYear, bucketType]);
+    }, [debouncedRates, inputs, calculatedAverage, bucketType, simYearMonthCounts]);
 
     const formatCurrency = (val) => formatCurrencyUtil(val, language);
 
@@ -284,7 +277,7 @@ export default function VariableRatesModal({
     const handleRateChange = (year, value) => {
         // Allow empty string, minus sign, or valid number
         if (value === '' || value === '-' || !isNaN(parseFloat(value))) {
-            setRates(prev => ({ ...prev, [year]: value }));
+            updateRates(prev => ({ ...prev, [year]: value }));
             setActiveSort(null);
         }
     };
@@ -304,11 +297,11 @@ export default function VariableRatesModal({
     // All handlers are scope-aware: when split mode is active and a scope
     // is selected (A or B), operations only affect that group's years.
     const handleRandomize = () => {
-        const scopeYears = getScopeYears();
+        const scopeYears = getActiveScopeYears();
         const baseRate = getScopeBaseRate();
         const randomRates = generateRandomRates(scopeYears, baseRate);
         if (Object.keys(randomRates).length > 0) {
-            setRates(prev => ({ ...prev, ...randomRates }));
+            updateRates(prev => ({ ...prev, ...randomRates }));
             setActiveSort('random');
         }
     };
@@ -316,7 +309,7 @@ export default function VariableRatesModal({
     const handleReset = () => {
         const scopeYears = getScopeYears();
         const baseRate = getScopeBaseRate();
-        setRates(prev => {
+        updateRates(prev => {
             const newRates = { ...prev };
             scopeYears.forEach(y => { newRates[y] = baseRate; });
             return newRates;
@@ -328,7 +321,7 @@ export default function VariableRatesModal({
         const scopeYears = getScopeYears();
         if (scopeYears.length === 0) return;
         const firstVal = rates[scopeYears[0]];
-        setRates(prev => {
+        updateRates(prev => {
             const newRates = { ...prev };
             scopeYears.forEach(y => { newRates[y] = firstVal; });
             return newRates;
@@ -337,7 +330,7 @@ export default function VariableRatesModal({
     };
 
     const handleSortOptimistic = () => {
-        const scopeYears = getScopeYears();
+        const scopeYears = getActiveScopeYears();
         const baseRate = getScopeBaseRate();
         const values = scopeYears.map(y => parseFloat(rates[y]) || 0);
 
@@ -351,16 +344,18 @@ export default function VariableRatesModal({
         }
         sortedValues.sort((a, b) => b - a);
 
-        setRates(prev => {
+        updateRates(prev => {
             const newRates = { ...prev };
             scopeYears.forEach((y, i) => { newRates[y] = sortedValues[i]; });
-            return newRates;
+            const weights = scopeYears.map(y => getMonthsForYear(y));
+            const rebalanced = rebalanceRatesToTarget(scopeYears, newRates, baseRate, weights);
+            return { ...newRates, ...rebalanced };
         });
         setActiveSort('optimistic');
     };
 
     const handleSortPessimistic = () => {
-        const scopeYears = getScopeYears();
+        const scopeYears = getActiveScopeYears();
         const baseRate = getScopeBaseRate();
         const values = scopeYears.map(y => parseFloat(rates[y]) || 0);
 
@@ -374,16 +369,19 @@ export default function VariableRatesModal({
         }
         sortedValues.sort((a, b) => a - b);
 
-        setRates(prev => {
+        updateRates(prev => {
             const newRates = { ...prev };
             scopeYears.forEach((y, i) => { newRates[y] = sortedValues[i]; });
-            return newRates;
+            const weights = scopeYears.map(y => getMonthsForYear(y));
+            const rebalanced = rebalanceRatesToTarget(scopeYears, newRates, baseRate, weights);
+            return { ...newRates, ...rebalanced };
         });
         setActiveSort('pessimistic');
     };
 
     const handleShuffle = () => {
-        const scopeYears = getScopeYears();
+        const scopeYears = getActiveScopeYears();
+        const baseRate = getScopeBaseRate();
         const values = scopeYears.map(y => parseFloat(rates[y]) || 0);
 
         const isFlat = values.every(v => Math.abs(v - values[0]) < 0.1);
@@ -398,16 +396,18 @@ export default function VariableRatesModal({
             [values[i], values[j]] = [values[j], values[i]];
         }
 
-        setRates(prev => {
+        updateRates(prev => {
             const newRates = { ...prev };
             scopeYears.forEach((y, i) => { newRates[y] = values[i]; });
-            return newRates;
+            const weights = scopeYears.map(y => getMonthsForYear(y));
+            const rebalanced = rebalanceRatesToTarget(scopeYears, newRates, baseRate, weights);
+            return { ...newRates, ...rebalanced };
         });
         setActiveSort('shuffle');
     };
 
     const handleSortBalanced = () => {
-        const scopeYears = getScopeYears();
+        const scopeYears = getActiveScopeYears();
         const baseRate = getScopeBaseRate();
         const values = scopeYears.map(y => parseFloat(rates[y]) || 0);
 
@@ -432,10 +432,12 @@ export default function VariableRatesModal({
             right--;
         }
 
-        setRates(prev => {
+        updateRates(prev => {
             const newRates = { ...prev };
             scopeYears.forEach((y, i) => { newRates[y] = balancedValues[i]; });
-            return newRates;
+            const weights = scopeYears.map(y => getMonthsForYear(y));
+            const rebalanced = rebalanceRatesToTarget(scopeYears, newRates, baseRate, weights);
+            return { ...newRates, ...rebalanced };
         });
         setActiveSort('balanced');
     };
@@ -449,7 +451,7 @@ export default function VariableRatesModal({
         const target = parseFloat(stepTargetRate) || 0;
         const newRates = {};
         years.forEach((year, i) => { newRates[year] = i < n ? base : target; });
-        setRates(newRates);
+        updateRates(newRates);
     };
 
     const handleSave = () => {
@@ -559,11 +561,10 @@ export default function VariableRatesModal({
                     </button>
                     <button
                         onClick={() => setShowStepForm(prev => !prev)}
-                        className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-bold transition-colors ${
-                            showStepForm
+                        className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-bold transition-colors ${showStepForm
                                 ? (isLight ? 'bg-teal-200 text-teal-800' : 'bg-teal-500/30 text-teal-200')
                                 : (isLight ? 'bg-teal-100 text-teal-700 hover:bg-teal-200' : 'bg-teal-500/20 text-teal-300 hover:bg-teal-500/30')
-                        }`}
+                            }`}
                         title={language === 'he' ? 'ריבית מדורגת' : 'Step Rate'}
                     >
                         <StepForward size={12} />
@@ -581,11 +582,10 @@ export default function VariableRatesModal({
                                 max={endYear - startYear + 1}
                                 value={stepYears}
                                 onChange={(e) => setStepYears(e.target.value)}
-                                className={`w-12 text-center text-xs py-1 rounded-md border no-spinner ${
-                                    isLight
+                                className={`w-12 text-center text-xs py-1 rounded-md border no-spinner ${isLight
                                         ? 'bg-white border-gray-300 text-gray-900'
                                         : 'bg-black/30 border-white/20 text-white'
-                                } focus:outline-none focus:ring-1 focus:ring-teal-500`}
+                                    } focus:outline-none focus:ring-1 focus:ring-teal-500`}
                             />
                             <span className={`text-[10px] ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
                                 {language === 'he' ? 'שנים' : 'yrs'} @
@@ -601,20 +601,18 @@ export default function VariableRatesModal({
                                 step="0.5"
                                 value={stepTargetRate}
                                 onChange={(e) => setStepTargetRate(e.target.value)}
-                                className={`w-14 text-center text-xs py-1 rounded-md border no-spinner ${
-                                    isLight
+                                className={`w-14 text-center text-xs py-1 rounded-md border no-spinner ${isLight
                                         ? 'bg-white border-gray-300 text-gray-900'
                                         : 'bg-black/30 border-white/20 text-white'
-                                } focus:outline-none focus:ring-1 focus:ring-teal-500`}
+                                    } focus:outline-none focus:ring-1 focus:ring-teal-500`}
                             />
                             <span className={`text-[10px] ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>%</span>
                             <button
                                 onClick={handleApplyStepRate}
-                                className={`px-2 py-1 rounded-md text-[10px] font-bold transition-colors ${
-                                    isLight
+                                className={`px-2 py-1 rounded-md text-[10px] font-bold transition-colors ${isLight
                                         ? 'bg-teal-600 text-white hover:bg-teal-700'
                                         : 'bg-teal-500 text-white hover:bg-teal-400'
-                                }`}
+                                    }`}
                             >
                                 {language === 'he' ? 'החל' : 'Apply'}
                             </button>
@@ -632,15 +630,14 @@ export default function VariableRatesModal({
                                 <button
                                     key={scope.id}
                                     onClick={() => setActiveScope(scope.id)}
-                                    className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors ${
-                                        activeScope === scope.id
+                                    className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors ${activeScope === scope.id
                                             ? (scope.id === 'a'
                                                 ? (isLight ? 'bg-teal-600 text-white' : 'bg-teal-500 text-white')
                                                 : scope.id === 'b'
                                                     ? (isLight ? 'bg-orange-500 text-white' : 'bg-orange-500 text-white')
                                                     : (isLight ? 'bg-gray-700 text-white' : 'bg-gray-400 text-gray-900'))
                                             : (isLight ? 'bg-gray-100 text-gray-600 hover:bg-gray-200' : 'bg-white/10 text-gray-400 hover:bg-white/20')
-                                    }`}
+                                        }`}
                                 >
                                     {scope.label}
                                 </button>
@@ -673,61 +670,60 @@ export default function VariableRatesModal({
                             const isSplitBoundary = showStepForm && i === splitPoint;
                             return (
                                 <div key={year}>
-                                {isSplitBoundary && (
-                                    <div className="border-t-2 border-dashed border-orange-400/40 my-1.5" />
-                                )}
-                                <div className={`flex items-center gap-2 ${
-                                    isGroupA ? 'border-l-2 border-teal-400/60 pl-1' :
-                                    isGroupB ? 'border-l-2 border-orange-400/60 pl-1' : ''
-                                }`}>
-                                    <div className="w-16 flex flex-col items-start justify-center">
-                                        <span className={`text-xs font-mono font-bold ${year === retirementStartYear
-                                            ? 'text-emerald-600 dark:text-emerald-400'
-                                            : (year === retirementEndYear
-                                                ? 'text-amber-600 dark:text-amber-400'
-                                                : (isLight ? 'text-gray-600' : 'text-gray-400 opacity-70'))
-                                            }`}>
-                                            {year}
-                                        </span>
-                                        {year === retirementStartYear && (
-                                            <span className={`text-[9px] font-bold leading-none px-1.5 py-0.5 rounded-full mt-0.5 whitespace-nowrap ${isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300'}`}>
-                                                {language === 'he' ? 'פרישה' : 'Retire'} {getMonthName(year) && <span className="opacity-75">({getMonthName(year)})</span>}
+                                    {isSplitBoundary && (
+                                        <div className="border-t-2 border-dashed border-orange-400/40 my-1.5" />
+                                    )}
+                                    <div className={`flex items-center gap-2 ${isGroupA ? 'border-l-2 border-teal-400/60 pl-1' :
+                                            isGroupB ? 'border-l-2 border-orange-400/60 pl-1' : ''
+                                        }`}>
+                                        <div className="w-16 flex flex-col items-start justify-center">
+                                            <span className={`text-xs font-mono font-bold ${year === retirementStartYear
+                                                ? 'text-emerald-600 dark:text-emerald-400'
+                                                : (year === retirementEndYear
+                                                    ? 'text-amber-600 dark:text-amber-400'
+                                                    : (isLight ? 'text-gray-600' : 'text-gray-400 opacity-70'))
+                                                }`}>
+                                                {year}
                                             </span>
-                                        )}
-                                        {year === startYear && startYear !== retirementStartYear && getMonthName(year) && (
-                                            <span className={`text-[9px] font-bold leading-none px-1.5 py-0.5 rounded-full mt-0.5 whitespace-nowrap ${isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/20 text-blue-300'}`}>
-                                                {language === 'he' ? 'התחלה' : 'Start'} <span className="opacity-75">({getMonthName(year)})</span>
-                                            </span>
-                                        )}
-                                        {year === endYear && getMonthName(year) && (
-                                            <span className={`text-[9px] font-bold leading-none px-1.5 py-0.5 rounded-full mt-0.5 whitespace-nowrap ${isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/20 text-amber-300'}`}>
-                                                {language === 'he' ? 'סיום' : 'End'} <span className="opacity-75">({getMonthName(year)})</span>
-                                            </span>
-                                        )}
-                                    </div>
-                                    <div className="flex-1 relative">
-                                        <input
-                                            dir="ltr"
-                                            type="text"
-                                            inputMode="decimal"
-                                            value={rate}
-                                            onChange={(e) => handleRateChange(year, e.target.value)}
-                                            className={`w-full text-right px-3 py-1.5 rounded text-sm no-spinner
+                                            {year === retirementStartYear && (
+                                                <span className={`text-[9px] font-bold leading-none px-1.5 py-0.5 rounded-full mt-0.5 whitespace-nowrap ${isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300'}`}>
+                                                    {language === 'he' ? 'פרישה' : 'Retire'} {getMonthName(year) && <span className="opacity-75">({getMonthName(year)})</span>}
+                                                </span>
+                                            )}
+                                            {year === startYear && startYear !== retirementStartYear && getMonthName(year) && (
+                                                <span className={`text-[9px] font-bold leading-none px-1.5 py-0.5 rounded-full mt-0.5 whitespace-nowrap ${isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/20 text-blue-300'}`}>
+                                                    {language === 'he' ? 'התחלה' : 'Start'} <span className="opacity-75">({getMonthName(year)})</span>
+                                                </span>
+                                            )}
+                                            {year === endYear && getMonthName(year) && (
+                                                <span className={`text-[9px] font-bold leading-none px-1.5 py-0.5 rounded-full mt-0.5 whitespace-nowrap ${isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/20 text-amber-300'}`}>
+                                                    {language === 'he' ? 'סיום' : 'End'} <span className="opacity-75">({getMonthName(year)})</span>
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="flex-1 relative">
+                                            <input
+                                                dir="ltr"
+                                                type="text"
+                                                inputMode="decimal"
+                                                value={rate}
+                                                onChange={(e) => handleRateChange(year, e.target.value)}
+                                                className={`w-full text-right px-3 py-1.5 rounded text-sm no-spinner
                                                 ${rate < 0 ? 'text-red-500' : (rate > 8 ? 'text-green-500' : (isLight ? 'text-gray-900' : 'text-white'))}
                                                 ${isLight ? 'bg-gray-50 border border-gray-300 focus:ring-blue-500' : 'bg-black/20 border border-white/20 focus:ring-blue-500'}
                                                 focus:outline-none focus:ring-1 transition-all
                                             `}
-                                        />
-                                        <span className={`absolute ${language === 'he' ? 'left-2' : 'right-2'} top-1/2 -translate-y-1/2 text-xs opacity-50`}>%</span>
+                                            />
+                                            <span className={`absolute ${language === 'he' ? 'left-2' : 'right-2'} top-1/2 -translate-y-1/2 text-xs opacity-50`}>%</span>
+                                        </div>
+                                        {/* Visual Bar */}
+                                        <div className="w-16 h-1 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+                                            <div
+                                                className={`h-full ${rate < 0 ? 'bg-red-500' : 'bg-green-500'}`}
+                                                style={{ width: `${Math.min(100, Math.abs(rate) * 5)}%` }} // Scale visuals
+                                            />
+                                        </div>
                                     </div>
-                                    {/* Visual Bar */}
-                                    <div className="w-16 h-1 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                                        <div
-                                            className={`h-full ${rate < 0 ? 'bg-red-500' : 'bg-green-500'}`}
-                                            style={{ width: `${Math.min(100, Math.abs(rate) * 5)}%` }} // Scale visuals
-                                        />
-                                    </div>
-                                </div>
                                 </div>
                             );
                         })}

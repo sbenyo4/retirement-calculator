@@ -81,3 +81,23 @@ export const getMonthlyRateForMonth = (monthIndex, startYear, variableRatesEnabl
     }
     return Math.pow(1 + yearRate / 100, 1 / 12) - 1;
 };
+
+
+/**
+ * Returns true when a life event's date has already passed (before the current calendar month).
+ * - One-time events: startDate is before the current month (startMonth < 0).
+ * - Recurring events: has an endDate that is before the current month (endMonth < 0).
+ */
+export const isLifeEventPast = (event) => {
+    if (!event) return false;
+    const isOneTime = event.type === 'oneTimeIncome' || event.type === 'oneTimeExpense';
+    if (isOneTime) {
+        const startM = getMonthFromDate(event.startDate);
+        return startM !== null && !isNaN(startM) && startM < 0;
+    }
+    if (event.endDate) {
+        const endM = getMonthFromDate(event.endDate);
+        return endM !== null && !isNaN(endM) && endM < 0;
+    }
+    return false;
+};
