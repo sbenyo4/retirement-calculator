@@ -157,4 +157,62 @@ describe('safeBucketRecommendation', () => {
         // 'negative' draws from Surplus; 'drawdown' keeps drawing from Safe Bucket.
         expect(ddRecoveryYear.safeWithdrawal).toBeGreaterThan(negRecoveryYear.safeWithdrawal);
     });
+
+    it('annual refill replenishes Safe Bucket in good years, skips crash years, and applies tax when taxable', () => {
+        const retYear = getRetirementStartYear(baseInputs) + 1;
+        const gfc = HISTORICAL_CRASH_PRESETS.find((p) => p.id === 'gfc'); // [-37, 26, 15, 2, 16, 32, 14]
+        const scenario = buildCrashScenario(gfc, retYear);
+
+        const noRefill = calculateRetirementProjection({
+            ...baseInputs,
+            scenarioEnabled: true,
+            scenario,
+            bucketSafeAmount: 600000,
+            bucketSafeDrawMode: 'first',
+            bucketSafeRefill: false,
+        });
+        const taxableRefill = calculateRetirementProjection({
+            ...baseInputs,
+            scenarioEnabled: true,
+            scenario,
+            bucketSafeAmount: 600000,
+            bucketSafeDrawMode: 'first',
+            bucketSafeRefill: true,
+            bucketSafeRefillTaxable: true,
+        });
+        const taxFreeRefill = calculateRetirementProjection({
+            ...baseInputs,
+            scenarioEnabled: true,
+            scenario,
+            bucketSafeAmount: 600000,
+            bucketSafeDrawMode: 'first',
+            bucketSafeRefill: true,
+            bucketSafeRefillTaxable: false,
+        });
+
+        const taxDecum = taxableRefill.history.filter((h) => h.phase === 'decumulation');
+        const freeDecum = taxFreeRefill.history.filter((h) => h.phase === 'decumulation');
+        const noDecum = noRefill.history.filter((h) => h.phase === 'decumulation');
+
+        // During the crash year (-37%), NO refill occurs
+        const crashRow = taxDecum.find((h) => h.calendarYear === retYear);
+        expect(crashRow.safeRefill).toBe(0);
+
+        // Across retirement, refill actually occurs in good years (once back at peak)
+        const totalRefilledTaxable = taxDecum.reduce((s, h) => s + (h.safeRefill || 0), 0);
+        const totalRefillTax = taxDecum.reduce((s, h) => s + (h.safeRefillTax || 0), 0);
+        const totalRefilledFree = freeDecum.reduce((s, h) => s + (h.safeRefill || 0), 0);
+        const totalRefillTaxFree = freeDecum.reduce((s, h) => s + (h.safeRefillTax || 0), 0);
+
+        expect(totalRefilledTaxable).toBeGreaterThan(0);
+        expect(totalRefillTax).toBeGreaterThan(0);
+        expect(totalRefilledFree).toBeGreaterThan(0);
+        expect(totalRefillTaxFree).toBe(0);
+
+        // No-refill mode never refills
+        expect(noDecum.reduce((s, h) => s + (h.safeRefill || 0), 0)).toBe(0);
+
+        // Tax-free refill leaves slightly higher end balance than taxable refill (no capital gains drag)
+        expect(taxFreeRefill.balanceAtEnd).toBeGreaterThan(taxableRefill.balanceAtEnd);
+    });
 });

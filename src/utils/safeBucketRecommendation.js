@@ -56,6 +56,8 @@ export function computeDualCurve({
     amountForYears,
     drawMode,
     weakOrder,
+    refill = false,
+    refillTaxable = true,
     stressPreset,
     retirementStartYear,
 }) {
@@ -84,6 +86,8 @@ export function computeDualCurve({
                 bucketSafeAmount: amt,
                 bucketSafeDrawMode: drawMode,
                 bucketSafeWeakOrder: weakOrder,
+                bucketSafeRefill: refill,
+                bucketSafeRefillTaxable: refillTaxable,
             });
 
             let stressEnd = normalProj?.balanceAtEnd || 0;
@@ -97,6 +101,8 @@ export function computeDualCurve({
                     bucketSafeAmount: amt,
                     bucketSafeDrawMode: drawMode,
                     bucketSafeWeakOrder: weakOrder,
+                    bucketSafeRefill: refill,
+                    bucketSafeRefillTaxable: refillTaxable,
                 });
                 stressEnd = stressProj?.balanceAtEnd || 0;
                 stressRanOut = stressProj?.ranOutAtAge ?? null;
@@ -203,6 +209,8 @@ export function evaluateResilienceMatrix({
     bucketSafeAmount,
     drawMode,
     weakOrder,
+    refill = false,
+    refillTaxable = true,
     retirementStartYear,
 }) {
     if (!inputs) return [];
@@ -217,6 +225,8 @@ export function evaluateResilienceMatrix({
                 bucketSafeAmount,
                 bucketSafeDrawMode: drawMode,
                 bucketSafeWeakOrder: weakOrder,
+                bucketSafeRefill: refill,
+                bucketSafeRefillTaxable: refillTaxable,
             });
             const zeroProj = calculateRetirementProjection({
                 ...inputs,
@@ -225,6 +235,8 @@ export function evaluateResilienceMatrix({
                 bucketSafeAmount: 0,
                 bucketSafeDrawMode: drawMode,
                 bucketSafeWeakOrder: weakOrder,
+                bucketSafeRefill: refill,
+                bucketSafeRefillTaxable: refillTaxable,
             });
 
             const endBalance = curProj?.balanceAtEnd || 0;

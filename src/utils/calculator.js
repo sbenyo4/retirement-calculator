@@ -34,7 +34,7 @@ export function calculateRetirementProjection(inputs, t = null) {
     // Parse Inputs safely
     const parsedInputs = Object.fromEntries(
         Object.entries(inputs).map(([k, v]) => {
-            if (k === 'variableRates' || k === 'variableRatesEnabled' || k === 'lifeEvents' || k === 'enableBuckets' || k === 'bucketSafeAmount' || k === 'bucketSafeDrawMode' || k === 'bucketSafeWeakOrder' || k === 'withdrawalStrategy' || k === 'safeVariableRates' || k === 'surplusVariableRates' || k === 'targetEndBalance' || k === 'fourPercentMode' || k === 'autoDisablePastEvents' || k === 'language' || k === 'additionalYearlyIncome' || k === 'yearlyIncomeOverrides' || k === 'capeRatio' || k === 'scenarioEnabled' || k === 'scenario' || k === 'pensionIncomeSources' || k === 'manualAge' || k === 'birthdate' || k === 'fiscalParameters') return [k, v];
+            if (k === 'variableRates' || k === 'variableRatesEnabled' || k === 'lifeEvents' || k === 'enableBuckets' || k === 'bucketSafeAmount' || k === 'bucketSafeDrawMode' || k === 'bucketSafeWeakOrder' || k === 'bucketSafeRefill' || k === 'bucketSafeRefillTaxable' || k === 'withdrawalStrategy' || k === 'safeVariableRates' || k === 'surplusVariableRates' || k === 'targetEndBalance' || k === 'fourPercentMode' || k === 'autoDisablePastEvents' || k === 'language' || k === 'additionalYearlyIncome' || k === 'yearlyIncomeOverrides' || k === 'capeRatio' || k === 'scenarioEnabled' || k === 'scenario' || k === 'pensionIncomeSources' || k === 'manualAge' || k === 'birthdate' || k === 'fiscalParameters') return [k, v];
             return [k, parseFloat(v) || 0];
         })
     );

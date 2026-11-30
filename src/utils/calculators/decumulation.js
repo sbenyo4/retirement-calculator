@@ -32,6 +32,8 @@ export function calculateDecumulation({
         bucketSafeAmount = null,
         bucketSafeDrawMode = 'weak',
         bucketSafeWeakOrder = 'chronological',
+        bucketSafeRefill = false,
+        bucketSafeRefillTaxable = true,
         safeVariableRates = {},
         surplusVariableRates = {},
         additionalYearlyIncome = [],
@@ -118,6 +120,7 @@ export function calculateDecumulation({
     let safePrincipal = 0;
     let surplusPrincipal = 0;
     let safeBucketAutoRequired = 0;
+    let initialSafeTarget = 0;
 
     if (enableBuckets) {
         // Calculate profit ratio at retirement for pre-pass principal ratio evolution
@@ -161,6 +164,7 @@ export function calculateDecumulation({
             safePrincipal = currentPrincipal;
             surplusPrincipal = 0;
         }
+        initialSafeTarget = hasCustomSafeAmount ? safeBalance : 0;
     }
 
     // Pre-calculate event month ranges — dates never change during the loops
@@ -687,6 +691,75 @@ export function calculateDecumulation({
             }
         }
 
+        // Annual Safe Bucket Refill (end of each retirement year, before final month):
+        // Replenishes Safe Bucket back toward initialSafeTarget (capped at remaining needed PV)
+        // ONLY when Surplus is at/near High-Water Mark and outperforming Safe (never sell low!).
+        let yearSafeRefill = 0;
+        let yearSafeRefillTax = 0;
+        if (
+            enableBuckets &&
+            bucketSafeRefill &&
+            hasCustomSafeAmount &&
+            initialSafeTarget > 0 &&
+            i % 12 === 0 &&
+            i < monthsInRetirement &&
+            surplusBalance > 0
+        ) {
+            const monthsRemainingAfter = monthsInRetirement - i;
+            const safeMonthlyEst = Math.pow(1 + pvSafeAnnualRate / 100, 1 / 12) - 1;
+            const pvFactorAfter = Math.abs(safeMonthlyEst) < 1e-9
+                ? monthsRemainingAfter
+                : (1 - Math.pow(1 + safeMonthlyEst, -monthsRemainingAfter)) / safeMonthlyEst;
+            const estMonthlyGrossForRefill = safeEffTaxRate < 1 ? netWithdrawal / (1 - safeEffTaxRate) : netWithdrawal;
+            const remainingNeededPV = estMonthlyGrossForRefill > 0
+                ? estMonthlyGrossForRefill * pvFactorAfter
+                : initialSafeTarget;
+            const effectiveTarget = Math.min(initialSafeTarget, remainingNeededPV);
+            const currentDrawdown = surplusMarketPeak > 0
+                ? (surplusMarketPeak - surplusMarketIndex) / surplusMarketPeak
+                : 0;
+
+            if (safeBalance < effectiveTarget - 1 && currentDrawdown <= 0.005 && pvSurplusAnnualRate > pvSafeAnnualRate) {
+                const needed = effectiveTarget - safeBalance;
+                if (bucketSafeRefillTaxable !== false) {
+                    // Taxable rebalance: realize capital gains tax on profit portion sold from Surplus;
+                    // the net cash entering Safe becomes fresh post-tax principal (zero double taxation).
+                    const spProfitRatio = surplusBalance > 0
+                        ? Math.max(0, Math.min(1, (surplusBalance - surplusPrincipal) / surplusBalance))
+                        : 0;
+                    const spEffTax = spProfitRatio * taxRateDecimal;
+                    const grossNeeded = spEffTax < 1 ? needed / (1 - spEffTax) : needed;
+                    const actualGrossSell = Math.min(surplusBalance, grossNeeded);
+                    const taxPaid = actualGrossSell * spEffTax;
+                    const netTransfer = actualGrossSell - taxPaid;
+                    const spSoldRatio = surplusBalance > 0 ? actualGrossSell / surplusBalance : 0;
+
+                    surplusPrincipal = Math.max(0, surplusPrincipal * (1 - spSoldRatio));
+                    surplusBalance = Math.max(0, surplusBalance - actualGrossSell);
+                    safeBalance += netTransfer;
+                    safePrincipal += netTransfer;
+                    currentPrincipal = safePrincipal + surplusPrincipal;
+                    retirementBalance = safeBalance + surplusBalance;
+                    yearSafeRefill = netTransfer;
+                    yearSafeRefillTax = taxPaid;
+                } else {
+                    // Tax-free rebalance (e.g. track switch inside Provident Fund / Kupat Gemel):
+                    // carry over cost basis proportionally between buckets.
+                    const actualTransfer = Math.min(surplusBalance, needed);
+                    const spPrincipalRatio = surplusBalance > 0 ? (surplusPrincipal / surplusBalance) : 0;
+                    const transferredPrincipal = actualTransfer * spPrincipalRatio;
+
+                    surplusPrincipal = Math.max(0, surplusPrincipal - transferredPrincipal);
+                    surplusBalance = Math.max(0, surplusBalance - actualTransfer);
+                    safeBalance += actualTransfer;
+                    safePrincipal += transferredPrincipal;
+                    retirementBalance = safeBalance + surplusBalance;
+                    yearSafeRefill = actualTransfer;
+                    yearSafeRefillTax = 0;
+                }
+            }
+        }
+
         if (i % 12 === 0 || retirementBalance <= 0) {
             history.push({
                 month: currentMonth,
@@ -697,6 +770,8 @@ export function calculateDecumulation({
                 surplusBucket: enableBuckets ? Math.max(0, surplusBalance) : 0,
                 safeWithdrawal: enableBuckets ? yearlySafeWithdrawal : 0,
                 surplusWithdrawal: enableBuckets ? yearlySurplusWithdrawal : 0,
+                safeRefill: enableBuckets ? yearSafeRefill : 0,
+                safeRefillTax: enableBuckets ? yearSafeRefillTax : 0,
                 surplusRatePct: enableBuckets ? pvSurplusAnnualRate : annualReturnRate,
                 contribution: 0,
                 withdrawal: grossWithdrawal * 12,

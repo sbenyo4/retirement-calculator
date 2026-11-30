@@ -29,6 +29,8 @@ export const DEFAULT_INPUTS = {
     bucketSafeAmount: null,
     bucketSafeDrawMode: 'weak',
     bucketSafeWeakOrder: 'chronological',
+    bucketSafeRefill: false,
+    bucketSafeRefillTaxable: true,
     inflationRate: 0,
     targetEndBalance: '',
     withdrawalStrategy: 'fixed',

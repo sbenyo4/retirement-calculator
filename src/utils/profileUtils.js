@@ -59,13 +59,15 @@ export const normalizeInputs = (data) => {
         normalized.bucketSafeAmount = isNaN(parsedSafeAmount) ? null : Math.max(0, parsedSafeAmount);
     }
 
-    // Safe bucket draw order mode: 'weak' (default), 'negative', or 'first'
-    if (!['weak', 'negative', 'first'].includes(normalized.bucketSafeDrawMode)) {
+    // Safe bucket draw order mode: 'weak' (default), 'negative', 'drawdown', or 'first'
+    if (!['weak', 'negative', 'drawdown', 'first'].includes(normalized.bucketSafeDrawMode)) {
         normalized.bucketSafeDrawMode = 'weak';
     }
     if (!['chronological', 'weakest'].includes(normalized.bucketSafeWeakOrder)) {
         normalized.bucketSafeWeakOrder = 'chronological';
     }
+    normalized.bucketSafeRefill = Boolean(normalized.bucketSafeRefill);
+    normalized.bucketSafeRefillTaxable = normalized.bucketSafeRefillTaxable !== false;
 
     // 5. Normalize and Prune nested rate objects
     const rateMappings = {

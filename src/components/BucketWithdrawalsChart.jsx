@@ -29,6 +29,8 @@ export function buildYearlyBucketRows(history) {
                 age: Math.round(h.age),
                 safeWithdrawal: h.safeWithdrawal || 0,
                 surplusWithdrawal: h.surplusWithdrawal || 0,
+                safeRefill: h.safeRefill || 0,
+                safeRefillTax: h.safeRefillTax || 0,
                 safeBucket: h.safeBucket || 0,
                 surplusBucket: h.surplusBucket || 0,
                 balance: h.balance || 0,
@@ -37,6 +39,8 @@ export function buildYearlyBucketRows(history) {
         } else {
             existing.safeWithdrawal += h.safeWithdrawal || 0;
             existing.surplusWithdrawal += h.surplusWithdrawal || 0;
+            existing.safeRefill += h.safeRefill || 0;
+            existing.safeRefillTax += h.safeRefillTax || 0;
             existing.safeBucket = h.safeBucket || 0;
             existing.surplusBucket = h.surplusBucket || 0;
             existing.balance = h.balance || 0;
@@ -239,14 +243,25 @@ export default function BucketWithdrawalsChart({
                         const idx = items[0]?.dataIndex;
                         const r = rows[idx];
                         if (!r) return '';
+                        const lines = [];
                         if (view === 'withdrawals') {
-                            return isHe
+                            lines.push(isHe
                                 ? `יתרה בסוף שנה — בטוח: ${fmtShort(r.safeBucket)} | עודף: ${fmtShort(r.surplusBucket)}`
-                                : `Year-end — Safe: ${fmtShort(r.safeBucket)} | Surplus: ${fmtShort(r.surplusBucket)}`;
+                                : `Year-end — Safe: ${fmtShort(r.safeBucket)} | Surplus: ${fmtShort(r.surplusBucket)}`);
+                        } else {
+                            lines.push(isHe
+                                ? `משיכה בשנה זו — בטוח: ${fmtShort(r.safeWithdrawal)} | עודף: ${fmtShort(r.surplusWithdrawal)}`
+                                : `Drawn — Safe: ${fmtShort(r.safeWithdrawal)} | Surplus: ${fmtShort(r.surplusWithdrawal)}`);
                         }
-                        return isHe
-                            ? `משיכה בשנה זו — בטוח: ${fmtShort(r.safeWithdrawal)} | עודף: ${fmtShort(r.surplusWithdrawal)}`
-                            : `Drawn — Safe: ${fmtShort(r.safeWithdrawal)} | Surplus: ${fmtShort(r.surplusWithdrawal)}`;
+                        if (r.safeRefill > 100) {
+                            const taxPart = r.safeRefillTax > 10
+                                ? (isHe ? ` (מס: ${fmtShort(r.safeRefillTax)})` : ` (tax: ${fmtShort(r.safeRefillTax)})`)
+                                : '';
+                            lines.push(isHe
+                                ? `↻ מילוי מחדש לדלי בטוח: +${fmtShort(r.safeRefill)}${taxPart}`
+                                : `↻ Refill to Safe: +${fmtShort(r.safeRefill)}${taxPart}`);
+                        }
+                        return lines;
                     },
                 },
             },
@@ -364,9 +379,11 @@ export default function BucketWithdrawalsChart({
                                 onMouseEnter={() => setHoveredIdx(idx)}
                                 className="flex-1 flex flex-col items-center gap-[2px] cursor-pointer h-full justify-end"
                             >
-                                {r.isDownYear && (
+                                {r.isDownYear ? (
                                     <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" title={isHe ? 'שנת ירידה בשוק' : 'Down market year'} />
-                                )}
+                                ) : r.safeRefill > 100 ? (
+                                    <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" title={isHe ? 'מילוי מחדש לדלי בטוח' : 'Safe Bucket Refill'} />
+                                ) : null}
                                 <div
                                     className={`w-full rounded-[3px] transition-all ${bg} ${isHovered ? 'h-4 ring-1 ring-amber-400 brightness-110' : 'h-3'}`}
                                 />
@@ -391,6 +408,14 @@ export default function BucketWithdrawalsChart({
                             {isHe ? 'בטוח:' : 'Safe:'} <strong className="text-emerald-500">{fmtShort(hoveredRow.safeWithdrawal)}</strong>
                             {' | '}
                             {isHe ? 'עודף:' : 'Surplus:'} <strong className="text-purple-400">{fmtShort(hoveredRow.surplusWithdrawal)}</strong>
+                            {hoveredRow.safeRefill > 100 && (
+                                <>
+                                    {' • '}
+                                    <strong className="text-sky-400">
+                                        {isHe ? `↻ מילוי +${fmtShort(hoveredRow.safeRefill)}` : `↻ Refill +${fmtShort(hoveredRow.safeRefill)}`}
+                                    </strong>
+                                </>
+                            )}
                         </span>
                     ) : (
                         <>

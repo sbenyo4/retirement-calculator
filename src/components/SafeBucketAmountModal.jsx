@@ -44,8 +44,10 @@ export default function SafeBucketAmountModal({
     const hasEditedRef = useRef(false);
     const [mode, setMode] = useState('auto'); // 'auto' | 'custom'
     const [amountStr, setAmountStr] = useState('');
-    const [drawMode, setDrawMode] = useState('weak'); // 'weak' | 'negative' | 'first'
+    const [drawMode, setDrawMode] = useState('weak'); // 'weak' | 'negative' | 'drawdown' | 'first'
     const [weakOrder, setWeakOrder] = useState('chronological'); // 'chronological' | 'weakest'
+    const [refillEnabled, setRefillEnabled] = useState(false);
+    const [refillTaxable, setRefillTaxable] = useState(true);
     const [riskProfile, setRiskProfile] = useState('balanced'); // 'conservative' | 'balanced' | 'aggressive'
     const [stressCrashId, setStressCrashId] = useState(null); // 'covid' | 'gfc' | 'dotcom' | 'japan' | 'active' | null
     const [stressStartYearStr, setStressStartYearStr] = useState(() => String(retirementStartYear));
@@ -126,6 +128,8 @@ export default function SafeBucketAmountModal({
         setDrawMode(['weak', 'negative', 'drawdown', 'first'].includes(savedDrawMode) ? savedDrawMode : 'weak');
         const savedWeakOrder = inputs?.bucketSafeWeakOrder;
         setWeakOrder(['chronological', 'weakest'].includes(savedWeakOrder) ? savedWeakOrder : 'chronological');
+        setRefillEnabled(Boolean(inputs?.bucketSafeRefill));
+        setRefillTaxable(inputs?.bucketSafeRefillTaxable !== false);
 
         // Only pre-select a crash if the user actually has an active crash scenario saved
         if (inputs?.scenarioEnabled && inputs?.scenario?.type === 'crash') {
@@ -154,16 +158,28 @@ export default function SafeBucketAmountModal({
     // Push live preview only after user edits
     useEffect(() => {
         if (!isOpen || !onPreview || !hasEditedRef.current) return;
-        onPreview({ bucketSafeAmount: effectiveCustomValue, bucketSafeDrawMode: drawMode, bucketSafeWeakOrder: weakOrder });
-    }, [effectiveCustomValue, drawMode, weakOrder, isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+        onPreview({
+            bucketSafeAmount: effectiveCustomValue,
+            bucketSafeDrawMode: drawMode,
+            bucketSafeWeakOrder: weakOrder,
+            bucketSafeRefill: refillEnabled,
+            bucketSafeRefillTaxable: refillTaxable,
+        });
+    }, [effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const comparison = useMemo(() => {
         if (!isOpen || !inputs) return null;
         try {
-            const autoProj = calculateRetirementProjection({ ...inputs, bucketSafeAmount: null, bucketSafeDrawMode: drawMode, bucketSafeWeakOrder: weakOrder });
+            const commonBucketOpts = {
+                bucketSafeDrawMode: drawMode,
+                bucketSafeWeakOrder: weakOrder,
+                bucketSafeRefill: refillEnabled,
+                bucketSafeRefillTaxable: refillTaxable,
+            };
+            const autoProj = calculateRetirementProjection({ ...inputs, bucketSafeAmount: null, ...commonBucketOpts });
             const curProj = effectiveCustomValue === null
                 ? autoProj
-                : calculateRetirementProjection({ ...inputs, bucketSafeAmount: effectiveCustomValue, bucketSafeDrawMode: drawMode, bucketSafeWeakOrder: weakOrder });
+                : calculateRetirementProjection({ ...inputs, bucketSafeAmount: effectiveCustomValue, ...commonBucketOpts });
 
             const retBal = curProj?.balanceAtRetirement || 0;
             const autoReq = autoProj?.safeBucketAutoRequired || 0;
@@ -187,7 +203,7 @@ export default function SafeBucketAmountModal({
         } catch {
             return null;
         }
-    }, [isOpen, inputs, effectiveCustomValue, drawMode, weakOrder, yearsForAmount]);
+    }, [isOpen, inputs, effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, yearsForAmount]);
 
     // Dual-curve data: Normal Market vs Stress Crash as a function of Safe Bucket years
     const curvePoints = useMemo(() => {
@@ -199,10 +215,12 @@ export default function SafeBucketAmountModal({
             amountForYears,
             drawMode,
             weakOrder,
+            refill: refillEnabled,
+            refillTaxable,
             stressPreset: activeStressPreset,
             retirementStartYear: effectiveStressStartYear,
         });
-    }, [isOpen, inputs, autoCapped, totalRetYears, amountForYears, drawMode, weakOrder, activeStressPreset, effectiveStressStartYear]);
+    }, [isOpen, inputs, autoCapped, totalRetYears, amountForYears, drawMode, weakOrder, refillEnabled, refillTaxable, activeStressPreset, effectiveStressStartYear]);
 
     // Smart Recommendation based on dual curve + risk profile (requires an active stress crash)
     const recommendation = useMemo(() => {
@@ -222,9 +240,11 @@ export default function SafeBucketAmountModal({
             bucketSafeAmount: effectiveCustomValue,
             drawMode,
             weakOrder,
+            refill: refillEnabled,
+            refillTaxable,
             retirementStartYear: effectiveStressStartYear,
         });
-    }, [isOpen, inputs, totalRetYears, effectiveCustomValue, drawMode, weakOrder, effectiveStressStartYear]);
+    }, [isOpen, inputs, totalRetYears, effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, effectiveStressStartYear]);
 
     // Year-by-year history for the Buckets & Withdrawals visualization (uses active crash if selected, else normal)
     const activeWithdrawalHistory = useMemo(() => {
@@ -237,12 +257,14 @@ export default function SafeBucketAmountModal({
                 bucketSafeAmount: effectiveCustomValue,
                 bucketSafeDrawMode: drawMode,
                 bucketSafeWeakOrder: weakOrder,
+                bucketSafeRefill: refillEnabled,
+                bucketSafeRefillTaxable: refillTaxable,
             });
             return proj?.history || [];
         } catch {
             return [];
         }
-    }, [isOpen, inputs, totalRetYears, activeStressPreset, effectiveStressStartYear, effectiveCustomValue, drawMode, weakOrder]);
+    }, [isOpen, inputs, totalRetYears, activeStressPreset, effectiveStressStartYear, effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable]);
 
     const fmt = (v) => formatCurrencyUtil(Math.round(v || 0), language);
     const fmtShort = (v) => {
@@ -303,6 +325,8 @@ export default function SafeBucketAmountModal({
                 bucketSafeAmount: effectiveCustomValue,
                 bucketSafeDrawMode: drawMode,
                 bucketSafeWeakOrder: weakOrder,
+                bucketSafeRefill: refillEnabled,
+                bucketSafeRefillTaxable: refillTaxable,
             });
             curNormalEnd = normProj?.balanceAtEnd || 0;
             curNormalRanOut = normProj?.ranOutAtAge ?? null;
@@ -315,6 +339,8 @@ export default function SafeBucketAmountModal({
                     bucketSafeAmount: effectiveCustomValue,
                     bucketSafeDrawMode: drawMode,
                     bucketSafeWeakOrder: weakOrder,
+                    bucketSafeRefill: refillEnabled,
+                    bucketSafeRefillTaxable: refillTaxable,
                 });
                 curStressEnd = stProj?.balanceAtEnd || 0;
                 curStressRanOut = stProj?.ranOutAtAge ?? null;
@@ -359,7 +385,7 @@ export default function SafeBucketAmountModal({
         );
 
         return rows;
-    }, [isOpen, inputs, curvePoints, recIdx, effectiveCustomValue, drawMode, weakOrder, activeStressPreset, effectiveStressStartYear, activeCurveIndex, comparison?.approxYears, autoCapped, isHe, isRecommendationApplied]);
+    }, [isOpen, inputs, curvePoints, recIdx, effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, activeStressPreset, effectiveStressStartYear, activeCurveIndex, comparison?.approxYears, autoCapped, isHe, isRecommendationApplied]);
 
     const chartData = useMemo(() => {
         const getPointColor = (i, baseColor) => {
@@ -504,7 +530,7 @@ export default function SafeBucketAmountModal({
         setAmountStr(String(Math.round(autoCapped)));
     };
 
-    const isAtDefault = mode === 'auto' && drawMode === 'weak' && weakOrder === 'chronological';
+    const isAtDefault = mode === 'auto' && drawMode === 'weak' && weakOrder === 'chronological' && !refillEnabled && refillTaxable;
 
     const resetToDefaults = () => {
         hasEditedRef.current = true;
@@ -512,6 +538,8 @@ export default function SafeBucketAmountModal({
         setAmountStr(String(Math.round(autoCapped)));
         setDrawMode('weak');
         setWeakOrder('chronological');
+        setRefillEnabled(false);
+        setRefillTaxable(true);
     };
 
     const selectCustom = (val) => {
@@ -544,7 +572,13 @@ export default function SafeBucketAmountModal({
     };
 
     const handleSave = () => {
-        onSave?.({ bucketSafeAmount: effectiveCustomValue, bucketSafeDrawMode: drawMode, bucketSafeWeakOrder: weakOrder });
+        onSave?.({
+            bucketSafeAmount: effectiveCustomValue,
+            bucketSafeDrawMode: drawMode,
+            bucketSafeWeakOrder: weakOrder,
+            bucketSafeRefill: refillEnabled,
+            bucketSafeRefillTaxable: refillTaxable,
+        });
         onClose();
     };
 
@@ -723,6 +757,51 @@ export default function SafeBucketAmountModal({
                                     ))}
                                 </div>
                             </div>
+                        )}
+                        {/* Annual Refill Toggle */}
+                        <div className={`flex items-center justify-between gap-2 pt-1.5 mt-1 border-t flex-wrap ${isLight ? 'border-slate-200/70' : 'border-white/10'}`}>
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={refillEnabled}
+                                    onChange={(e) => { hasEditedRef.current = true; setRefillEnabled(e.target.checked); }}
+                                    className="rounded accent-emerald-500 cursor-pointer"
+                                />
+                                <span className={`text-[10.5px] font-medium ${isLight ? 'text-slate-700' : 'text-gray-200'}`}>
+                                    {isHe ? 'מילוי מחדש שנתי בשנים טובות (Refill)' : 'Annual Refill in Good Years'}
+                                </span>
+                            </label>
+                            {refillEnabled && (
+                                <div className={`inline-flex gap-0.5 p-0.5 rounded-lg ${isLight ? 'bg-slate-100' : 'bg-black/25'}`}>
+                                    {[
+                                        { val: true,  label: isHe ? 'עם אירוע מס' : 'Taxable' },
+                                        { val: false, label: isHe ? 'ללא מס (שינוי מסלול)' : 'Tax-free' },
+                                    ].map((opt) => (
+                                        <button
+                                            key={String(opt.val)}
+                                            type="button"
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={() => { hasEditedRef.current = true; setRefillTaxable(opt.val); }}
+                                            className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition-colors ${refillTaxable === opt.val
+                                                ? 'bg-emerald-600 text-white shadow-sm'
+                                                : (isLight ? 'text-slate-600 hover:bg-slate-200' : 'text-gray-300 hover:bg-white/10')}`}
+                                        >
+                                            {opt.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                        {refillEnabled && (
+                            <p className={`text-[10px] leading-snug ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                {refillTaxable
+                                    ? (isHe
+                                        ? 'בסוף כל שנה טובה שבה העודף בשיא חדש, משלים את הדלי הבטוח חזרה ליעד (כולל תשלום מס רווחי הון על חלק הרווח שהועבר).'
+                                        : 'At year-end when Surplus is at a new high and outperforming Safe, refills Safe back to target (paying capital gains tax on profit sold).')
+                                    : (isHe
+                                        ? 'בסוף כל שנה טובה שבה העודף בשיא חדש, משלים את הדלי הבטוח חזרה ליעד ללא אירוע מס (כמו שינוי מסלול בקופת גמל).'
+                                        : 'At year-end when Surplus is at a new high and outperforming Safe, refills Safe back to target tax-free (e.g. track switch).')}
+                            </p>
                         )}
                     </div>
 
