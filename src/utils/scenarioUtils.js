@@ -1,4 +1,19 @@
 /**
+ * Real historical equity market crash sequences (annual total returns %).
+ * Shared across ScenarioModal and SafeBucketAmountModal stress testing.
+ */
+export const HISTORICAL_CRASH_PRESETS = [
+    // 2022 Bear Market: actual S&P 500 total returns 2022–2024 (sharp V-recovery above 6%/yr trend)
+    { id: 'bear2022', en: '2022 Bear',    he: 'משבר 2022',   depth: -18, recovery: 2, shape: 'v', mode: 'value', yearOffset: 0, historicalRates: [-18, 26, 25] },
+    // 2008 Global Financial Crisis: actual S&P 500 total returns 2008–2014 (recovers & surpasses 6%/yr trend)
+    { id: 'gfc',      en: '2008 Crisis',  he: 'משבר 2008',   depth: -37, recovery: 6, shape: 'u', mode: 'value', yearOffset: 0, historicalRates: [-37, 26, 15, 2, 16, 32, 14] },
+    // Dot-com 2000: actual S&P 500 total returns 2000–2007 (3 down years + slow recovery below 6%/yr)
+    { id: 'dotcom',   en: 'Dot-com 2000', he: 'דוטקום 2000', depth: -22, recovery: 7, shape: 'u', mode: 'value', yearOffset: 0, historicalRates: [-9, -12, -22, 29, 11, 5, 16, 5] },
+    // Japan 1990: actual Nikkei 225 annual returns 1990–1999 (Lost Decade)
+    { id: 'japan',    en: 'Japan 1990',   he: 'יפן 1990',    depth: -39, recovery: 9, shape: 'u', mode: 'rate',  yearOffset: 0, historicalRates: [-39, -4, -26, 3, 13, 1, -3, -21, -9, 37] },
+];
+
+/**
  * Generates per-year return rate overrides for a market scenario.
  *
  * The crash year gets an absolute annual return of `crashDepth` (e.g. -40).

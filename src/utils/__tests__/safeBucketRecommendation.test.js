@@ -1,0 +1,160 @@
+import { describe, it, expect } from 'vitest';
+import { calculateRetirementProjection } from '../calculator';
+import {
+    computeDualCurve,
+    recommendSafeBucket,
+    evaluateResilienceMatrix,
+    getRetirementStartYear,
+    buildCrashScenario,
+} from '../safeBucketRecommendation';
+import { HISTORICAL_CRASH_PRESETS } from '../scenarioUtils';
+
+const baseInputs = {
+    currentAge: 55,
+    retirementStartAge: 65,
+    retirementEndAge: 85,
+    currentSavings: 4500000,
+    monthlyContribution: 15000,
+    annualReturnRate: 6,
+    taxRate: 25,
+    monthlyNetIncomeDesired: 18000,
+    inflationRate: 0,
+    enableBuckets: true,
+    bucketSafeRate: 4,
+    bucketSurplusRate: 6,
+    withdrawalStrategy: 'fixed',
+};
+
+describe('safeBucketRecommendation', () => {
+    it('recommends larger safe bucket for conservative than aggressive on identical curves', () => {
+        const points = [
+            { years: 0, amount: 0, isMax: false, normalEnd: 4000000, normalRanOut: null, stressEnd: 2800000, stressRanOut: null },
+            { years: 2, amount: 400000, isMax: false, normalEnd: 3850000, normalRanOut: null, stressEnd: 3250000, stressRanOut: null },
+            { years: 4, amount: 800000, isMax: false, normalEnd: 3650000, normalRanOut: null, stressEnd: 3450000, stressRanOut: null },
+            { years: 6, amount: 1200000, isMax: false, normalEnd: 3400000, normalRanOut: null, stressEnd: 3500000, stressRanOut: null },
+            { years: 10, amount: 2000000, isMax: true, normalEnd: 2900000, normalRanOut: null, stressEnd: 3480000, stressRanOut: null },
+        ];
+
+        const cons = recommendSafeBucket({ points, riskProfile: 'conservative', retirementEndAge: 85 });
+        const bal  = recommendSafeBucket({ points, riskProfile: 'balanced',     retirementEndAge: 85 });
+        const agg  = recommendSafeBucket({ points, riskProfile: 'aggressive',   retirementEndAge: 85 });
+
+        expect(cons.recommendedPoint.years).toBeGreaterThanOrEqual(bal.recommendedPoint.years);
+        expect(bal.recommendedPoint.years).toBeGreaterThanOrEqual(agg.recommendedPoint.years);
+        expect(cons.recommendedPoint.years).toBe(4); // or 6 depending on weights: 0.25*3650+0.75*3450=3500 vs 0.25*3400+0.75*3500=3475
+        expect(agg.recommendedPoint.years).toBeLessThanOrEqual(2);
+    });
+
+    it('favors safe bucket when normal-market gap is small and favors surplus when gap is huge', () => {
+        // Small gap (cheap insurance): giving up 30K saves 300K in crash
+        const cheapInsurance = [
+            { years: 0, amount: 0, isMax: false, normalEnd: 3600000, normalRanOut: null, stressEnd: 2900000, stressRanOut: null },
+            { years: 3, amount: 600000, isMax: false, normalEnd: 3570000, normalRanOut: null, stressEnd: 3200000, stressRanOut: null },
+            { years: 5, amount: 1000000, isMax: false, normalEnd: 3550000, normalRanOut: null, stressEnd: 3230000, stressRanOut: null },
+        ];
+        const recCheap = recommendSafeBucket({ points: cheapInsurance, riskProfile: 'balanced', retirementEndAge: 85 });
+        expect(recCheap.recommendedPoint.years).toBeGreaterThanOrEqual(3);
+        expect(recCheap.protectionRatio).toBeGreaterThan(5);
+
+        // Huge opportunity cost: giving up 900K only saves 100K in crash
+        const expensiveInsurance = [
+            { years: 0, amount: 0, isMax: false, normalEnd: 6000000, normalRanOut: null, stressEnd: 4000000, stressRanOut: null },
+            { years: 3, amount: 600000, isMax: false, normalEnd: 5100000, normalRanOut: null, stressEnd: 4100000, stressRanOut: null },
+            { years: 5, amount: 1000000, isMax: false, normalEnd: 4500000, normalRanOut: null, stressEnd: 4120000, stressRanOut: null },
+        ];
+        const recExpensive = recommendSafeBucket({ points: expensiveInsurance, riskProfile: 'aggressive', retirementEndAge: 85 });
+        expect(recExpensive.recommendedPoint.years).toBe(0);
+        expect(recExpensive.reasonCode).toBe('high_opportunity_cost');
+    });
+
+    it('strongly prefers avoiding depletion in stress crash', () => {
+        const points = [
+            { years: 0, amount: 0, isMax: false, normalEnd: 1200000, normalRanOut: null, stressEnd: 0, stressRanOut: 78 },
+            { years: 4, amount: 800000, isMax: false, normalEnd: 950000, normalRanOut: null, stressEnd: 250000, stressRanOut: null },
+        ];
+        const rec = recommendSafeBucket({ points, riskProfile: 'balanced', retirementEndAge: 85 });
+        expect(rec.recommendedPoint.years).toBe(4);
+        expect(rec.savedFromDepletion).toBe(true);
+        expect(rec.reasonCode).toBe('prevents_depletion');
+    });
+
+    it('computes dual curve and resilience matrix on a real retirement profile', () => {
+        const retYear = getRetirementStartYear(baseInputs);
+        const gfc = HISTORICAL_CRASH_PRESETS.find((p) => p.id === 'gfc');
+        const autoCapped = 3200000;
+        const points = computeDualCurve({
+            inputs: baseInputs,
+            totalRetYears: 20,
+            autoCapped,
+            amountForYears: (yrs) => Math.round((yrs / 20) * autoCapped),
+            drawMode: 'weak',
+            weakOrder: 'chronological',
+            stressPreset: gfc,
+            retirementStartYear: retYear,
+        });
+
+        expect(points.length).toBeGreaterThan(5);
+        expect(points[0].years).toBe(0);
+        // Real 2008–2014 S&P 500 boom (+32%, +14% in 2013–2014) actually surpasses a flat 6%/yr baseline
+        expect(points[0].stressEnd).toBeGreaterThan(points[0].normalEnd);
+        // In Japan 1990 (multi-year severe crash), stress stays below normal and a 4-year safe bucket beats 0 safe bucket
+        const japan = HISTORICAL_CRASH_PRESETS.find((p) => p.id === 'japan');
+        const japanPoints = computeDualCurve({
+            inputs: baseInputs,
+            totalRetYears: 20,
+            autoCapped,
+            amountForYears: (yrs) => Math.round((yrs / 20) * autoCapped),
+            drawMode: 'weak',
+            weakOrder: 'chronological',
+            stressPreset: japan,
+            retirementStartYear: retYear,
+        });
+        expect(japanPoints[0].normalEnd).toBeGreaterThan(japanPoints[0].stressEnd);
+        const japanMid = japanPoints.find((p) => p.years === 4);
+        expect(japanMid.stressEnd).toBeGreaterThan(japanPoints[0].stressEnd);
+
+        const matrix = evaluateResilienceMatrix({
+            inputs: baseInputs,
+            bucketSafeAmount: 800000,
+            drawMode: 'weak',
+            weakOrder: 'chronological',
+            retirementStartYear: retYear,
+        });
+        expect(matrix).toHaveLength(4);
+        expect(matrix.map((m) => m.id)).toEqual(['bear2022', 'gfc', 'dotcom', 'japan']);
+        const japanRow = matrix.find((m) => m.id === 'japan');
+        expect(japanRow.survived).toBe(true);
+        expect(japanRow.savedVsZero).toBeGreaterThan(0);
+    });
+
+    it('drawdown mode draws from Safe Bucket during partial recovery years below peak', () => {
+        // Start GFC on the first full calendar year of retirement so all 12 months experience -37%
+        const retYear = getRetirementStartYear(baseInputs) + 1;
+        const gfc = HISTORICAL_CRASH_PRESETS.find((p) => p.id === 'gfc'); // [-37, 26, 15, 2, 16]
+        const scenario = buildCrashScenario(gfc, retYear);
+
+        const negProj = calculateRetirementProjection({
+            ...baseInputs,
+            scenarioEnabled: true,
+            scenario,
+            bucketSafeAmount: 1200000,
+            bucketSafeDrawMode: 'negative',
+            bucketSafeWeakOrder: 'chronological',
+        });
+        const ddProj = calculateRetirementProjection({
+            ...baseInputs,
+            scenarioEnabled: true,
+            scenario,
+            bucketSafeAmount: 1200000,
+            bucketSafeDrawMode: 'drawdown',
+            bucketSafeWeakOrder: 'chronological',
+        });
+
+        const negRecoveryYear = negProj.history.find((h) => h.phase === 'decumulation' && h.calendarYear === retYear + 1);
+        const ddRecoveryYear = ddProj.history.find((h) => h.phase === 'decumulation' && h.calendarYear === retYear + 1);
+
+        // In retYear + 1 (+26% after -37%): still ~20% below peak!
+        // 'negative' draws from Surplus; 'drawdown' keeps drawing from Safe Bucket.
+        expect(ddRecoveryYear.safeWithdrawal).toBeGreaterThan(negRecoveryYear.safeWithdrawal);
+    });
+});

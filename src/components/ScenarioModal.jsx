@@ -4,7 +4,7 @@ import { X, TrendingDown, BarChart2, Zap } from 'lucide-react';
 import { useDraggable } from '../hooks/useDraggable';
 import { useTheme } from '../contexts/ThemeContext';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
-import { generateScenarioRates } from '../utils/scenarioUtils';
+import { generateScenarioRates, HISTORICAL_CRASH_PRESETS } from '../utils/scenarioUtils';
 import { getProjectedYear } from '../utils/dateUtils';
 import CrashAnalysisModal from './CrashAnalysisModal';
 
@@ -115,14 +115,7 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
     const labelCls = `block text-xs mb-1 ${isLight ? 'text-gray-600' : 'text-gray-400'}`;
 
     const PRESETS = [
-        // COVID-19: sharp shock followed by strong 2021 S&P 500 rebound (+27%)
-        { id: 'covid',      en: 'COVID 2020',          he: 'קורונה 2020',     depth: -19, recovery: 1,  shape: 'v',      mode: 'value', yearOffset: 0, historicalRates: [-19, 27] },
-        // 2008 Global Financial Crisis: actual S&P 500 total returns 2008–2012
-        { id: 'gfc',        en: '2008 Crisis',         he: 'משבר 2008',       depth: -37, recovery: 4,  shape: 'u',      mode: 'value', yearOffset: 0, historicalRates: [-37, 26, 15, 2, 16] },
-        // Dot-com 2000: actual S&P 500 total returns 2000–2006 (3 down years + recovery)
-        { id: 'dotcom',     en: 'Dot-com 2000',        he: 'דוטקום 2000',     depth: -22, recovery: 6,  shape: 'u',      mode: 'value', yearOffset: 0, historicalRates: [-9, -12, -22, 29, 11, 5, 16] },
-        // Japan 1990: actual Nikkei 225 annual returns 1990–1999 (Lost Decade)
-        { id: 'japan',      en: 'Japan 1990',          he: 'יפן 1990',        depth: -39, recovery: 9,  shape: 'u',      mode: 'rate',  yearOffset: 0, historicalRates: [-39, -4, -26, 3, 13, 1, -3, -21, -9, 37] },
+        ...HISTORICAL_CRASH_PRESETS,
         // Planning stress tests (parametric — editable freely)
         { id: 'retirement', en: 'Retirement Shock',    he: 'זעזוע פרישה',     depth: -35, recovery: 4,  shape: 'linear', mode: 'rate',  yearOffset: 0, historicalRates: null },
         { id: 'swan',       en: 'Black Swan',          he: 'ברבור שחור',      depth: -60, recovery: 10, shape: 'u',      mode: 'rate',  yearOffset: 0, historicalRates: null },

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ShieldCheck, Check, RotateCcw } from 'lucide-react';
+import { X, ShieldCheck, Check, RotateCcw, Sparkles, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { Line } from 'react-chartjs-2';
 import {
     Chart as ChartJS,
@@ -12,6 +12,15 @@ import { useDraggable } from '../hooks/useDraggable';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { formatCurrency as formatCurrencyUtil } from '../utils/formatters';
+import { HISTORICAL_CRASH_PRESETS } from '../utils/scenarioUtils';
+import {
+    getRetirementStartYear,
+    buildCrashScenario,
+    computeDualCurve,
+    recommendSafeBucket,
+    evaluateResilienceMatrix,
+} from '../utils/safeBucketRecommendation';
+import BucketWithdrawalsChart from './BucketWithdrawalsChart';
 
 ChartJS.register(CategoryScale, LinearScale, LineElement, PointElement, Title, Tooltip, Legend, Filler);
 
@@ -31,11 +40,15 @@ export default function SafeBucketAmountModal({
     const { dragStyle, onDragMouseDown } = useDraggable(isOpen);
     useBodyScrollLock(isOpen);
 
+    const retirementStartYear = useMemo(() => getRetirementStartYear(inputs), [inputs]);
     const hasEditedRef = useRef(false);
     const [mode, setMode] = useState('auto'); // 'auto' | 'custom'
     const [amountStr, setAmountStr] = useState('');
     const [drawMode, setDrawMode] = useState('weak'); // 'weak' | 'negative' | 'first'
     const [weakOrder, setWeakOrder] = useState('chronological'); // 'chronological' | 'weakest'
+    const [riskProfile, setRiskProfile] = useState('balanced'); // 'conservative' | 'balanced' | 'aggressive'
+    const [stressCrashId, setStressCrashId] = useState(null); // 'covid' | 'gfc' | 'dotcom' | 'japan' | 'active' | null
+    const [stressStartYearStr, setStressStartYearStr] = useState(() => String(retirementStartYear));
 
     const balanceAtRetirement = results?.balanceAtRetirement || 0;
     const autoRequired = useMemo(() => {
@@ -50,6 +63,24 @@ export default function SafeBucketAmountModal({
 
     const autoCapped = Math.min(balanceAtRetirement, autoRequired);
     const totalRetYears = Math.max(0, (parseFloat(inputs?.retirementEndAge) || 0) - (parseFloat(inputs?.retirementStartAge) || 0));
+    const retirementEndAge = parseFloat(inputs?.retirementEndAge) || 90;
+    const effectiveStressStartYear = useMemo(() => {
+        const parsed = parseInt(stressStartYearStr, 10);
+        if (!isNaN(parsed) && parsed >= 2000 && parsed <= 2200) return parsed;
+        return retirementStartYear;
+    }, [stressStartYearStr, retirementStartYear]);
+    const activeStressPreset = useMemo(() => {
+        if (!stressCrashId) return null;
+        if (stressCrashId === 'active' && inputs?.scenarioEnabled && inputs?.scenario?.type === 'crash') {
+            return {
+                id: 'active',
+                he: 'תרחיש שמור',
+                en: 'Saved Crash',
+                customScenario: inputs.scenario,
+            };
+        }
+        return HISTORICAL_CRASH_PRESETS.find((p) => p.id === stressCrashId) || null;
+    }, [stressCrashId, inputs?.scenarioEnabled, inputs?.scenario]);
 
     // Exact PV-consistent mapping between Safe Bucket years and Safe Bucket amount
     // (normalized to autoCapped at totalRetYears so presets, chart X-axis, and "~X yrs" match 100%).
@@ -92,9 +123,26 @@ export default function SafeBucketAmountModal({
             setAmountStr(String(Math.round(autoCapped)));
         }
         const savedDrawMode = inputs?.bucketSafeDrawMode;
-        setDrawMode(['weak', 'negative', 'first'].includes(savedDrawMode) ? savedDrawMode : 'weak');
+        setDrawMode(['weak', 'negative', 'drawdown', 'first'].includes(savedDrawMode) ? savedDrawMode : 'weak');
         const savedWeakOrder = inputs?.bucketSafeWeakOrder;
         setWeakOrder(['chronological', 'weakest'].includes(savedWeakOrder) ? savedWeakOrder : 'chronological');
+
+        // Only pre-select a crash if the user actually has an active crash scenario saved
+        if (inputs?.scenarioEnabled && inputs?.scenario?.type === 'crash') {
+            const savedRates = inputs.scenario.historicalRates;
+            const matched = Array.isArray(savedRates)
+                ? HISTORICAL_CRASH_PRESETS.find(
+                    (p) => Array.isArray(p.historicalRates) &&
+                        p.historicalRates.length === savedRates.length &&
+                        p.historicalRates.every((r, i) => r === savedRates[i])
+                )
+                : null;
+            setStressCrashId(matched ? matched.id : 'active');
+            setStressStartYearStr(String(inputs.scenario.startYear || retirementStartYear));
+        } else {
+            setStressCrashId(null);
+            setStressStartYearStr(String(retirementStartYear));
+        }
     }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const effectiveCustomValue = useMemo(() => {
@@ -141,41 +189,70 @@ export default function SafeBucketAmountModal({
         }
     }, [isOpen, inputs, effectiveCustomValue, drawMode, weakOrder, yearsForAmount]);
 
-    // Curve data: End Balance as a function of Safe Bucket years (0 → full retirement span)
+    // Dual-curve data: Normal Market vs Stress Crash as a function of Safe Bucket years
     const curvePoints = useMemo(() => {
         if (!isOpen || !inputs) return [];
-        if (totalRetYears <= 0 || autoCapped <= 0) return [];
+        return computeDualCurve({
+            inputs,
+            totalRetYears,
+            autoCapped,
+            amountForYears,
+            drawMode,
+            weakOrder,
+            stressPreset: activeStressPreset,
+            retirementStartYear: effectiveStressStartYear,
+        });
+    }, [isOpen, inputs, autoCapped, totalRetYears, amountForYears, drawMode, weakOrder, activeStressPreset, effectiveStressStartYear]);
 
-        const step = totalRetYears > 25 ? 2 : 1;
-        const yearStops = [];
-        for (let y = 0; y < totalRetYears; y += step) {
-            yearStops.push(y);
-        }
-        const roundedMax = Math.round(totalRetYears * 10) / 10;
-        if (yearStops.length === 0 || Math.abs(yearStops[yearStops.length - 1] - roundedMax) > 0.05) {
-            yearStops.push(roundedMax);
-        }
+    // Smart Recommendation based on dual curve + risk profile (requires an active stress crash)
+    const recommendation = useMemo(() => {
+        if (!isOpen || !activeStressPreset || curvePoints.length === 0) return null;
+        return recommendSafeBucket({
+            points: curvePoints,
+            riskProfile,
+            retirementEndAge,
+        });
+    }, [isOpen, activeStressPreset, curvePoints, riskProfile, retirementEndAge]);
 
-        const points = [];
-        for (const yrs of yearStops) {
-            const isMax = Math.abs(yrs - roundedMax) <= 0.05;
-            const amt = isMax ? null : amountForYears(yrs);
-            try {
-                const proj = calculateRetirementProjection({ ...inputs, bucketSafeAmount: amt, bucketSafeDrawMode: drawMode, bucketSafeWeakOrder: weakOrder });
-                points.push({
-                    years: yrs,
-                    amount: isMax ? Math.round(autoCapped) : amt,
-                    isMax,
-                    endBalance: proj?.balanceAtEnd || 0,
-                });
-            } catch {
-                // skip failed point
-            }
+    // 4-Crash Resilience Matrix for the currently selected Safe Bucket amount
+    const resilienceMatrix = useMemo(() => {
+        if (!isOpen || !inputs || totalRetYears <= 0) return [];
+        return evaluateResilienceMatrix({
+            inputs,
+            bucketSafeAmount: effectiveCustomValue,
+            drawMode,
+            weakOrder,
+            retirementStartYear: effectiveStressStartYear,
+        });
+    }, [isOpen, inputs, totalRetYears, effectiveCustomValue, drawMode, weakOrder, effectiveStressStartYear]);
+
+    // Year-by-year history for the Buckets & Withdrawals visualization (uses active crash if selected, else normal)
+    const activeWithdrawalHistory = useMemo(() => {
+        if (!isOpen || !inputs || totalRetYears <= 0) return [];
+        try {
+            const proj = calculateRetirementProjection({
+                ...inputs,
+                scenarioEnabled: Boolean(activeStressPreset),
+                scenario: activeStressPreset ? buildCrashScenario(activeStressPreset, effectiveStressStartYear) : inputs.scenario,
+                bucketSafeAmount: effectiveCustomValue,
+                bucketSafeDrawMode: drawMode,
+                bucketSafeWeakOrder: weakOrder,
+            });
+            return proj?.history || [];
+        } catch {
+            return [];
         }
-        return points;
-    }, [isOpen, inputs, autoCapped, totalRetYears, amountForYears, drawMode, weakOrder]);
+    }, [isOpen, inputs, totalRetYears, activeStressPreset, effectiveStressStartYear, effectiveCustomValue, drawMode, weakOrder]);
 
     const fmt = (v) => formatCurrencyUtil(Math.round(v || 0), language);
+    const fmtShort = (v) => {
+        const abs = Math.abs(v || 0);
+        const sign = v < 0 ? '-' : '';
+        const sym = isHe ? '₪' : '$';
+        if (abs >= 1_000_000) return `${sign}${sym}${(abs / 1_000_000).toFixed(2)}M`;
+        if (abs >= 1_000) return `${sign}${sym}${Math.round(abs / 1_000)}K`;
+        return `${sign}${sym}${Math.round(abs)}`;
+    };
 
     const activeCurveIndex = useMemo(() => {
         if (curvePoints.length === 0) return -1;
@@ -192,28 +269,151 @@ export default function SafeBucketAmountModal({
         return bestIdx;
     }, [curvePoints, effectiveCustomValue, autoCapped]);
 
-    const chartData = useMemo(() => ({
-        labels: curvePoints.map((pt) => `${Number.isInteger(pt.years) ? pt.years : pt.years.toFixed(1)}`),
-        datasets: [
+    const recIdx = recommendation?.recommendedIndex ?? -1;
+    const isRecommendationApplied = recIdx >= 0 && recIdx === activeCurveIndex;
+    const stressLabel = activeStressPreset ? (isHe ? activeStressPreset.he : activeStressPreset.en) : '';
+    const activeStressDuration = useMemo(() => {
+        if (!activeStressPreset) return 0;
+        const src = activeStressPreset.customScenario || activeStressPreset;
+        if (Array.isArray(src.historicalRates) && src.historicalRates.length > 0) return src.historicalRates.length;
+        return (src.recoveryYears ?? src.recovery ?? 0) + 1;
+    }, [activeStressPreset]);
+    const stressChartLabel = activeStressPreset
+        ? `${stressLabel} (${effectiveStressStartYear}–${effectiveStressStartYear + Math.max(0, activeStressDuration - 1)}, ${isHe ? `${activeStressDuration} ש׳` : `${activeStressDuration}y`})`
+        : '';
+    const crashYearDelta = effectiveStressStartYear - retirementStartYear;
+    const retirementEndYear = Math.ceil(retirementStartYear + totalRetYears);
+
+    // Delta comparison rows: Current Choice vs 0 / Recommended / Max
+    const deltaComparisonRows = useMemo(() => {
+        if (!isOpen || !inputs || curvePoints.length === 0) return [];
+        const zeroPt = curvePoints[0];
+        const maxPt = curvePoints[curvePoints.length - 1];
+        const recPt = recIdx >= 0 ? curvePoints[recIdx] : null;
+
+        // Exact evaluation of the user's current choice (normal + optional active stress)
+        let curNormalEnd = zeroPt.normalEnd;
+        let curNormalRanOut = zeroPt.normalRanOut;
+        let curStressEnd = zeroPt.stressEnd;
+        let curStressRanOut = zeroPt.stressRanOut;
+        try {
+            const normProj = calculateRetirementProjection({
+                ...inputs,
+                scenarioEnabled: false,
+                bucketSafeAmount: effectiveCustomValue,
+                bucketSafeDrawMode: drawMode,
+                bucketSafeWeakOrder: weakOrder,
+            });
+            curNormalEnd = normProj?.balanceAtEnd || 0;
+            curNormalRanOut = normProj?.ranOutAtAge ?? null;
+
+            if (activeStressPreset) {
+                const stProj = calculateRetirementProjection({
+                    ...inputs,
+                    scenarioEnabled: true,
+                    scenario: buildCrashScenario(activeStressPreset, effectiveStressStartYear),
+                    bucketSafeAmount: effectiveCustomValue,
+                    bucketSafeDrawMode: drawMode,
+                    bucketSafeWeakOrder: weakOrder,
+                });
+                curStressEnd = stProj?.balanceAtEnd || 0;
+                curStressRanOut = stProj?.ranOutAtAge ?? null;
+            }
+        } catch {
+            // fallback to nearest curve point
+            const near = curvePoints[activeCurveIndex] || zeroPt;
+            curNormalEnd = near.normalEnd;
+            curStressEnd = near.stressEnd;
+        }
+
+        const curYears = comparison?.approxYears ?? (curvePoints[activeCurveIndex]?.years || 0);
+        const curAmt = effectiveCustomValue === null ? Math.round(autoCapped) : Math.round(effectiveCustomValue);
+
+        const makeRow = (id, label, years, amount, normalEnd, normalRanOut, stressEnd, stressRanOut, isAuto = false, isCurrent = false, isRec = false) => {
+            const dNorm = normalEnd - curNormalEnd;
+            const dNormPct = curNormalEnd > 0 ? (dNorm / curNormalEnd) * 100 : 0;
+            const dStress = stressEnd - curStressEnd;
+            const dStressPct = curStressEnd > 0 ? (dStress / curStressEnd) * 100 : 0;
+            return {
+                id, label, years, amount, isAuto, isCurrent, isRec,
+                normalEnd, normalRanOut, dNorm, dNormPct,
+                stressEnd, stressRanOut, dStress, dStressPct,
+            };
+        };
+
+        const rows = [
+            makeRow('zero', isHe ? 'בלי דלי (0)' : 'No Safe (0)', 0, 0, zeroPt.normalEnd, zeroPt.normalRanOut, zeroPt.stressEnd, zeroPt.stressRanOut, false, false, recIdx === 0),
+            makeRow('current', isHe ? `הבחירה שלך (~${curYears.toFixed(1)} ש׳)` : `Your Choice (~${curYears.toFixed(1)}y)`, curYears, curAmt, curNormalEnd, curNormalRanOut, curStressEnd, curStressRanOut, effectiveCustomValue === null, true, isRecommendationApplied),
+        ];
+
+        if (recPt && !isRecommendationApplied && recIdx !== 0 && recIdx !== curvePoints.length - 1) {
+            const rYrs = Number.isInteger(recPt.years) ? recPt.years : recPt.years.toFixed(1);
+            rows.push(
+                makeRow('rec', isHe ? `★ מומלץ (${rYrs} ש׳)` : `★ Rec (${rYrs}y)`, recPt.years, recPt.amount, recPt.normalEnd, recPt.normalRanOut, recPt.stressEnd, recPt.stressRanOut, recPt.isMax, false, true)
+            );
+        }
+
+        const maxYrs = Number.isInteger(maxPt.years) ? maxPt.years : maxPt.years.toFixed(1);
+        rows.push(
+            makeRow('max', isHe ? `מקסימום (${maxYrs} ש׳)` : `Max (${maxYrs}y)`, maxPt.years, maxPt.amount, maxPt.normalEnd, maxPt.normalRanOut, maxPt.stressEnd, maxPt.stressRanOut, true, false, recIdx === curvePoints.length - 1)
+        );
+
+        return rows;
+    }, [isOpen, inputs, curvePoints, recIdx, effectiveCustomValue, drawMode, weakOrder, activeStressPreset, effectiveStressStartYear, activeCurveIndex, comparison?.approxYears, autoCapped, isHe, isRecommendationApplied]);
+
+    const chartData = useMemo(() => {
+        const getPointColor = (i, baseColor) => {
+            if (i === activeCurveIndex) return '#f59e0b';
+            if (i === recIdx) return '#818cf8';
+            return baseColor;
+        };
+        const getPointBorder = (i, baseColor) => (i === activeCurveIndex || i === recIdx ? '#ffffff' : baseColor);
+        const getPointRadius = (i) => (i === activeCurveIndex ? 6 : i === recIdx ? 5.5 : 2.5);
+        const getPointBorderWidth = (i) => (i === activeCurveIndex || i === recIdx ? 2 : 1);
+
+        const datasets = [
             {
-                label: isHe ? 'יתרה בסוף התקופה' : 'End Balance',
-                data: curvePoints.map((pt) => Math.round(pt.endBalance)),
+                label: isHe ? 'מצב רגיל' : 'Normal Market',
+                data: curvePoints.map((pt) => Math.round(pt.normalEnd)),
                 borderColor: '#10b981',
-                backgroundColor: isLight ? 'rgba(16, 185, 129, 0.12)' : 'rgba(16, 185, 129, 0.18)',
-                pointBackgroundColor: curvePoints.map((_, i) => i === activeCurveIndex ? '#f59e0b' : '#10b981'),
-                pointBorderColor: curvePoints.map((_, i) => i === activeCurveIndex ? '#ffffff' : '#10b981'),
-                pointBorderWidth: curvePoints.map((_, i) => i === activeCurveIndex ? 2 : 1),
-                pointRadius: curvePoints.map((_, i) => i === activeCurveIndex ? 6 : 3),
+                backgroundColor: isLight ? 'rgba(16, 185, 129, 0.08)' : 'rgba(16, 185, 129, 0.12)',
+                pointBackgroundColor: curvePoints.map((_, i) => getPointColor(i, '#10b981')),
+                pointBorderColor: curvePoints.map((_, i) => getPointBorder(i, '#10b981')),
+                pointBorderWidth: curvePoints.map((_, i) => getPointBorderWidth(i)),
+                pointRadius: curvePoints.map((_, i) => getPointRadius(i)),
                 pointHoverRadius: 6,
                 tension: 0.25,
                 fill: true,
             },
-        ],
-    }), [curvePoints, activeCurveIndex, isHe, isLight]);
+        ];
+
+        if (activeStressPreset) {
+            datasets.push({
+                label: stressChartLabel,
+                data: curvePoints.map((pt) => Math.round(pt.stressEnd)),
+                borderColor: '#f43f5e',
+                backgroundColor: isLight ? 'rgba(244, 63, 94, 0.06)' : 'rgba(244, 63, 94, 0.10)',
+                borderDash: [5, 4],
+                pointBackgroundColor: curvePoints.map((_, i) => getPointColor(i, '#f43f5e')),
+                pointBorderColor: curvePoints.map((_, i) => getPointBorder(i, '#f43f5e')),
+                pointBorderWidth: curvePoints.map((_, i) => getPointBorderWidth(i)),
+                pointRadius: curvePoints.map((_, i) => getPointRadius(i)),
+                pointHoverRadius: 6,
+                tension: 0.25,
+                fill: false,
+            });
+        }
+
+        return {
+            labels: curvePoints.map((pt) => `${Number.isInteger(pt.years) ? pt.years : pt.years.toFixed(1)}`),
+            datasets,
+        };
+    }, [curvePoints, activeCurveIndex, recIdx, activeStressPreset, stressChartLabel, isHe, isLight]);
 
     const chartOptions = useMemo(() => ({
         responsive: true,
         maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
         onClick: (_evt, elements) => {
             if (!elements || elements.length === 0) return;
             const idx = elements[0].index;
@@ -229,7 +429,18 @@ export default function SafeBucketAmountModal({
             }
         },
         plugins: {
-            legend: { display: false },
+            legend: {
+                display: true,
+                position: 'top',
+                labels: {
+                    boxWidth: 10,
+                    boxHeight: 10,
+                    usePointStyle: true,
+                    padding: 10,
+                    color: isLight ? '#475569' : '#cbd5e1',
+                    font: { size: 10 },
+                },
+            },
             tooltip: {
                 callbacks: {
                     title: (items) => {
@@ -237,11 +448,12 @@ export default function SafeBucketAmountModal({
                         const pt = curvePoints[idx];
                         if (!pt) return '';
                         const yLabel = Number.isInteger(pt.years) ? pt.years : pt.years.toFixed(1);
+                        const recTag = idx === recIdx ? (isHe ? ' ★ מומלץ' : ' ★ Recommended') : '';
                         return isHe
-                            ? `${yLabel} שנים בדלי הבטוח (${fmt(pt.amount)})`
-                            : `${yLabel} yrs in Safe Bucket (${fmt(pt.amount)})`;
+                            ? `${yLabel} שנים בדלי הבטוח (${fmt(pt.amount)})${recTag}`
+                            : `${yLabel} yrs in Safe Bucket (${fmt(pt.amount)})${recTag}`;
                     },
-                    label: (ctx) => `${isHe ? 'יתרה בסיום' : 'End Balance'}: ${fmt(ctx.parsed.y)}`,
+                    label: (ctx) => `${ctx.dataset.label}: ${fmt(ctx.parsed.y)}`,
                 },
             },
         },
@@ -253,7 +465,17 @@ export default function SafeBucketAmountModal({
                     color: isLight ? '#64748b' : '#94a3b8',
                     font: { size: 10 },
                 },
-                ticks: { color: isLight ? '#475569' : '#94a3b8', font: { size: 10 } },
+                ticks: {
+                    color: (ctx) => {
+                        if (ctx.index === recIdx) return isLight ? '#4f46e5' : '#818cf8';
+                        if (ctx.index === activeCurveIndex) return '#f59e0b';
+                        return isLight ? '#475569' : '#94a3b8';
+                    },
+                    font: (ctx) => ({
+                        size: 10,
+                        weight: (ctx.index === recIdx || ctx.index === activeCurveIndex) ? 'bold' : 'normal',
+                    }),
+                },
                 grid: { color: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)' },
             },
             y: {
@@ -270,7 +492,7 @@ export default function SafeBucketAmountModal({
                 grid: { color: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)' },
             },
         },
-    }), [curvePoints, autoCapped, isHe, isLight]); // eslint-disable-line react-hooks/exhaustive-deps
+    }), [curvePoints, autoCapped, recIdx, activeCurveIndex, isHe, isLight]); // eslint-disable-line react-hooks/exhaustive-deps
 
     if (!isOpen) return null;
     const maxSlider = Math.max(Math.round(balanceAtRetirement), Math.round(autoRequired), 100000);
@@ -282,10 +504,30 @@ export default function SafeBucketAmountModal({
         setAmountStr(String(Math.round(autoCapped)));
     };
 
+    const isAtDefault = mode === 'auto' && drawMode === 'weak' && weakOrder === 'chronological';
+
+    const resetToDefaults = () => {
+        hasEditedRef.current = true;
+        setMode('auto');
+        setAmountStr(String(Math.round(autoCapped)));
+        setDrawMode('weak');
+        setWeakOrder('chronological');
+    };
+
     const selectCustom = (val) => {
         hasEditedRef.current = true;
         setMode('custom');
         setAmountStr(String(Math.max(0, Math.round(val))));
+    };
+
+    const applyRecommendation = () => {
+        const pt = recommendation?.recommendedPoint;
+        if (!pt) return;
+        if (pt.isMax) {
+            selectAuto();
+        } else {
+            selectCustom(pt.amount);
+        }
     };
 
     const handleInputChange = (e) => {
@@ -325,10 +567,34 @@ export default function SafeBucketAmountModal({
         ] : []),
     ];
 
+    const renderRecommendationReason = () => {
+        if (!recommendation) return null;
+        const { recommendedPoint, costVsZero, costPctVsZero, gainVsZeroStress, savedFromDepletion } = recommendation;
+
+        if (recommendedPoint.years === 0) {
+            return isHe
+                ? `פער התשואות גבוה — לפי פרופיל הסיכון עדיף להשאיר את ההון בדלי העודף.`
+                : `High return spread — for this risk profile, keeping capital in Surplus wins.`;
+        }
+        if (savedFromDepletion) {
+            return isHe
+                ? `מונע התרוקנות התיק ב${stressLabel} ומציל ${fmtShort(gainVsZeroStress)}+ לעומת ₪0.`
+                : `Prevents depletion in ${stressLabel} and saves +${fmtShort(gainVsZeroStress)} vs $0.`;
+        }
+        if (costVsZero <= 100) {
+            return isHe
+                ? `ללא עלות מהותית בתרחיש רגיל — מציל ${fmtShort(Math.max(0, gainVsZeroStress))}+ ב${stressLabel}.`
+                : `Virtually free in normal markets — saves +${fmtShort(Math.max(0, gainVsZeroStress))} in ${stressLabel}.`;
+        }
+        return isHe
+            ? `עולה ${fmtShort(costVsZero)} (${costPctVsZero.toFixed(1)}%) במצב רגיל, ומציל ${fmtShort(Math.max(0, gainVsZeroStress))}+ ב${stressLabel}.`
+            : `Costs ${fmtShort(costVsZero)} (${costPctVsZero.toFixed(1)}%) normally, saves +${fmtShort(Math.max(0, gainVsZeroStress))} in ${stressLabel}.`;
+    };
+
     return createPortal(
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
             <div
-                className={`relative w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden ${isLight ? 'bg-white border-slate-300 text-slate-800' : 'border-white/30 text-white'}`}
+                className={`relative w-full max-w-xl max-h-[92vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden ${isLight ? 'bg-white border-slate-300 text-slate-800' : 'border-white/30 text-white'}`}
                 style={dragStyle}
                 dir={isHe ? 'rtl' : 'ltr'}
             >
@@ -370,7 +636,7 @@ export default function SafeBucketAmountModal({
                 </div>
 
                 {/* Body */}
-                <div className="relative z-10 p-4 space-y-4 overflow-y-auto custom-scrollbar">
+                <div className="relative z-10 p-4 space-y-3.5 overflow-y-auto custom-scrollbar [overflow-anchor:none]">
                     {/* Mode Switcher */}
                     <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl ${isLight ? 'bg-slate-100' : 'bg-black/25'}`}>
                         <button
@@ -398,17 +664,18 @@ export default function SafeBucketAmountModal({
                         <div className={`text-[11px] font-medium ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
                             {isHe ? 'מתי למשוך מהדלי הבטוח?' : 'When to draw from Safe Bucket?'}
                         </div>
-                        <div className={`grid grid-cols-3 gap-1 p-1 rounded-xl ${isLight ? 'bg-slate-100' : 'bg-black/25'}`}>
+                        <div className={`grid grid-cols-4 gap-1 p-1 rounded-xl ${isLight ? 'bg-slate-100' : 'bg-black/25'}`}>
                             {[
-                                { id: 'weak', label: isHe ? 'בשנים חלשות' : 'Weak Years' },
+                                { id: 'weak',     label: isHe ? 'בשנים חלשות' : 'Weak Years' },
                                 { id: 'negative', label: isHe ? 'רק בירידות' : 'Down Years' },
-                                { id: 'first', label: isHe ? 'תמיד קודם' : 'Always First' },
+                                { id: 'drawdown', label: isHe ? 'מתחת לשיא' : 'Below Peak' },
+                                { id: 'first',    label: isHe ? 'תמיד קודם' : 'Always First' },
                             ].map((opt) => (
                                 <button
                                     key={opt.id}
                                     type="button"
                                     onClick={() => { hasEditedRef.current = true; setDrawMode(opt.id); }}
-                                    className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-colors ${drawMode === opt.id
+                                    className={`py-1.5 px-1 rounded-lg text-[10.5px] font-medium transition-colors ${drawMode === opt.id
                                         ? 'bg-indigo-600 text-white shadow-sm'
                                         : (isLight ? 'text-slate-600 hover:bg-slate-200' : 'text-gray-300 hover:bg-white/10')}`}
                                 >
@@ -425,9 +692,13 @@ export default function SafeBucketAmountModal({
                                     ? (isHe
                                         ? 'מושך מהדלי הבטוח רק בשנים שליליות (< 0%) או כשהדלי מכסה את יתרת הפרישה; בשאר השנים מושך מדלי העודף.'
                                         : 'Draws from Safe only in negative years (< 0%) or once Safe covers remaining years; draws from Surplus otherwise.')
-                                    : (isHe
-                                        ? 'מושך תמיד קודם מהדלי הבטוח מהשנה הראשונה עד שמתרוקן, ורק אז עובר לדלי העודף.'
-                                        : 'Always draws from Safe Bucket first from year 1 until depleted, then switches to Surplus.')}
+                                    : drawMode === 'drawdown'
+                                        ? (isHe
+                                            ? 'מושך מהדלי הבטוח כל עוד מדד השוק של דלי העודף עדיין מתחת לשיא הקודם שלו (כולל שנות התאוששות חלקית); ברגע שחוזר לשיא — מושך מהעודף.'
+                                            : 'Draws from Safe as long as the Surplus market index remains below its previous High-Water Mark (including partial recovery years).')
+                                        : (isHe
+                                            ? 'מושך תמיד קודם מהדלי הבטוח מהשנה הראשונה עד שמתרוקן, ורק אז עובר לדלי העודף.'
+                                            : 'Always draws from Safe Bucket first from year 1 until depleted, then switches to Surplus.')}
                         </p>
                         {drawMode !== 'first' && (
                             <div className="flex items-center justify-between gap-2 pt-1">
@@ -456,7 +727,7 @@ export default function SafeBucketAmountModal({
                     </div>
 
                     {/* Numeric input + presets + slider */}
-                    <div className={`space-y-3 transition-opacity ${mode === 'auto' ? 'opacity-65' : ''}`}>
+                    <div className={`space-y-2.5 transition-opacity ${mode === 'auto' ? 'opacity-65' : ''}`}>
                         <div className="flex items-center gap-2">
                             <label className={`text-xs font-medium shrink-0 ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
                                 {isHe ? 'סכום בדלי הבטוח:' : 'Safe Bucket:'}
@@ -513,7 +784,7 @@ export default function SafeBucketAmountModal({
 
                     {/* Live Impact Strip */}
                     {comparison && (
-                        <div className="grid grid-cols-3 gap-2 pt-1">
+                        <div className="grid grid-cols-3 gap-2">
                             <div className={`rounded-xl p-2.5 border ${isLight ? 'bg-emerald-50/70 border-emerald-200' : 'bg-emerald-500/10 border-emerald-400/20'}`}>
                                 <div className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
                                     {isHe ? 'דלי בטוח' : 'Safe Bucket'}
@@ -552,21 +823,347 @@ export default function SafeBucketAmountModal({
                         </div>
                     )}
 
-                    {/* End Balance vs Safe Bucket Years Chart */}
+                    {/* Smart Recommendation Card (always mounted at stable height to prevent scroll jump) */}
+                    {curvePoints.length > 0 && (
+                        <div className={`rounded-xl p-3 border space-y-2 transition-opacity ${isLight ? 'bg-indigo-50/70 border-indigo-200' : 'bg-indigo-500/10 border-indigo-400/25'} ${!recommendation ? 'opacity-65' : ''}`}>
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <div className="flex items-center gap-1.5">
+                                    <Sparkles size={13} className={isLight ? 'text-indigo-600' : 'text-indigo-300'} />
+                                    <span className={`text-[11px] font-bold ${isLight ? 'text-indigo-800' : 'text-indigo-200'}`}>
+                                        {isHe ? 'המלצה חכמה (סיכון מול תשואה)' : 'Smart Recommendation (Risk vs Return)'}
+                                    </span>
+                                </div>
+                                <div className={`inline-flex gap-0.5 p-0.5 rounded-lg ${isLight ? 'bg-white/80 border border-indigo-200' : 'bg-black/30'}`}>
+                                    {[
+                                        { id: 'conservative', label: isHe ? 'שמרני' : 'Conservative' },
+                                        { id: 'balanced',     label: isHe ? 'מאוזן' : 'Balanced' },
+                                        { id: 'aggressive',   label: isHe ? 'אגרסיבי' : 'Aggressive' },
+                                    ].map((opt) => (
+                                        <button
+                                            key={opt.id}
+                                            type="button"
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={() => setRiskProfile(opt.id)}
+                                            className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition-colors ${riskProfile === opt.id
+                                                ? 'bg-indigo-600 text-white shadow-sm'
+                                                : (isLight ? 'text-slate-600 hover:bg-indigo-50' : 'text-gray-300 hover:bg-white/10')}`}
+                                        >
+                                            {opt.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {recommendation ? (
+                                <div className="flex items-center justify-between gap-2 min-h-[46px]">
+                                    <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5 flex-wrap min-h-[20px]">
+                                            <span className={`text-xs font-bold ${isLight ? 'text-slate-800' : 'text-white'}`}>
+                                                {isHe
+                                                    ? `מומלץ: ${Number.isInteger(recommendation.recommendedPoint.years) ? recommendation.recommendedPoint.years : recommendation.recommendedPoint.years.toFixed(1)} שנים`
+                                                    : `Recommended: ${Number.isInteger(recommendation.recommendedPoint.years) ? recommendation.recommendedPoint.years : recommendation.recommendedPoint.years.toFixed(1)} yrs`}
+                                            </span>
+                                            <span className={`text-[11px] font-medium ${isLight ? 'text-indigo-700' : 'text-indigo-300'}`}>
+                                                ({fmt(recommendation.recommendedPoint.amount)})
+                                            </span>
+                                            {recommendation.protectionRatio !== null && recommendation.protectionRatio >= 1.2 && (
+                                                <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300'}`}>
+                                                    {isHe ? `פי ${recommendation.protectionRatio.toFixed(1)} הגנה` : `${recommendation.protectionRatio.toFixed(1)}x shield`}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className={`text-[10.5px] mt-0.5 leading-snug min-h-[2.4em] ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
+                                            {renderRecommendationReason()}
+                                        </p>
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={applyRecommendation}
+                                        disabled={isRecommendationApplied}
+                                        className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${isRecommendationApplied
+                                            ? (isLight ? 'bg-emerald-100 text-emerald-700 cursor-default' : 'bg-emerald-500/20 text-emerald-300 cursor-default')
+                                            : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm'}`}
+                                    >
+                                        {isRecommendationApplied
+                                            ? (isHe ? '✓ מוחל' : '✓ Applied')
+                                            : (isHe ? 'החל המלצה' : 'Apply')}
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className={`flex items-center min-h-[46px] text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-300'}`}>
+                                    {isHe
+                                        ? 'בחר אחד מהמשברים למטה כדי להציג עקומת משבר ולקבל המלצה מותאמת לפרופיל הסיכון.'
+                                        : 'Select a crash below to plot the stress curve and get a risk-adjusted recommendation.'}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Dual-Curve Chart: Normal vs Stress Crash */}
                     {curvePoints.length > 1 && (
                         <div className={`rounded-xl p-3 border ${isLight ? 'bg-slate-50/70 border-slate-200' : 'bg-black/20 border-white/10'}`}>
-                            <div className="flex items-center justify-between mb-1.5">
+                            <div className="flex items-center justify-between mb-1">
                                 <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
-                                    {isHe ? 'יתרה בסוף התקופה לפי שנות הדלי הבטוח' : 'End Balance by Safe Bucket Years'}
+                                    {activeStressPreset
+                                        ? (isHe ? 'יתרה בסוף התקופה: מצב רגיל מול משבר' : 'End Balance: Normal vs Crash')
+                                        : (isHe ? 'יתרה בסוף התקופה לפי שנות הדלי הבטוח' : 'End Balance by Safe Bucket Years')}
                                 </span>
                                 <span className={`text-[10px] ${isLight ? 'text-slate-400' : 'text-gray-400'}`}>
                                     {isHe ? 'לחץ על נקודה לבחירה' : 'Click a point to select'}
                                 </span>
                             </div>
-                            <div className="h-44 cursor-pointer">
+                            <div className="h-48 cursor-pointer">
                                 <Line data={chartData} options={chartOptions} />
                             </div>
+                            <div className={`flex items-center justify-center gap-4 flex-wrap mt-2 pt-1.5 border-t text-[10px] ${isLight ? 'border-slate-200/80 text-slate-600' : 'border-white/10 text-gray-300'}`}>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500 ring-1 ring-white inline-block" />
+                                    {isHe
+                                        ? `הבחירה שלך (${(comparison?.approxYears ?? 0).toFixed(1)} שנים)`
+                                        : `Your choice (${(comparison?.approxYears ?? 0).toFixed(1)} yrs)`}
+                                </span>
+                                {recommendation && (
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="w-2.5 h-2.5 rounded-full bg-indigo-400 ring-1 ring-white inline-block" />
+                                        {isHe
+                                            ? `מומלץ (${Number.isInteger(recommendation.recommendedPoint.years) ? recommendation.recommendedPoint.years : recommendation.recommendedPoint.years.toFixed(1)} שנים)`
+                                            : `Recommended (${Number.isInteger(recommendation.recommendedPoint.years) ? recommendation.recommendedPoint.years : recommendation.recommendedPoint.years.toFixed(1)} yrs)`}
+                                    </span>
+                                )}
+                            </div>
                         </div>
+                    )}
+
+                    {/* Delta Comparison Table: Your Choice vs 0 / Recommended / Max */}
+                    {deltaComparisonRows.length > 0 && (
+                        <div className={`rounded-xl p-2.5 border space-y-1.5 ${isLight ? 'bg-slate-50/70 border-slate-200' : 'bg-black/20 border-white/10'}`}>
+                            <div className="flex items-center justify-between">
+                                <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
+                                    {isHe ? 'השוואת הפרשים מול הבחירה שלך' : 'Delta Comparison vs Your Choice'}
+                                </span>
+                                <span className={`text-[10px] ${isLight ? 'text-slate-400' : 'text-gray-400'}`}>
+                                    {isHe ? 'לחץ על שורה לבחירה' : 'Click row to select'}
+                                </span>
+                            </div>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-[10.5px] tabular-nums border-collapse">
+                                    <thead>
+                                        <tr className={`border-b ${isLight ? 'border-slate-200 text-slate-500' : 'border-white/10 text-gray-400'}`}>
+                                            <th className="py-1 px-1.5 text-start font-medium">{isHe ? 'חלופה' : 'Option'}</th>
+                                            <th className="py-1 px-1.5 text-end font-medium">{isHe ? 'יתרה רגילה' : 'Normal'}</th>
+                                            <th className="py-1 px-1.5 text-end font-medium">{isHe ? 'הפרש רגיל' : 'Normal Δ'}</th>
+                                            {activeStressPreset && (
+                                                <>
+                                                    <th className="py-1 px-1.5 text-end font-medium">{isHe ? 'במשבר' : 'In Crash'}</th>
+                                                    <th className="py-1 px-1.5 text-end font-medium">{isHe ? 'הפרש במשבר' : 'Crash Δ'}</th>
+                                                </>
+                                            )}
+                                        </tr>
+                                    </thead>
+                                    <tbody className={`divide-y ${isLight ? 'divide-slate-200/70' : 'divide-white/5'}`}>
+                                        {deltaComparisonRows.map((row) => {
+                                            const formatDelta = (d, pct) => {
+                                                if (row.isCurrent) return isHe ? 'בסיס' : 'Base';
+                                                if (Math.abs(d) < 500) return '0';
+                                                const sign = d > 0 ? '+' : '';
+                                                const pctStr = Math.abs(pct) >= 0.05 ? ` (${sign}${pct.toFixed(1)}%)` : '';
+                                                return `${sign}${fmtShort(d)}${pctStr}`;
+                                            };
+                                            const deltaColor = (d) => {
+                                                if (row.isCurrent || Math.abs(d) < 500) return isLight ? 'text-slate-400' : 'text-gray-400';
+                                                return d > 0 ? 'text-emerald-500 font-semibold' : 'text-rose-400 font-semibold';
+                                            };
+                                            return (
+                                                <tr
+                                                    key={row.id}
+                                                    onMouseDown={(e) => e.preventDefault()}
+                                                    onClick={() => {
+                                                        if (row.isCurrent) return;
+                                                        if (row.isAuto) selectAuto();
+                                                        else selectCustom(row.amount);
+                                                    }}
+                                                    className={`transition-colors ${row.isCurrent
+                                                        ? (isLight ? 'bg-amber-50/90 font-semibold' : 'bg-amber-500/15 font-semibold')
+                                                        : row.isRec
+                                                            ? (isLight ? 'bg-indigo-50/80 hover:bg-indigo-100/70 cursor-pointer' : 'bg-indigo-500/15 hover:bg-indigo-500/25 cursor-pointer')
+                                                            : (isLight ? 'hover:bg-slate-100 cursor-pointer' : 'hover:bg-white/5 cursor-pointer')}`}
+                                                >
+                                                    <td className="py-1.5 px-1.5 text-start whitespace-nowrap">
+                                                        <span className={row.isRec ? (isLight ? 'text-indigo-700 font-bold' : 'text-indigo-300 font-bold') : row.isCurrent ? (isLight ? 'text-amber-700' : 'text-amber-300') : ''}>
+                                                            {row.label}
+                                                        </span>
+                                                        {row.isCurrent && row.isRec && (
+                                                            <span className={`ms-1 text-[9px] px-1 py-0.5 rounded ${isLight ? 'bg-indigo-100 text-indigo-700' : 'bg-indigo-500/30 text-indigo-200'}`}>
+                                                                ★ {isHe ? 'מומלץ' : 'Rec'}
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                    <td className="py-1.5 px-1.5 text-end whitespace-nowrap"><span dir="ltr" className="inline-block">{fmtShort(row.normalEnd)}</span></td>
+                                                    <td className={`py-1.5 px-1.5 text-end whitespace-nowrap ${deltaColor(row.dNorm)}`}>
+                                                        <span dir="ltr" className="inline-block">{formatDelta(row.dNorm, row.dNormPct)}</span>
+                                                    </td>
+                                                    {activeStressPreset && (
+                                                        <>
+                                                            <td className={`py-1.5 px-1.5 text-end whitespace-nowrap ${row.stressRanOut ? 'text-rose-400' : ''}`}>
+                                                                {row.stressRanOut
+                                                                    ? (isHe ? `גיל ${Math.floor(row.stressRanOut)}` : `Age ${Math.floor(row.stressRanOut)}`)
+                                                                    : <span dir="ltr" className="inline-block">{fmtShort(row.stressEnd)}</span>}
+                                                            </td>
+                                                            <td className={`py-1.5 px-1.5 text-end whitespace-nowrap ${deltaColor(row.dStress)}`}>
+                                                                <span dir="ltr" className="inline-block">{formatDelta(row.dStress, row.dStressPct)}</span>
+                                                            </td>
+                                                        </>
+                                                    )}
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* 4 Historical Crashes Resilience Strip */}
+                    {resilienceMatrix.length > 0 && (
+                        <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
+                                    {isHe ? 'עמידות ב-4 משברים היסטוריים' : 'Resilience in 4 Historical Crashes'}
+                                </span>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                    <label className="inline-flex items-center gap-1">
+                                        <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                            {isHe ? 'שנת משבר:' : 'Crash year:'}
+                                        </span>
+                                        <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            value={stressStartYearStr}
+                                            onChange={(e) => setStressStartYearStr(e.target.value.replace(/[^\d]/g, '').slice(0, 4))}
+                                            onBlur={() => setStressStartYearStr(String(effectiveStressStartYear))}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                                                    e.preventDefault();
+                                                    const minY = new Date().getFullYear();
+                                                    const maxY = minY + 80;
+                                                    const next = effectiveStressStartYear + (e.key === 'ArrowUp' ? 1 : -1);
+                                                    setStressStartYearStr(String(Math.min(maxY, Math.max(minY, next))));
+                                                }
+                                            }}
+                                            className={`w-14 text-center text-[11px] font-semibold tabular-nums rounded-md py-0.5 px-1 border outline-none ${isLight
+                                                ? 'bg-white border-slate-300 text-slate-800 focus:ring-1 focus:ring-blue-500'
+                                                : 'bg-black/30 border-white/25 text-white focus:ring-1 focus:ring-blue-400'}`}
+                                        />
+                                    </label>
+                                    {crashYearDelta === 0 ? (
+                                        <span className={`text-[10px] ${isLight ? 'text-slate-400' : 'text-gray-400'}`}>
+                                            ({isHe ? 'שנת פרישה' : 'ret. yr'})
+                                        </span>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={() => setStressStartYearStr(String(retirementStartYear))}
+                                            title={isHe ? 'איפוס לשנת הפרישה' : 'Reset to retirement year'}
+                                            className={`text-[10px] px-1.5 py-0.5 rounded-md transition-colors ${isLight
+                                                ? 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                                                : 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'}`}
+                                        >
+                                            {crashYearDelta > 0
+                                                ? (isHe ? `פרישה +${crashYearDelta}` : `ret +${crashYearDelta}`)
+                                                : (isHe ? `פרישה ${crashYearDelta}` : `ret ${crashYearDelta}`)}
+                                        </button>
+                                    )}
+                                    {stressCrashId && (
+                                        <button
+                                            type="button"
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={() => setStressCrashId(null)}
+                                            className={`inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded-md transition-colors whitespace-nowrap ${isLight
+                                                ? 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                                : 'bg-white/10 text-gray-300 hover:bg-white/20'}`}
+                                        >
+                                            <X size={10} />
+                                            {isHe ? 'הסר' : 'Clear'}
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                                {resilienceMatrix.map((item) => {
+                                    const isActive = item.id === stressCrashId;
+                                    const crashEndYr = effectiveStressStartYear + Math.max(0, (item.durationYears || 1) - 1);
+                                    const extendsPastEnd = crashEndYr > retirementEndYear;
+                                    return (
+                                        <button
+                                            key={item.id}
+                                            type="button"
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={() => setStressCrashId((prev) => (prev === item.id ? null : item.id))}
+                                            className={`text-start rounded-xl p-2 border transition-all ${isActive
+                                                ? (isLight
+                                                    ? 'bg-rose-50/80 border-rose-400 ring-1 ring-rose-300'
+                                                    : 'bg-rose-500/15 border-rose-400/70 ring-1 ring-rose-400/40')
+                                                : (isLight
+                                                    ? 'bg-slate-50/70 border-slate-200 hover:bg-slate-100'
+                                                    : 'bg-white/5 border-white/10 hover:bg-white/10')}`}
+                                        >
+                                            <div className="flex items-center justify-between gap-1">
+                                                <span className={`text-[10.5px] font-bold truncate ${isLight ? 'text-slate-700' : 'text-gray-100'}`}>
+                                                    {isHe ? item.he : item.en}
+                                                </span>
+                                                {item.survived ? (
+                                                    <CheckCircle2 size={12} className="text-emerald-500 shrink-0" />
+                                                ) : (
+                                                    <AlertTriangle size={12} className="text-rose-500 shrink-0" />
+                                                )}
+                                            </div>
+                                            <div
+                                                className={`text-[9.5px] tabular-nums mt-0.5 ${extendsPastEnd
+                                                    ? (isLight ? 'text-amber-600 font-medium' : 'text-amber-300 font-medium')
+                                                    : (isLight ? 'text-slate-400' : 'text-gray-400')}`}
+                                                title={extendsPastEnd
+                                                    ? (isHe ? `ההתאוששות נמשכת עד ${crashEndYr}, מעבר לסוף הפרישה (${retirementEndYear})` : `Recovery runs to ${crashEndYr}, past retirement end (${retirementEndYear})`)
+                                                    : undefined}
+                                            >
+                                                <span dir="ltr" className="inline-block">{effectiveStressStartYear}–{crashEndYr}</span>
+                                                {' · '}
+                                                {isHe ? `${item.durationYears} ש׳` : `${item.durationYears}y`}
+                                            </div>
+                                            <div className={`text-[11px] font-bold mt-1 tabular-nums ${item.survived ? (isLight ? 'text-slate-800' : 'text-white') : 'text-rose-400'}`}>
+                                                {item.survived
+                                                    ? <span dir="ltr" className="inline-block">{fmtShort(item.endBalance)}</span>
+                                                    : (isHe ? `נגמר בגיל ${Math.floor(item.ranOutAtAge)}` : `Out @ ${Math.floor(item.ranOutAtAge)}`)}
+                                            </div>
+                                            <div className={`text-[9.5px] mt-0.5 tabular-nums ${item.savedVsZero > 500
+                                                ? (isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold')
+                                                : item.savedVsZero < -500
+                                                    ? 'text-rose-400'
+                                                    : (isLight ? 'text-slate-400' : 'text-gray-400')}`}
+                                            >
+                                                {item.savedFromDepletion
+                                                    ? (isHe ? 'הציל מהתרוקנות!' : 'Saved depletion!')
+                                                    : Math.abs(item.savedVsZero) > 500
+                                                        ? <><span dir="ltr" className="inline-block">{item.savedVsZero > 0 ? '+' : ''}{fmtShort(item.savedVsZero)}</span> {isHe ? 'מול 0' : 'vs 0'}</>
+                                                        : (isHe ? 'ללא שינוי מול 0' : 'Same as 0')}
+                                            </div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Annual Buckets & Withdrawals Visualization */}
+                    {activeWithdrawalHistory.length > 0 && (
+                        <BucketWithdrawalsChart
+                            history={activeWithdrawalHistory}
+                            scenarioLabel={activeStressPreset ? stressChartLabel : (isHe ? 'מצב רגיל' : 'Normal')}
+                            isHe={isHe}
+                            isLight={isLight}
+                            language={language}
+                        />
                     )}
                 </div>
 
@@ -574,14 +1171,14 @@ export default function SafeBucketAmountModal({
                 <div className={`relative z-10 flex items-center justify-between gap-2 px-4 py-3 border-t ${isLight ? 'border-slate-200 bg-slate-50/60' : 'border-white/10 bg-black/15'}`}>
                     <button
                         type="button"
-                        onClick={selectAuto}
-                        disabled={mode === 'auto'}
-                        className={`inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg transition-colors ${mode === 'auto'
+                        onClick={resetToDefaults}
+                        disabled={isAtDefault}
+                        className={`inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg transition-colors ${isAtDefault
                             ? 'opacity-40 cursor-not-allowed'
                             : (isLight ? 'text-slate-600 hover:bg-slate-200' : 'text-gray-300 hover:bg-white/10')}`}
                     >
                         <RotateCcw size={13} />
-                        {isHe ? 'איפוס לאוטומטי' : 'Reset to Auto'}
+                        {isHe ? 'איפוס לברירת מחדל' : 'Reset to Defaults'}
                     </button>
                     <div className="flex items-center gap-1.5">
                         <button
