@@ -165,8 +165,8 @@ export function calculateAccumulation({
                 }
             }
 
-            // Check if recurring event should end this month
-            if (eventEndMonth !== null && eventEndMonth === currentMonth) {
+            // Check if recurring event ended after the previous month (inclusive endDate, matching decumulation.js & buckets.js)
+            if (eventEndMonth !== null && eventEndMonth + 1 === currentMonth) {
                 const amount = getMonthlyAmount(event);
                 if (event.type === EVENT_TYPES.INCOME_CHANGE) {
                     activeMonthlyContribution -= amount;
@@ -188,7 +188,12 @@ export function calculateAccumulation({
         const balanceBeforeContrib = balance;
         balance = Math.max(0, balance + activeMonthlyContribution);
         const actualContrib = balance - balanceBeforeContrib;
-        totalPrincipal = Math.max(0, totalPrincipal + activeMonthlyContribution);
+        if (actualContrib >= 0) {
+            totalPrincipal += actualContrib;
+        } else if (balanceBeforeContrib > 0) {
+            // Proportional principal reduction when withdrawing via negative net contribution
+            totalPrincipal = Math.max(0, totalPrincipal * (1 + actualContrib / balanceBeforeContrib));
+        }
 
         yearRow.months += 1;
         yearRow.oneTimeEvents += oneTimeDelta;
@@ -197,7 +202,7 @@ export function calculateAccumulation({
         yearRow.endBalance = balance;
         yearRow.annualRate = effectiveAnnualRate;
 
-        if (i % 12 === 0) { // Record yearly for chart data
+        if (i % 12 === 0 || i === monthsToRetirement) { // Record yearly (plus exact retirement boundary) for chart data
             history.push({
                 month: currentMonth,
                 age: currentAge + (i / 12),

@@ -755,24 +755,37 @@ function MainApp() {
     }).filter(Boolean)
   );
 
-  // Compute selected profile projections in one deterministic pass so
-  // compare view always renders all selected profiles side-by-side.
-  const profileResults = useMemo(() => {
-    const dataById = new Map(selectedProfilesData.map(p => [p.id, p.data]));
-    return selectedProfileIds.map(id => {
-      const profile = profiles.find(p => p.id === id);
-      const data = dataById.get(id);
+  // Compute selected profile projections only when in compare mode, keyed strictly on
+  // selectedProfilesData so profile renames / history edits never re-run projections.
+  const profileProjectionsById = useMemo(() => {
+    const map = new Map();
+    if (settings.calculationMode !== 'compare') return map;
+    selectedProfilesData.forEach(({ id, data }) => {
       if (!data) {
-        return { id, name: profile?.name || id, results: null };
+        map.set(id, null);
+        return;
       }
       try {
         const { projection } = runProjectionWithGoalSeek({ ...data, autoDisablePastEvents: settings.autoDisablePastEvents ?? true });
-        return { id, name: profile?.name || id, results: projection || null };
+        map.set(id, projection || null);
       } catch {
-        return { id, name: profile?.name || id, results: null };
+        map.set(id, null);
       }
     });
-  }, [selectedProfileIds, selectedProfilesData, profiles, settings.autoDisablePastEvents]);
+    return map;
+  }, [settings.calculationMode, selectedProfilesData, settings.autoDisablePastEvents]);
+
+  const profileResults = useMemo(() => {
+    if (settings.calculationMode !== 'compare') return [];
+    return selectedProfileIds.map(id => {
+      const profile = profiles.find(p => p.id === id);
+      return {
+        id,
+        name: profile?.name || id,
+        results: profileProjectionsById.get(id) ?? null,
+      };
+    });
+  }, [settings.calculationMode, selectedProfileIds, profiles, profileProjectionsById]);
 
   // Manual AI Calculation Handler
   const handleAiCalculate = useCallback(async () => {

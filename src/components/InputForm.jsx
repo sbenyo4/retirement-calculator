@@ -642,9 +642,8 @@ export default function InputForm({
                                     {showCapitalPreservationBtn && (
                                         <button
                                             onClick={() => {
-                                                const current = parseFloat(inputs.currentSavings) || 0;
                                                 const target = Math.max(0, capitalPreservationNeededToday || 0) || capitalPreservation;
-                                                setInputs(prev => ({ ...prev, currentSavings: Math.round(current + target) }));
+                                                setInputs(prev => ({ ...prev, currentSavings: Math.round(target) }));
                                             }}
                                             disabled={(capitalPreservationNeededToday || capitalPreservation) <= 0}
                                             className={`p-1 hover:bg-white/10 rounded transition-colors ${(capitalPreservationNeededToday || capitalPreservation) <= 0
@@ -889,6 +888,8 @@ export default function InputForm({
                                                 bucketSafeAmount: inputs.bucketSafeAmount ?? null,
                                                 bucketSafeDrawMode: inputs.bucketSafeDrawMode || 'weak',
                                                 bucketSafeWeakOrder: inputs.bucketSafeWeakOrder || 'chronological',
+                                                bucketSafeRefill: Boolean(inputs.bucketSafeRefill),
+                                                bucketSafeRefillTaxable: inputs.bucketSafeRefillTaxable !== false,
                                             };
                                             setShowSafeBucketAmount(true);
                                         }}

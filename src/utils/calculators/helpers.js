@@ -8,12 +8,14 @@
  */
 export const getMonthFromDate = (date) => {
     if (!date) return null;
-    if (isNaN(date.year) || isNaN(date.month) || date.year === undefined || date.month === undefined) return null;
+    const year = parseInt(date.year, 10);
+    const month = parseInt(date.month, 10);
+    if (isNaN(year) || isNaN(month) || year <= 0 || month < 1 || month > 12) return null;
     const now = new Date();
     const currentYear = now.getFullYear();
     const currentMonth = now.getMonth() + 1;
-    const yearsFromNow = date.year - currentYear;
-    const monthsFromNow = yearsFromNow * 12 + (date.month - currentMonth);
+    const yearsFromNow = year - currentYear;
+    const monthsFromNow = yearsFromNow * 12 + (month - currentMonth);
     return monthsFromNow;
 };
 
@@ -79,7 +81,7 @@ export const getMonthlyRateForMonth = (monthIndex, startYear, variableRatesEnabl
             yearRate = parsed;
         }
     }
-    return Math.pow(1 + yearRate / 100, 1 / 12) - 1;
+    return Math.pow(1 + Math.max(-99.99, yearRate) / 100, 1 / 12) - 1;
 };
 
 

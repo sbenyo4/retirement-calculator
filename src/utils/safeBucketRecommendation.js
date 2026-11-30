@@ -420,14 +420,16 @@ export function runSafeBucketMonteCarlo({
 }) {
     if (!inputs || !Array.isArray(options) || options.length === 0 || totalRetYears <= 0) return [];
 
-    const meanSurplus = parseFloat(inputs.bucketSurplusRate) || 6;
+    const parsedSurplusRate = parseFloat(inputs.bucketSurplusRate);
+    const meanSurplus = Number.isFinite(parsedSurplusRate) ? parsedSurplusRate : 6;
     const span = Math.max(1, Math.ceil(totalRetYears) + 2);
     const rand = createSeededRandom(seed);
+    const baseSurplusRates = inputs.variableRatesEnabled ? (inputs.surplusVariableRates || {}) : {};
 
     // Pre-generate `numRuns` identical annual return maps for retirement years
     const scenarios = [];
     for (let r = 0; r < numRuns; r++) {
-        const rateMap = { ...(inputs.surplusVariableRates || {}) };
+        const rateMap = { ...baseSurplusRates };
         for (let offset = 0; offset < span; offset++) {
             const yr = retirementStartYear + offset;
             // Clamp extreme single-year returns to realistic equity bounds [-55%, +60%]
@@ -448,6 +450,8 @@ export function runSafeBucketMonteCarlo({
                     ...inputs,
                     scenarioEnabled: false,
                     variableRatesEnabled: true,
+                    variableRates: inputs.variableRatesEnabled ? inputs.variableRates : {},
+                    safeVariableRates: inputs.variableRatesEnabled ? inputs.safeVariableRates : {},
                     surplusVariableRates: scenarios[r],
                     bucketSafeAmount: opt.isAuto ? null : opt.amount,
                     bucketSafeDrawMode: drawMode,

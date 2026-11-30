@@ -40,6 +40,16 @@ function generateYearlyReturns(meanReturn, volatility, years) {
     return returns;
 }
 
+const shiftRatesMap = (rates, delta, floor = -Infinity) => {
+    if (!rates || typeof rates !== 'object') return rates;
+    const shifted = {};
+    for (const [year, val] of Object.entries(rates)) {
+        const parsed = parseFloat(val);
+        if (!isNaN(parsed)) shifted[year] = Math.max(floor, parsed + delta);
+    }
+    return shifted;
+};
+
 export function calculateSimulation(inputs, type) {
     const baseInputs = {
         ...inputs,
@@ -51,9 +61,16 @@ export function calculateSimulation(inputs, type) {
             ...baseInputs,
             annualReturnRate: Math.max(0, baseInputs.annualReturnRate - 2),
         };
+        if (baseInputs.variableRatesEnabled) {
+            conservativeInputs.variableRates = shiftRatesMap(baseInputs.variableRates, -2, -99);
+        }
         if (baseInputs.enableBuckets) {
             conservativeInputs.bucketSafeRate = Math.max(0, (parseFloat(baseInputs.bucketSafeRate) || 0) - 2);
             conservativeInputs.bucketSurplusRate = Math.max(0, (parseFloat(baseInputs.bucketSurplusRate) || 0) - 2);
+            if (baseInputs.variableRatesEnabled) {
+                conservativeInputs.safeVariableRates = shiftRatesMap(baseInputs.safeVariableRates, -2, -99);
+                conservativeInputs.surplusVariableRates = shiftRatesMap(baseInputs.surplusVariableRates, -2, -99);
+            }
         }
         const result = calculateRetirementProjection(conservativeInputs);
         result.source = 'simulation';
@@ -65,9 +82,16 @@ export function calculateSimulation(inputs, type) {
             ...baseInputs,
             annualReturnRate: baseInputs.annualReturnRate + 1.5,
         };
+        if (baseInputs.variableRatesEnabled) {
+            optimisticInputs.variableRates = shiftRatesMap(baseInputs.variableRates, 1.5);
+        }
         if (baseInputs.enableBuckets) {
             optimisticInputs.bucketSafeRate = (parseFloat(baseInputs.bucketSafeRate) || 0) + 1.5;
             optimisticInputs.bucketSurplusRate = (parseFloat(baseInputs.bucketSurplusRate) || 0) + 1.5;
+            if (baseInputs.variableRatesEnabled) {
+                optimisticInputs.safeVariableRates = shiftRatesMap(baseInputs.safeVariableRates, 1.5);
+                optimisticInputs.surplusVariableRates = shiftRatesMap(baseInputs.surplusVariableRates, 1.5);
+            }
         }
         const result = calculateRetirementProjection(optimisticInputs);
         result.source = 'simulation';
@@ -152,8 +176,11 @@ export function calculateSimulation(inputs, type) {
             results.push(simResult);
         }
 
-        // Sort results by ending balance to find percentiles
-        results.sort((a, b) => a.balanceAtEnd - b.balanceAtEnd);
+        // Sort results by ending balance (breaking 0-balance ties by survival age) to find percentiles
+        results.sort((a, b) => {
+            if (a.balanceAtEnd !== b.balanceAtEnd) return a.balanceAtEnd - b.balanceAtEnd;
+            return (a.ranOutAtAge ?? Infinity) - (b.ranOutAtAge ?? Infinity);
+        });
 
         const p25 = results[Math.floor(iterations * 0.25)];
         const median = results[Math.floor(iterations * 0.5)];

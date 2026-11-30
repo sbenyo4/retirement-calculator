@@ -82,22 +82,25 @@ export function calculatePrePassRequiredCapital({
         // Recalculate active adjustments from scratch each month — same as decumulation.js
         let ppActiveExpense = 0;
         let ppActiveIncome = 0;
+        let ppOneTimeExpense = 0;
         lifeEvents.forEach((event, idx) => {
             if (!event.enabled) return;
+            const { startMonth, endMonth } = eventMonthRanges[idx];
             if (event.type === EVENT_TYPES.EXPENSE_CHANGE || event.type === EVENT_TYPES.INCOME_CHANGE) {
-                const { startMonth, endMonth } = eventMonthRanges[idx];
                 if (startMonth !== null && currentSimMonth >= startMonth && (endMonth === null || currentSimMonth <= endMonth)) {
                     const amount = getMonthlyAmount(event);
                     if (event.type === EVENT_TYPES.EXPENSE_CHANGE) ppActiveExpense += amount;
                     else ppActiveIncome += amount;
                 }
+            } else if (event.type === EVENT_TYPES.ONE_TIME_EXPENSE && startMonth === currentSimMonth) {
+                ppOneTimeExpense += event.amount || 0;
             }
         });
 
-        // Calculate Net Need for this month
+        // Calculate Net Need for this month (ONE_TIME_EXPENSE is drawn gross from Safe Bucket first in decumulation.js)
         const additionalInc = additionalIncomeByYear?.[currentYear] || 0;
         const monthlyNetNeed = Math.max(0, targetMonthlyIncome + ppActiveExpense - ppActiveIncome - additionalInc);
-        const monthlyGrossNeed = monthlyNetNeed * grossUpFactor_j;
+        const monthlyGrossNeed = monthlyNetNeed * grossUpFactor_j + ppOneTimeExpense;
 
         // Discount to T=0 of Retirement at pre-tax safe rate
         prePassRequiredCapital += monthlyGrossNeed / cumulativeGrowthFactor;

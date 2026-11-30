@@ -26,28 +26,31 @@ export function calculateStatistics({
         ? monthlyNetIncomeDesired / effectiveMonthlyRate
         : Infinity;
 
+    // Compound monthly accumulation rate (consistent with accumulation.js and decumulation.js)
+    const safeAnnualAccumRate = Math.max(-99.99, annualReturnRate);
+    const accumMonthlyRate = Math.pow(1 + safeAnnualAccumRate / 100, 1 / 12) - 1;
+
     // 2. PV of Deficit
     let pvOfDeficit = 0;
     const surplus = balanceAtRetirement - requiredCapitalAtRetirement;
 
     if (surplus < 0) {
         const deficitAmount = Math.abs(surplus);
-        const currentMonthlyRate = annualReturnRate / 100 / 12;
-        if (currentMonthlyRate !== 0) {
+        if (Math.abs(accumMonthlyRate) > 1e-12) {
             // Works for both positive and negative rates.
             // Negative rate: (1+r)^n < 1 → PV > FV, correctly reflecting a larger present deficit.
-            pvOfDeficit = deficitAmount / Math.pow(1 + currentMonthlyRate, monthsToRetirement);
+            pvOfDeficit = deficitAmount / Math.pow(1 + accumMonthlyRate, monthsToRetirement);
         } else {
             pvOfDeficit = deficitAmount;
         }
     }
 
-    // 3. PV of Capital Preservation
+    // 3. PV of Capital Preservation (total starting lump sum needed today to reach perpetuity at retirement)
     let pvOfCapitalPreservation = 0;
-    const currentMonthlyRateForPreservation = annualReturnRate / 100 / 12;
-    if (currentMonthlyRateForPreservation > 0) {
-        const fvContributions = monthlyContribution * (Math.pow(1 + currentMonthlyRateForPreservation, monthsToRetirement) - 1) / currentMonthlyRateForPreservation;
-        pvOfCapitalPreservation = (requiredCapitalForPerpetuity - fvContributions) / Math.pow(1 + currentMonthlyRateForPreservation, monthsToRetirement);
+    if (Math.abs(accumMonthlyRate) > 1e-12) {
+        const growthFactor = Math.pow(1 + accumMonthlyRate, monthsToRetirement);
+        const fvContributions = monthlyContribution * (growthFactor - 1) / accumMonthlyRate;
+        pvOfCapitalPreservation = (requiredCapitalForPerpetuity - fvContributions) / growthFactor;
     } else {
         const fvContributions = monthlyContribution * monthsToRetirement;
         pvOfCapitalPreservation = requiredCapitalForPerpetuity - fvContributions;

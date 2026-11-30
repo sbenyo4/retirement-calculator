@@ -231,6 +231,7 @@ export function calculateDecumulation({
 
     let yearlySafeWithdrawal = 0;
     let yearlySurplusWithdrawal = 0;
+    let recordedDepletion = false;
     let surplusMarketIndex = 1;
     let surplusMarketPeak = 1;
     let portfolioMarketIndex = 1;
@@ -415,8 +416,8 @@ export function calculateDecumulation({
                 // Fix 1: Use actual realized return (bucket-aware).
                 // When buckets are active, the blended return from both buckets
                 // may differ from the portfolio-level monthlyRate.
-                const dynamicActualReturn = enableBuckets && (retirementBalance + effectiveInterest) > 0
-                    ? effectiveInterest / (retirementBalance + effectiveInterest)
+                const dynamicActualReturn = enableBuckets && retirementBalance > 0
+                    ? effectiveInterest / retirementBalance
                     : monthlyRate;
                 dynamicAnnualGrowth *= (1 + dynamicActualReturn);
 
@@ -483,7 +484,8 @@ export function calculateDecumulation({
                 const _profitRatio = _preBalance > 0
                     ? Math.max(0, Math.min(1, (_preBalance - _principal) / _preBalance))
                     : 0;
-                netWithdrawal = effectiveInterest * (1 - _profitRatio * taxRateDecimal);
+                const withdrawableInterest = Math.max(0, effectiveInterest);
+                netWithdrawal = withdrawableInterest * (1 - _profitRatio * taxRateDecimal);
                 break;
             }
             case WITHDRAWAL_STRATEGIES.FIXED:
@@ -549,12 +551,8 @@ export function calculateDecumulation({
         let grossWithdrawal;
 
         if (withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY && enableBuckets) {
-            // Interest-only in bucket mode: draw exactly the interest earned in each bucket.
-            // The safe-first gross-up would mis-attribute surplus interest through the safe rate,
-            // producing grossWithdrawal ≠ effectiveInterest when the two buckets have different
-            // profit ratios. Instead we set gross = effectiveInterest directly and tax each bucket
-            // at its own per-bucket rate.
-            grossWithdrawal = effectiveInterest;
+            // Interest-only in bucket mode: draw exactly the positive interest earned in each bucket.
+            grossWithdrawal = Math.max(0, effectiveInterest);
         } else if (enableBuckets) {
             if (drawSafeFirst) {
                 // Gross-up drawing from safe first, then surplus
@@ -591,9 +589,15 @@ export function calculateDecumulation({
             initialNetWithdrawal = netWithdrawal;
         }
 
+        const requestedGrossWithdrawal = grossWithdrawal;
+
         // Check availability
         if (preWithdrawalBalance < grossWithdrawal) {
-            grossWithdrawal = preWithdrawalBalance;
+            const availableFraction = grossWithdrawal > 0
+                ? Math.max(0, preWithdrawalBalance) / grossWithdrawal
+                : 0;
+            netWithdrawal = netWithdrawal * availableFraction;
+            grossWithdrawal = Math.max(0, preWithdrawalBalance);
             if (ranOutAtAge === null) {
                 ranOutAtAge = retirementStartAge + (i / 12);
             }
@@ -702,9 +706,9 @@ export function calculateDecumulation({
             const fundingMonthlyRate = Math.pow(1 + fundingAnnualRate / 100, 1 / 12) - 1;
             bucketPVCumulativeFactor *= (1 + fundingMonthlyRate);
             if (bucketPVCumulativeFactor !== 1) {
-                bucketRequiredCapitalPV += grossWithdrawal / bucketPVCumulativeFactor;
+                bucketRequiredCapitalPV += requestedGrossWithdrawal / bucketPVCumulativeFactor;
             } else {
-                bucketRequiredCapitalPV += grossWithdrawal;
+                bucketRequiredCapitalPV += requestedGrossWithdrawal;
             }
         } else {
             const pvMonthlyRate = monthlyRate * (1 - taxRateDecimal);
@@ -788,7 +792,8 @@ export function calculateDecumulation({
             }
         }
 
-        if (i % 12 === 0 || retirementBalance <= 0) {
+        if (i % 12 === 0 || (retirementBalance <= 0 && !recordedDepletion) || i === monthsInRetirement) {
+            if (retirementBalance <= 0) recordedDepletion = true;
             history.push({
                 month: currentMonth,
                 calendarYear: calYear,

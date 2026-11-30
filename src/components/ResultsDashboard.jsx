@@ -421,9 +421,14 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
         if (!target) return null;
         const yearsToRetirement = (parseFloat(inputs?.retirementStartAge) || 67) - (parseFloat(inputs?.currentAge) || 30);
         if (yearsToRetirement <= 0) return null;
-        const annualReturn = (parseFloat(inputs?.annualReturnRate) || 7) / 100;
-        return target / Math.pow(1 + annualReturn, yearsToRetirement);
-    }, [activeResults?.requiredCapitalAtRetirement, inputs?.retirementStartAge, inputs?.currentAge, inputs?.annualReturnRate]);
+        const parsedNominal = parseFloat(inputs?.annualReturnRate);
+        const nominalRate = Number.isFinite(parsedNominal) ? parsedNominal : 7;
+        const parsedInflation = parseFloat(inputs?.inflationRate);
+        const inflation = Number.isFinite(parsedInflation) ? parsedInflation : 0;
+        const realReturn = ((1 + nominalRate / 100) / (1 + inflation / 100)) - 1;
+        if (realReturn <= -1) return null;
+        return target / Math.pow(1 + realReturn, yearsToRetirement);
+    }, [activeResults?.requiredCapitalAtRetirement, inputs?.retirementStartAge, inputs?.currentAge, inputs?.annualReturnRate, inputs?.inflationRate]);
 
     // Calculate inputs for sensitivity tools (Heatmap/Range)
     // In comparison mode, use the first selected profile/scenario. Fallback to current inputs.
@@ -443,7 +448,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     }, [isCompareMode, inputs, orderedColumns]);
 
     const variableRatesBounds = useMemo(() => {
-        if (!inputs?.variableRatesEnabled) return null;
+        if (!inputs?.variableRatesEnabled || activeTab !== 'numerical' || isCompareMode || activeResults?.simulationRange) return null;
 
         const now = new Date();
         const startYear = now.getFullYear();
@@ -525,7 +530,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 maxBal: Math.max(...candidates),
             };
         } catch { return null; }
-    }, [inputs, activeResults?.balanceAtEnd]);
+    }, [inputs, activeTab, isCompareMode, activeResults?.simulationRange, activeResults?.balanceAtEnd]);
 
     const sensitivitySourceName = useMemo(() => {
         if (!isCompareMode) return t('currentInputs') || 'Current Inputs';
@@ -536,6 +541,50 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
 
         return t('currentInputs') || 'Current Inputs';
     }, [isCompareMode, orderedColumns, t]);
+
+    const options = useMemo(() => ({
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+            legend: {
+                display: false
+            },
+            datalabels: {
+                display: false
+            },
+            tooltip: {
+                mode: 'index',
+                intersect: false,
+                callbacks: {
+                    label: (context) => {
+                        let label = context.dataset.label || '';
+                        if (label) {
+                            label += ': ';
+                        }
+                        if (context.parsed.y !== null) {
+                            label += formatCurrency(context.parsed.y);
+                        }
+                        return label;
+                    }
+                }
+            }
+        },
+        scales: {
+            x: {
+                grid: { display: false },
+                ticks: { color: '#9ca3af', maxTicksLimit: 8 }
+            },
+            y: {
+                grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                ticks: { color: '#9ca3af', callback: (val) => (val / 1000) + 'k' }
+            }
+        },
+        interaction: {
+            mode: 'nearest',
+            axis: 'x',
+            intersect: false
+        }
+    }), [formatCurrency]);
 
     // NOW we can have early returns (after all hooks are called)
     // Loading State
@@ -578,50 +627,6 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
 
     // Use the exact PMT-based value already computed by statistics.js
     const maxSustainableNetWithdrawal = activeResults.maxSustainableNetWithdrawal || 0;
-
-    const options = {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-            legend: {
-                display: false
-            },
-            datalabels: {
-                display: false
-            },
-            tooltip: {
-                mode: 'index',
-                intersect: false,
-                callbacks: {
-                    label: (context) => {
-                        let label = context.dataset.label || '';
-                        if (label) {
-                            label += ': ';
-                        }
-                        if (context.parsed.y !== null) {
-                            label += formatCurrency(context.parsed.y);
-                        }
-                        return label;
-                    }
-                }
-            }
-        },
-        scales: {
-            x: {
-                grid: { display: false },
-                ticks: { color: '#9ca3af', maxTicksLimit: 8 }
-            },
-            y: {
-                grid: { color: 'rgba(255, 255, 255, 0.1)' },
-                ticks: { color: '#9ca3af', callback: (val) => (val / 1000) + 'k' }
-            }
-        },
-        interaction: {
-            mode: 'nearest',
-            axis: 'x',
-            intersect: false
-        }
-    };
 
     const startYear = getProjectedYear(inputs.retirementStartAge, inputs.currentAge, inputs.birthdate, inputs.manualAge);
     const endYear = getProjectedYear(inputs.retirementEndAge, inputs.currentAge, inputs.birthdate, inputs.manualAge);

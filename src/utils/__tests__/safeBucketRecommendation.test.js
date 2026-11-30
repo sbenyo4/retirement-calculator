@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { calculateRetirementProjection } from '../calculator';
+import { calculateSimulation, SIMULATION_TYPES } from '../simulation-calculator';
+import { EVENT_TYPES, WITHDRAWAL_STRATEGIES } from '../../constants';
 import {
     computeDualCurve,
     recommendSafeBucket,
@@ -294,5 +296,74 @@ describe('safeBucketRecommendation', () => {
         expect(zeroRow.p50).toBeGreaterThanOrEqual(zeroRow.p10);
         // Full safe bucket eliminates forced loss sales on average
         expect(maxRow.avgForcedLossSales).toBeLessThan(zeroRow.avgForcedLossSales);
+    });
+
+    it('regression: depleted portfolio does not flood history and clamps averageNetWithdrawal', () => {
+        const res = calculateRetirementProjection({
+            ...baseInputs,
+            currentSavings: 300000,
+            monthlyContribution: 0,
+            monthlyNetIncomeDesired: 25000,
+            retirementStartAge: 65,
+            retirementEndAge: 85,
+            currentAge: 65,
+            enableBuckets: true,
+            bucketSafeAmount: 100000,
+        });
+
+        expect(res.ranOutAtAge).not.toBeNull();
+        const decumHistory = res.history.filter((h) => h.phase === 'decumulation');
+        // 20 retirement years -> at most ~21 entries (yearly + one depletion marker), never 240 monthly entries
+        expect(decumHistory.length).toBeLessThanOrEqual(22);
+        expect(res.averageNetWithdrawal).toBeLessThanOrEqual(res.averageGrossWithdrawal + 1);
+    });
+
+    it('regression: INTEREST_ONLY does not create free money during negative-return years', () => {
+        const res = calculateRetirementProjection({
+            ...baseInputs,
+            currentAge: 65,
+            retirementStartAge: 65,
+            retirementEndAge: 70,
+            currentSavings: 1000000,
+            monthlyContribution: 0,
+            annualReturnRate: -10,
+            bucketSafeRate: -10,
+            bucketSurplusRate: -10,
+            enableBuckets: true,
+            withdrawalStrategy: WITHDRAWAL_STRATEGIES.INTEREST_ONLY,
+        });
+        expect(res.balanceAtEnd).toBeLessThan(1000000);
+        expect(res.averageNetWithdrawal).toBe(0);
+    });
+
+    it('regression: post-retirement ONE_TIME_EXPENSE is included in safeBucketAutoRequired', () => {
+        const retYear = getRetirementStartYear(baseInputs) + 2;
+        const withoutEvent = calculateRetirementProjection({ ...baseInputs, lifeEvents: [] });
+        const withEvent = calculateRetirementProjection({
+            ...baseInputs,
+            lifeEvents: [{
+                id: 'e1',
+                enabled: true,
+                type: EVENT_TYPES.ONE_TIME_EXPENSE,
+                amount: 300000,
+                startDate: { year: retYear, month: 6 },
+            }],
+        });
+        expect(withEvent.safeBucketAutoRequired).toBeGreaterThan(withoutEvent.safeBucketAutoRequired + 200000);
+    });
+
+    it('regression: CONSERVATIVE and OPTIMISTIC simulations shift variableRates when enabled', () => {
+        const retYear = getRetirementStartYear(baseInputs);
+        const vr = {};
+        for (let y = new Date().getFullYear(); y <= retYear + 25; y++) vr[y] = 6;
+        const inp = {
+            ...baseInputs,
+            enableBuckets: false,
+            variableRatesEnabled: true,
+            variableRates: vr,
+        };
+        const cons = calculateSimulation(inp, SIMULATION_TYPES.CONSERVATIVE);
+        const opt = calculateSimulation(inp, SIMULATION_TYPES.OPTIMISTIC);
+        expect(opt.balanceAtEnd).toBeGreaterThan(cons.balanceAtEnd);
     });
 });

@@ -10,6 +10,7 @@ import {
 import { useTheme } from '../contexts/ThemeContext';
 import { useDraggable } from '../hooks/useDraggable';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { useDebouncedValue } from '../hooks/useDebounce';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { formatCurrency as formatCurrencyUtil } from '../utils/formatters';
 import { HISTORICAL_CRASH_PRESETS } from '../utils/scenarioUtils';
@@ -55,16 +56,25 @@ export default function SafeBucketAmountModal({
     const [stressCrashId, setStressCrashId] = useState(null); // 'covid' | 'gfc' | 'dotcom' | 'japan' | 'active' | null
     const [stressStartYearStr, setStressStartYearStr] = useState(() => String(retirementStartYear));
 
+    // Freeze non-bucket inputs while modal is open so live `onPreview` updates
+    // don't bounce back through `inputs` and double-trigger heavy curve/sweep memos.
+    const frozenInputsRef = useRef(inputs);
+    if (!isOpen || !frozenInputsRef.current) {
+        frozenInputsRef.current = inputs;
+    }
+    const baseInputs = isOpen ? frozenInputsRef.current : inputs;
+
     const balanceAtRetirement = results?.balanceAtRetirement || 0;
     const autoRequired = useMemo(() => {
+        if (!isOpen) return 0;
         if (results?.safeBucketAutoRequired > 0) return results.safeBucketAutoRequired;
-        if (!inputs) return 0;
+        if (!baseInputs) return 0;
         try {
-            return calculateRetirementProjection({ ...inputs, bucketSafeAmount: null })?.safeBucketAutoRequired || 0;
+            return calculateRetirementProjection({ ...baseInputs, bucketSafeAmount: null })?.safeBucketAutoRequired || 0;
         } catch {
             return 0;
         }
-    }, [inputs, results?.safeBucketAutoRequired]);
+    }, [isOpen, baseInputs, results?.safeBucketAutoRequired]);
 
     const autoCapped = Math.min(balanceAtRetirement, autoRequired);
     const totalRetYears = Math.max(0, (parseFloat(inputs?.retirementEndAge) || 0) - (parseFloat(inputs?.retirementStartAge) || 0));
@@ -158,20 +168,23 @@ export default function SafeBucketAmountModal({
         return isNaN(parsed) ? 0 : Math.max(0, parsed);
     }, [mode, amountStr]);
 
-    // Push live preview only after user edits
+    // Debounce slider/typing updates for heavy multi-projection memos & parent preview
+    const debouncedCustomValue = useDebouncedValue(effectiveCustomValue, 120);
+
+    // Push live preview only after user edits (debounced so slider stays 60fps)
     useEffect(() => {
         if (!isOpen || !onPreview || !hasEditedRef.current) return;
         onPreview({
-            bucketSafeAmount: effectiveCustomValue,
+            bucketSafeAmount: debouncedCustomValue,
             bucketSafeDrawMode: drawMode,
             bucketSafeWeakOrder: weakOrder,
             bucketSafeRefill: refillEnabled,
             bucketSafeRefillTaxable: refillTaxable,
         });
-    }, [effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [debouncedCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const comparison = useMemo(() => {
-        if (!isOpen || !inputs) return null;
+        if (!isOpen || !baseInputs) return null;
         try {
             const commonBucketOpts = {
                 bucketSafeDrawMode: drawMode,
@@ -179,10 +192,10 @@ export default function SafeBucketAmountModal({
                 bucketSafeRefill: refillEnabled,
                 bucketSafeRefillTaxable: refillTaxable,
             };
-            const autoProj = calculateRetirementProjection({ ...inputs, bucketSafeAmount: null, ...commonBucketOpts });
+            const autoProj = calculateRetirementProjection({ ...baseInputs, bucketSafeAmount: null, ...commonBucketOpts });
             const curProj = effectiveCustomValue === null
                 ? autoProj
-                : calculateRetirementProjection({ ...inputs, bucketSafeAmount: effectiveCustomValue, ...commonBucketOpts });
+                : calculateRetirementProjection({ ...baseInputs, bucketSafeAmount: effectiveCustomValue, ...commonBucketOpts });
 
             const retBal = curProj?.balanceAtRetirement || 0;
             const autoReq = autoProj?.safeBucketAutoRequired || 0;
@@ -206,13 +219,13 @@ export default function SafeBucketAmountModal({
         } catch {
             return null;
         }
-    }, [isOpen, inputs, effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, yearsForAmount]);
+    }, [isOpen, baseInputs, effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, yearsForAmount]);
 
     // Dual-curve data: Normal Market vs Stress Crash as a function of Safe Bucket years
     const curvePoints = useMemo(() => {
-        if (!isOpen || !inputs) return [];
+        if (!isOpen || !baseInputs) return [];
         return computeDualCurve({
-            inputs,
+            inputs: baseInputs,
             totalRetYears,
             autoCapped,
             amountForYears,
@@ -223,7 +236,7 @@ export default function SafeBucketAmountModal({
             stressPreset: activeStressPreset,
             retirementStartYear: effectiveStressStartYear,
         });
-    }, [isOpen, inputs, autoCapped, totalRetYears, amountForYears, drawMode, weakOrder, refillEnabled, refillTaxable, activeStressPreset, effectiveStressStartYear]);
+    }, [isOpen, baseInputs, autoCapped, totalRetYears, amountForYears, drawMode, weakOrder, refillEnabled, refillTaxable, activeStressPreset, effectiveStressStartYear]);
 
     // Smart Recommendation based on dual curve + risk profile (requires an active stress crash)
     const recommendation = useMemo(() => {
@@ -235,39 +248,39 @@ export default function SafeBucketAmountModal({
         });
     }, [isOpen, activeStressPreset, curvePoints, riskProfile, retirementEndAge]);
 
-    // 4-Crash Resilience Matrix for the currently selected Safe Bucket amount
+    // 4-Crash Resilience Matrix for the currently selected Safe Bucket amount (debounced on slider drag)
     const resilienceMatrix = useMemo(() => {
-        if (!isOpen || !inputs || totalRetYears <= 0) return [];
+        if (!isOpen || !baseInputs || totalRetYears <= 0) return [];
         return evaluateResilienceMatrix({
-            inputs,
-            bucketSafeAmount: effectiveCustomValue,
+            inputs: baseInputs,
+            bucketSafeAmount: debouncedCustomValue,
             drawMode,
             weakOrder,
             refill: refillEnabled,
             refillTaxable,
             retirementStartYear: effectiveStressStartYear,
         });
-    }, [isOpen, inputs, totalRetYears, effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, effectiveStressStartYear]);
+    }, [isOpen, baseInputs, totalRetYears, debouncedCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, effectiveStressStartYear]);
 
     // Year-by-year history + risk/pain metrics for the active scenario (crash if selected, else normal)
     const activeScenarioDetails = useMemo(() => {
-        if (!isOpen || !inputs || totalRetYears <= 0) return { history: [], metrics: null };
+        if (!isOpen || !baseInputs || totalRetYears <= 0) return { history: [], metrics: null };
         try {
             const scenarioOpts = {
                 scenarioEnabled: Boolean(activeStressPreset),
-                scenario: activeStressPreset ? buildCrashScenario(activeStressPreset, effectiveStressStartYear) : inputs.scenario,
+                scenario: activeStressPreset ? buildCrashScenario(activeStressPreset, effectiveStressStartYear) : baseInputs.scenario,
                 bucketSafeDrawMode: drawMode,
                 bucketSafeWeakOrder: weakOrder,
                 bucketSafeRefill: refillEnabled,
                 bucketSafeRefillTaxable: refillTaxable,
             };
             const curProj = calculateRetirementProjection({
-                ...inputs,
+                ...baseInputs,
                 ...scenarioOpts,
-                bucketSafeAmount: effectiveCustomValue,
+                bucketSafeAmount: debouncedCustomValue,
             });
             const zeroProj = calculateRetirementProjection({
-                ...inputs,
+                ...baseInputs,
                 ...scenarioOpts,
                 bucketSafeAmount: 0,
             });
@@ -286,25 +299,25 @@ export default function SafeBucketAmountModal({
         } catch {
             return { history: [], metrics: null };
         }
-    }, [isOpen, inputs, totalRetYears, activeStressPreset, effectiveStressStartYear, effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable]);
+    }, [isOpen, baseInputs, totalRetYears, activeStressPreset, effectiveStressStartYear, debouncedCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable]);
     const activeWithdrawalHistory = activeScenarioDetails.history;
     const activeRiskMetrics = activeScenarioDetails.metrics;
 
-    // Crash Timing Sweep: End Balance across all possible crash start years (when a crash is selected)
+    // Crash Timing Sweep: End Balance across all possible crash start years (debounced on slider drag)
     const crashTimingSweep = useMemo(() => {
-        if (!isOpen || !inputs || !activeStressPreset || totalRetYears <= 1) return null;
+        if (!isOpen || !baseInputs || !activeStressPreset || totalRetYears <= 1) return null;
         return computeCrashTimingSweep({
-            inputs,
+            inputs: baseInputs,
             stressPreset: activeStressPreset,
             retirementStartYear,
             totalRetYears,
-            bucketSafeAmount: effectiveCustomValue,
+            bucketSafeAmount: debouncedCustomValue,
             drawMode,
             weakOrder,
             refill: refillEnabled,
             refillTaxable,
         });
-    }, [isOpen, inputs, activeStressPreset, retirementStartYear, totalRetYears, effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable]);
+    }, [isOpen, baseInputs, activeStressPreset, retirementStartYear, totalRetYears, debouncedCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable]);
 
     const fmt = (v) => formatCurrencyUtil(Math.round(v || 0), language);
     const fmtShort = (v) => {
@@ -348,7 +361,7 @@ export default function SafeBucketAmountModal({
 
     // Delta comparison rows: Current Choice vs 0 / Recommended / Max
     const deltaComparisonRows = useMemo(() => {
-        if (!isOpen || !inputs || curvePoints.length === 0) return [];
+        if (!isOpen || !baseInputs || curvePoints.length === 0) return [];
         const zeroPt = curvePoints[0];
         const maxPt = curvePoints[curvePoints.length - 1];
         const recPt = recIdx >= 0 ? curvePoints[recIdx] : null;
@@ -360,9 +373,9 @@ export default function SafeBucketAmountModal({
         let curStressRanOut = zeroPt.stressRanOut;
         try {
             const normProj = calculateRetirementProjection({
-                ...inputs,
+                ...baseInputs,
                 scenarioEnabled: false,
-                bucketSafeAmount: effectiveCustomValue,
+                bucketSafeAmount: debouncedCustomValue,
                 bucketSafeDrawMode: drawMode,
                 bucketSafeWeakOrder: weakOrder,
                 bucketSafeRefill: refillEnabled,
@@ -373,10 +386,10 @@ export default function SafeBucketAmountModal({
 
             if (activeStressPreset) {
                 const stProj = calculateRetirementProjection({
-                    ...inputs,
+                    ...baseInputs,
                     scenarioEnabled: true,
                     scenario: buildCrashScenario(activeStressPreset, effectiveStressStartYear),
-                    bucketSafeAmount: effectiveCustomValue,
+                    bucketSafeAmount: debouncedCustomValue,
                     bucketSafeDrawMode: drawMode,
                     bucketSafeWeakOrder: weakOrder,
                     bucketSafeRefill: refillEnabled,
@@ -393,7 +406,7 @@ export default function SafeBucketAmountModal({
         }
 
         const curYears = comparison?.approxYears ?? (curvePoints[activeCurveIndex]?.years || 0);
-        const curAmt = effectiveCustomValue === null ? Math.round(autoCapped) : Math.round(effectiveCustomValue);
+        const curAmt = debouncedCustomValue === null ? Math.round(autoCapped) : Math.round(debouncedCustomValue);
 
         const makeRow = (id, label, years, amount, normalEnd, normalRanOut, stressEnd, stressRanOut, isAuto = false, isCurrent = false, isRec = false) => {
             const dNorm = normalEnd - curNormalEnd;
@@ -409,7 +422,7 @@ export default function SafeBucketAmountModal({
 
         const rows = [
             makeRow('zero', isHe ? 'בלי דלי (0)' : 'No Safe (0)', 0, 0, zeroPt.normalEnd, zeroPt.normalRanOut, zeroPt.stressEnd, zeroPt.stressRanOut, false, false, recIdx === 0),
-            makeRow('current', isHe ? `הבחירה שלך (~${curYears.toFixed(1)} ש׳)` : `Your Choice (~${curYears.toFixed(1)}y)`, curYears, curAmt, curNormalEnd, curNormalRanOut, curStressEnd, curStressRanOut, effectiveCustomValue === null, true, isRecommendationApplied),
+            makeRow('current', isHe ? `הבחירה שלך (~${curYears.toFixed(1)} ש׳)` : `Your Choice (~${curYears.toFixed(1)}y)`, curYears, curAmt, curNormalEnd, curNormalRanOut, curStressEnd, curStressRanOut, debouncedCustomValue === null, true, isRecommendationApplied),
         ];
 
         if (recPt && !isRecommendationApplied && recIdx !== 0 && recIdx !== curvePoints.length - 1) {
@@ -425,7 +438,7 @@ export default function SafeBucketAmountModal({
         );
 
         return rows;
-    }, [isOpen, inputs, curvePoints, recIdx, effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, activeStressPreset, effectiveStressStartYear, activeCurveIndex, comparison?.approxYears, autoCapped, isHe, isRecommendationApplied]);
+    }, [isOpen, baseInputs, curvePoints, recIdx, debouncedCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, activeStressPreset, effectiveStressStartYear, activeCurveIndex, comparison?.approxYears, autoCapped, isHe, isRecommendationApplied]);
 
     const chartData = useMemo(() => {
         const getPointColor = (i, baseColor) => {

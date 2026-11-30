@@ -3,7 +3,7 @@ import { WITHDRAWAL_STRATEGIES } from '../../constants';
 import { getMonthsBetweenAges } from '../dateUtils';
 
 const GOAL_SEEK_MAX_WITHDRAWAL = 10_000_000;
-const GOAL_SEEK_ITERATIONS = 45;
+const GOAL_SEEK_ITERATIONS = 28;
 const GOAL_SEEK_MIN_WITHDRAWAL = 1;
 
 const getEndBalanceForWithdrawal = (inputs, monthlyWithdrawal) => {
@@ -64,6 +64,7 @@ export function findMonthlyWithdrawalForTargetEndBalance(inputs, targetEndBalanc
     hi = Math.min(hi, GOAL_SEEK_MAX_WITHDRAWAL);
 
     for (let iter = 0; iter < GOAL_SEEK_ITERATIONS; iter++) {
+        if (hi - lo < 0.25) break;
         const mid = (lo + hi) / 2;
         if (getEndBalanceForWithdrawal(inputs, mid) > targetEnd) lo = mid;
         else hi = mid;
