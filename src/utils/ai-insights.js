@@ -399,7 +399,7 @@ ${milestoneLines}
     - Years Until Retirement: ${Math.max(0, Math.round((parseFloat(inputs.retirementStartAge) - parseFloat(inputs.currentAge)) * 10) / 10)}
     - Years in Retirement (drawdown period): ${Math.round(parseFloat(inputs.retirementEndAge) - parseFloat(inputs.retirementStartAge))}
     - Years from Early Retirement to Full Pension Age (67): ${Math.max(0, Math.round(67 - parseFloat(inputs.retirementStartAge)))}
-    - Current Savings: ${currency}${inputs.currentSavings}
+    - Current Savings: ${currency}${inputs.currentSavings}${parseFloat(inputs.taxExemptSavings) > 0 ? ` (of which ${currency}${Math.round(parseFloat(inputs.taxExemptSavings)).toLocaleString()} is tax-exempt Keren Hishtalmut — 0% capital gains tax${results?.taxExemptRatio ? `, ~${Math.round(results.taxExemptRatio * 100)}% of retirement portfolio` : ''})` : ''}
     - Monthly Contribution: ${currency}${inputs.monthlyContribution}
     - Desired Monthly Net Income: ${currency}${inputs.monthlyNetIncomeDesired}${inputs.targetEndBalance && results.initialNetWithdrawal ? `\n    - Achievable Monthly Income (with target balance goal): ${currency}${Math.round(results.initialNetWithdrawal)} (${results.initialNetWithdrawal >= parseFloat(inputs.monthlyNetIncomeDesired || 0) ? `+${currency}${Math.round(results.initialNetWithdrawal - parseFloat(inputs.monthlyNetIncomeDesired || 0))} ABOVE desired` : `-${currency}${Math.round(parseFloat(inputs.monthlyNetIncomeDesired || 0) - results.initialNetWithdrawal)} BELOW desired — income reduction needed to meet target`})` : ''}
     - Assumed Annual Return: ${returnRateText}${bucketRatesText}
@@ -407,7 +407,7 @@ ${milestoneLines}
     - Tax Rate on Capital Gains: ${inputs.taxRate ?? 25}%
     - Target End Balance: ${inputs.targetEndBalance ? `${currency}${inputs.targetEndBalance}` : 'Not set (no legacy/inheritance goal)'}
     
-    Pension Income Sources:${pensionRate !== null ? `\n    - Pension fund assumed return rate: ${pensionRate}%/yr` : ''}
+    Pension Income Sources (${inputs.includePensionInProjection ? 'INCLUDED directly in main projection cashflow from eligibility age' : 'tracked separately in Pension panel — NOT deducted from main portfolio withdrawals'}):${pensionRate !== null ? `\n    - Pension fund assumed return rate: ${pensionRate}%/yr` : ''}
     ${pensionText}
     ${maslekaBlock}${pensionAiBlock}
 

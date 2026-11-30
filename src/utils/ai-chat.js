@@ -230,13 +230,13 @@ Rules:
 
 USER PROFILE:
 - Age: ${inputs.currentAge} | Retire at: ${inputs.retirementStartAge} (in ${yearsToRetirement} yrs) | End age: ${inputs.retirementEndAge} (${yearsInRetirement} yrs drawdown)
-- Current savings: ${currency}${Number(inputs.currentSavings).toLocaleString()} | Monthly contribution: ${currency}${inputs.monthlyContribution}
+- Current savings: ${currency}${Number(inputs.currentSavings).toLocaleString()}${parseFloat(inputs.taxExemptSavings) > 0 ? ` (includes ${currency}${Math.round(parseFloat(inputs.taxExemptSavings)).toLocaleString()} tax-exempt Keren Hishtalmut)` : ''} | Monthly contribution: ${currency}${inputs.monthlyContribution}
 - Desired monthly income in retirement: ${currency}${inputs.monthlyNetIncomeDesired}${inputs.targetEndBalance ? ` | Target end balance: ${currency}${Number(inputs.targetEndBalance).toLocaleString()}` : ''}
 - Annual return: ${returnRateText} | Inflation: ${inputs.inflationRate ?? 0}% | Tax on gains: ${inputs.taxRate ?? 25}%
 - Withdrawal strategy: ${withdrawalStrategyText}
 - Portfolio strategy: ${bucketText}
 
-PENSION / INCOME SOURCES:${pensionRate !== null ? `\n- Pension fund assumed return rate: ${pensionRate}%/yr` : ''}
+PENSION / INCOME SOURCES (${inputs.includePensionInProjection ? 'INCLUDED in main projection withdrawals from eligibility age' : 'separate from main portfolio projection'}):${pensionRate !== null ? `\n- Pension fund assumed return rate: ${pensionRate}%/yr` : ''}
   ${pensionText}
 ${maslekaSection}${pensionAiSection}
 ADDITIONAL INCOME (reduces savings withdrawal during active periods):

@@ -910,9 +910,9 @@ export async function generateRetirementChecklistInsights(inputs, results, provi
     const isEarlyRetirement = earlyRetirementAge < OFFICIAL_RETIREMENT_AGE;
     const gapYears = isEarlyRetirement ? Math.round((OFFICIAL_RETIREMENT_AGE - earlyRetirementAge) * 10) / 10 : 0;
 
-    const pensionSources = inputs.pensionIncomeSources || [];
+    const pensionSources = (inputs.pensionIncomeSources || []).filter(s => s && s.enabled !== false && !s.isLumpSum);
     const pensionDetail = pensionSources.length > 0
-        ? pensionSources.map(s => `"${s.name || 'Pension'}": ${fmt(s.monthlyAmount || 0)} ILS/month starting age ${s.startAge}`).join('; ')
+        ? pensionSources.map(s => `"${s.name || 'Pension'}": ${fmt(s.amount ?? s.monthlyAmount ?? 0)} ILS/month starting age ${s.startAge}`).join('; ')
         : null;
 
     const annualWithdrawal = (parseFloat(inputs.monthlyNetIncomeDesired) || 0) * 12;
