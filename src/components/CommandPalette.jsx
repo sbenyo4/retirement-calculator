@@ -5,38 +5,38 @@ import { useTheme } from '../contexts/ThemeContext';
 
 const COMMANDS = [
     // ── Calculation modes ──────────────────────────────────────────────────────
-    { id: 'mode:mathematical',        en: 'Mathematical Mode',       he: 'מצב מתמטי',               kw: 'mathematical מתמטי חישוב results תוצאות' },
-    { id: 'mode:planning',            en: 'Checklist / Planning',    he: 'צ׳קליסט / תכנון',         kw: 'checklist צקליסט planning תכנון tasks משימות' },
-    { id: 'mode:ai',                  en: 'AI Analysis Mode',        he: 'מצב ניתוח AI',             kw: 'ai mode מצב בינה מלאכותית analysis ניתוח' },
-    { id: 'mode:simulations',         en: 'Monte Carlo Simulations', he: 'סימולציות מונטה קרלו',     kw: 'simulations סימולציות monte carlo probability הסתברות' },
-    { id: 'mode:compare',             en: 'Compare Profiles',        he: 'השוואת פרופילים',          kw: 'compare השוואה profiles פרופילים' },
-    { id: 'open:profileHistory',      en: 'Profile Change History',  he: 'היסטוריית שינויים בפרופיל', kw: 'history היסטוריה changes שינויים versions גרסאות trend מגמה graph גרף timeline ציר זמן' },
+    { id: 'mode:mathematical', en: 'Mathematical Mode', he: 'מצב מתמטי', kw: 'mathematical מתמטי חישוב results תוצאות' },
+    { id: 'mode:planning', en: 'Checklist / Planning', he: 'צ׳קליסט / תכנון', kw: 'checklist צקליסט planning תכנון tasks משימות' },
+    { id: 'mode:ai', en: 'AI Analysis Mode', he: 'מצב ניתוח AI', kw: 'ai mode מצב בינה מלאכותית analysis ניתוח' },
+    { id: 'mode:simulations', en: 'Monte Carlo Simulations', he: 'סימולציות מונטה קרלו', kw: 'simulations סימולציות monte carlo probability הסתברות' },
+    { id: 'mode:compare', en: 'Compare Profiles', he: 'השוואת פרופילים', kw: 'compare השוואה profiles פרופילים' },
+    { id: 'open:profileHistory', en: 'Profile Change History', he: 'היסטוריית שינויים בפרופיל', kw: 'history היסטוריה changes שינויים versions גרסאות trend מגמה graph גרף timeline ציר זמן' },
     // ── Results tabs ───────────────────────────────────────────────────────────
-    { id: 'tab:results',              en: 'Numerical Results',       he: 'תוצאות מספריות',           kw: 'results תוצאות מספרים numerical dashboard' },
-    { id: 'tab:insights',             en: 'AI Insights',             he: 'תובנות AI',                kw: 'ai insights תובנות ניתוח בינה מלאכותית score readiness' },
-    { id: 'tab:budget',               en: 'Budget Planner',          he: 'תכנון תקציב',              kw: 'budget תקציב הוצאות expenses planner' },
+    { id: 'tab:results', en: 'Numerical Results', he: 'תוצאות מספריות', kw: 'results תוצאות מספרים numerical dashboard' },
+    { id: 'tab:insights', en: 'AI Insights', he: 'תובנות AI', kw: 'ai insights תובנות ניתוח בינה מלאכותית score readiness' },
+    { id: 'tab:budget', en: 'Budget Planner', he: 'תכנון תקציב', kw: 'budget תקציב הוצאות expenses planner' },
     // ── Input-side modals ──────────────────────────────────────────────────────
-    { id: 'open:lifeEvents',          en: 'Life Events',             he: 'אירועי חיים',               kw: 'life events אירועי חיים timeline ציר זמן' },
-    { id: 'open:additionalIncome',    en: 'Additional Income',       he: 'הכנסה נוספת',              kw: 'additional income הכנסה נוספת extra עבודה' },
-    { id: 'open:scenario',            en: 'Market Scenario',         he: 'תרחיש שוק',                kw: 'scenario שוק crash market תרחיש קריסה' },
-    { id: 'open:variableRates',       en: 'Variable Return Rates',   he: 'שיעורי תשואה משתנים',     kw: 'variable rates תשואה שיעורים returns' },
+    { id: 'open:lifeEvents', en: 'Life Events', he: 'אירועי חיים', kw: 'life events אירועי חיים timeline ציר זמן' },
+    { id: 'open:additionalIncome', en: 'Additional Income', he: 'הכנסה נוספת', kw: 'additional income הכנסה נוספת extra עבודה' },
+    { id: 'open:scenario', en: 'Market Scenario', he: 'תרחיש שוק', kw: 'scenario שוק crash market תרחיש קריסה' },
+    { id: 'open:variableRates', en: 'Variable Return Rates', he: 'שיעורי תשואה משתנים', kw: 'variable rates תשואה שיעורים returns' },
     // ── Results-side modals ────────────────────────────────────────────────────
-    { id: 'open:pension',             en: 'Pension Income',          he: 'הכנסת פנסיה',              kw: 'pension פנסיה income הכנסה annuity ביטוח' },
-    { id: 'open:amortization',        en: 'Year-by-Year Breakdown',  he: 'פירוט שנה אחר שנה',        kw: 'amortization פירוט שנה לוח year breakdown table' },
-    { id: 'open:inflationCheck',      en: 'Inflation Reality Check', he: 'בדיקת אינפלציה',           kw: 'inflation אינפלציה reality check בדיקה' },
-    { id: 'open:sensitivityRange',    en: 'Sensitivity Range Chart', he: 'ניתוח טווח',               kw: 'sensitivity range טווח ניתוח chart גרף' },
-    { id: 'open:heatmap',             en: 'Sensitivity Heatmap',     he: 'מפת חום רגישות',           kw: 'heatmap מפת חום sensitivity range טווח' },
-    { id: 'open:sensitivity:interest',en: 'Interest Sensitivity',    he: 'ניתוח ריבית',              kw: 'sensitivity ריבית interest range analysis ניתוח' },
-    { id: 'open:sensitivity:income',  en: 'Income Sensitivity',      he: 'ניתוח הכנסה',              kw: 'sensitivity הכנסה income range analysis' },
-    { id: 'open:sensitivity:age',     en: 'Age Sensitivity',         he: 'ניתוח גיל',                kw: 'sensitivity גיל age range analysis' },
+    { id: 'open:pension', en: 'Pension Income', he: 'הכנסת פנסיה', kw: 'pension פנסיה income הכנסה annuity ביטוח' },
+    { id: 'open:amortization', en: 'Year-by-Year Breakdown', he: 'פירוט שנה אחר שנה', kw: 'amortization פירוט שנה לוח year breakdown table' },
+    { id: 'open:inflationCheck', en: 'Inflation Reality Check', he: 'בדיקת אינפלציה', kw: 'inflation אינפלציה reality check בדיקה' },
+    { id: 'open:sensitivityRange', en: 'Sensitivity Range Chart', he: 'ניתוח טווח', kw: 'sensitivity range טווח ניתוח chart גרף' },
+    { id: 'open:heatmap', en: 'Sensitivity Heatmap', he: 'מפת חום רגישות', kw: 'heatmap מפת חום sensitivity range טווח' },
+    { id: 'open:sensitivity:interest', en: 'Interest Sensitivity', he: 'ניתוח ריבית', kw: 'sensitivity ריבית interest range analysis ניתוח' },
+    { id: 'open:sensitivity:income', en: 'Income Sensitivity', he: 'ניתוח הכנסה', kw: 'sensitivity הכנסה income range analysis' },
+    { id: 'open:sensitivity:age', en: 'Age Sensitivity', he: 'ניתוח גיל', kw: 'sensitivity גיל age range analysis' },
     // ── Budget ─────────────────────────────────────────────────────────────────
-    { id: 'open:budgetAI',            en: 'Budget AI Insights',      he: 'תובנות AI לתקציב',         kw: 'budget תקציב ai insights תובנות בינה מלאכותית' },
-    { id: 'open:budgetStats',         en: 'Budget Statistics',       he: 'סטטיסטיקת תקציב',          kw: 'budget תקציב stats סטטיסטיקה charts גרפים' },
+    { id: 'open:budgetAI', en: 'Budget AI Insights', he: 'תובנות AI לתקציב', kw: 'budget תקציב ai insights תובנות בינה מלאכותית' },
+    { id: 'open:budgetStats', en: 'Budget Statistics', he: 'סטטיסטיקת תקציב', kw: 'budget תקציב stats סטטיסטיקה charts גרפים' },
     // ── Checklist ──────────────────────────────────────────────────────────────
-    { id: 'open:checklistOverview',   en: 'Checklist Overview',      he: 'סיכום צ׳קליסט',            kw: 'checklist צקליסט overview סיכום summary' },
+    { id: 'open:checklistOverview', en: 'Checklist Overview', he: 'סיכום צ׳קליסט', kw: 'checklist צקליסט overview סיכום summary' },
     // ── App-level ──────────────────────────────────────────────────────────────
-    { id: 'open:chat',                en: 'AI Chat Assistant',       he: 'עוזר צ׳אט AI',             kw: 'chat צאט assistant עוזר ai שאלות' },
-    { id: 'open:models',              en: 'Settings / AI Models',    he: 'הגדרות / מודלי AI',         kw: 'settings הגדרות models מודלים ai manager claude gpt' },
+    { id: 'open:chat', en: 'AI Chat Assistant', he: 'עוזר צ׳אט AI', kw: 'chat צאט assistant עוזר ai שאלות' },
+    { id: 'open:models', en: 'Settings / AI Models', he: 'הגדרות / מודלי AI', kw: 'settings הגדרות models מודלים ai manager claude gpt' },
 ];
 
 export default function CommandPalette({ language }) {
@@ -142,36 +142,35 @@ export default function CommandPalette({ language }) {
                 </div>
 
                 {/* Results */}
-                <div ref={listRef} className="max-h-72 overflow-y-auto custom-scrollbar py-1">
-                    {filtered.length === 0 ? (
-                        <div className={`px-4 py-8 text-center text-sm ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>
-                            {isHe ? 'אין תוצאות' : 'No results'}
-                        </div>
-                    ) : filtered.map((cmd, i) => (
-                        <button
-                            key={cmd.id}
-                            className={`w-full text-start px-4 py-2.5 text-sm transition-colors ${
-                                i === selected
-                                    ? (isLight ? 'bg-blue-50 text-blue-700' : 'bg-blue-500/15 text-blue-400')
-                                    : (isLight ? 'text-gray-700 hover:bg-gray-50' : 'text-gray-300 hover:bg-white/5')
-                            }`}
-                            onClick={() => execute(cmd)}
-                            onMouseEnter={() => setSelected(i)}
-                        >
-                            {isHe ? cmd.he : cmd.en}
-                        </button>
-                    ))}
-                </div>
+                    <div ref={listRef} className="max-h-72 overflow-y-auto custom-scrollbar scrollbar-right py-1">
+                        {filtered.length === 0 ? (
+                            <div className={`px-4 py-8 text-center text-sm ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>
+                                {isHe ? 'אין תוצאות' : 'No results'}
+                            </div>
+                        ) : filtered.map((cmd, i) => (
+                            <button
+                                key={cmd.id}
+                                className={`w-full text-start px-4 py-2.5 text-sm transition-colors ${i === selected
+                                        ? (isLight ? 'bg-blue-50 text-blue-700' : 'bg-blue-500/15 text-blue-400')
+                                        : (isLight ? 'text-gray-700 hover:bg-gray-50' : 'text-gray-300 hover:bg-white/5')
+                                    }`}
+                                onClick={() => execute(cmd)}
+                                onMouseEnter={() => setSelected(i)}
+                            >
+                                {isHe ? cmd.he : cmd.en}
+                            </button>
+                        ))}
+                    </div>
 
-                {/* Footer hints */}
-                <div className={`px-4 py-2 border-t flex items-center gap-4 ${isLight ? 'border-gray-100 text-gray-400' : 'border-white/10 text-gray-500'}`}>
-                    <span className="text-[10px]">↑↓ {isHe ? 'ניווט' : 'navigate'}</span>
-                    <span className="text-[10px]">↵ {isHe ? 'בחר' : 'select'}</span>
-                    <span className="text-[10px]">esc {isHe ? 'סגור' : 'close'}</span>
-                    <span className={`text-[10px] ${isHe ? 'mr-auto' : 'ml-auto'}`}>ctrl+/</span>
+                    {/* Footer hints */}
+                    <div className={`px-4 py-2 border-t flex items-center gap-4 ${isLight ? 'border-gray-100 text-gray-400' : 'border-white/10 text-gray-500'}`}>
+                        <span className="text-[10px]">↑↓ {isHe ? 'ניווט' : 'navigate'}</span>
+                        <span className="text-[10px]">↵ {isHe ? 'בחר' : 'select'}</span>
+                        <span className="text-[10px]">esc {isHe ? 'סגור' : 'close'}</span>
+                        <span className={`text-[10px] ${isHe ? 'mr-auto' : 'ml-auto'}`}>ctrl+/</span>
+                    </div>
                 </div>
-            </div>
-        </div>,
-        document.body
-    );
+            </div>,
+            document.body
+            );
 }

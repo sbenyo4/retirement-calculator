@@ -41,7 +41,7 @@ export function UserMenu({ t }) {
                     </div>
                     <button
                         onClick={handleLogout}
-                        className="ml-2 text-gray-400 hover:text-white transition-colors"
+                        className={`ml-2 transition-colors ${isLight ? 'text-slate-500 hover:text-slate-900' : 'text-gray-400 hover:text-white'}`}
                         title={t('logout')}
                         aria-label={t('logout')}
                     >

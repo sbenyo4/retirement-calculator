@@ -31,6 +31,18 @@ export default function VariableRatesModal({
     const { theme } = useTheme();
     const isLight = theme === 'light';
     useBodyScrollLock(isOpen);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                onCancel?.();
+                onClose();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isOpen, onCancel, onClose]);
     const classes = useThemeClasses();
 
     const { dragStyle, onDragMouseDown } = useDraggable(isOpen);

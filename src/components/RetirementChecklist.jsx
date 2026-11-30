@@ -20,21 +20,21 @@ import { undismissReminder } from '../utils/db';
 
 const PRIORITIES = {
     critical: { en: 'Critical', he: 'קריטי', color: 'bg-red-500', text: 'text-red-500', border: 'border-red-500/30', bg: 'bg-red-500/10', order: 0 },
-    high:     { en: 'High',     he: 'גבוה',  color: 'bg-orange-500', text: 'text-orange-400', border: 'border-orange-500/30', bg: 'bg-orange-500/10', order: 1 },
-    medium:   { en: 'Medium',   he: 'בינוני', color: 'bg-yellow-500', text: 'text-yellow-400', border: 'border-yellow-500/30', bg: 'bg-yellow-500/10', order: 2 },
-    low:      { en: 'Low',      he: 'נמוך',  color: 'bg-blue-500', text: 'text-blue-400', border: 'border-blue-500/30', bg: 'bg-blue-500/10', order: 3 },
+    high: { en: 'High', he: 'גבוה', color: 'bg-orange-500', text: 'text-orange-400', border: 'border-orange-500/30', bg: 'bg-orange-500/10', order: 1 },
+    medium: { en: 'Medium', he: 'בינוני', color: 'bg-yellow-500', text: 'text-yellow-400', border: 'border-yellow-500/30', bg: 'bg-yellow-500/10', order: 2 },
+    low: { en: 'Low', he: 'נמוך', color: 'bg-blue-500', text: 'text-blue-400', border: 'border-blue-500/30', bg: 'bg-blue-500/10', order: 3 },
 };
 
 // Known category ID → translated title. Used for AI-generated categories whose title was saved in a different language.
 const CATEGORY_TITLES = {
-    'insurance':         { en: 'Insurance',                       he: 'ביטוחים' },
-    'national-insurance':{ en: 'National Insurance (Bituach Leumi)', he: 'ביטוח לאומי' },
-    'pension':           { en: 'Pension',                         he: 'פנסיה' },
-    'tax':               { en: 'Tax Planning',                    he: 'תכנון מס' },
-    'financial':         { en: 'Financial Management',            he: 'ניהול פיננסי' },
-    'healthcare':        { en: 'Healthcare Planning',             he: 'תכנון בריאות' },
-    'legal':             { en: 'Legal & Estate Planning',         he: 'תכנון משפטי ועיזבון' },
-    'lifestyle':         { en: 'Lifestyle & Daily Life',          he: 'אורח חיים ויום-יום' },
+    'insurance': { en: 'Insurance', he: 'ביטוחים' },
+    'national-insurance': { en: 'National Insurance (Bituach Leumi)', he: 'ביטוח לאומי' },
+    'pension': { en: 'Pension', he: 'פנסיה' },
+    'tax': { en: 'Tax Planning', he: 'תכנון מס' },
+    'financial': { en: 'Financial Management', he: 'ניהול פיננסי' },
+    'healthcare': { en: 'Healthcare Planning', he: 'תכנון בריאות' },
+    'legal': { en: 'Legal & Estate Planning', he: 'תכנון משפטי ועיזבון' },
+    'lifestyle': { en: 'Lifestyle & Daily Life', he: 'אורח חיים ויום-יום' },
 };
 
 function getCategoryTitle(cat, language) {
@@ -67,10 +67,10 @@ function buildItems(inputs, results, language) {
 
     // Timing shorthands
     const before = (yrs) => ({ type: 'before', value: -yrs });           // N years before retirement
-    const atRet  = ()     => ({ type: 'range', value: -1, valueTo: 1 }); // around retirement date
-    const after  = (yrs) => ({ type: 'after', value: yrs });             // N years after retirement
-    const byAge  = (age)  => ({ type: 'age', value: age });              // by a specific age
-    const ongoing = ()    => ({ type: 'ongoing' });                       // recurring / always relevant
+    const atRet = () => ({ type: 'range', value: -1, valueTo: 1 }); // around retirement date
+    const after = (yrs) => ({ type: 'after', value: yrs });             // N years after retirement
+    const byAge = (age) => ({ type: 'age', value: age });              // by a specific age
+    const ongoing = () => ({ type: 'ongoing' });                       // recurring / always relevant
 
     return [
         // ─── INSURANCE ─────────────────────────────────────────────────────────
@@ -624,27 +624,27 @@ function buildItems(inputs, results, language) {
 }
 
 const COLOR_MAP = {
-    blue:   { header: 'text-blue-400',   ring: 'ring-blue-500/30',   bg: 'bg-blue-500/10',   dot: 'bg-blue-400' },
-    teal:   { header: 'text-teal-400',   ring: 'ring-teal-500/30',   bg: 'bg-teal-500/10',   dot: 'bg-teal-400' },
-    amber:  { header: 'text-amber-400',  ring: 'ring-amber-500/30',  bg: 'bg-amber-500/10',  dot: 'bg-amber-400' },
-    green:  { header: 'text-green-400',  ring: 'ring-green-500/30',  bg: 'bg-green-500/10',  dot: 'bg-green-400' },
-    rose:   { header: 'text-rose-400',   ring: 'ring-rose-500/30',   bg: 'bg-rose-500/10',   dot: 'bg-rose-400' },
+    blue: { header: 'text-blue-400', ring: 'ring-blue-500/30', bg: 'bg-blue-500/10', dot: 'bg-blue-400' },
+    teal: { header: 'text-teal-400', ring: 'ring-teal-500/30', bg: 'bg-teal-500/10', dot: 'bg-teal-400' },
+    amber: { header: 'text-amber-400', ring: 'ring-amber-500/30', bg: 'bg-amber-500/10', dot: 'bg-amber-400' },
+    green: { header: 'text-green-400', ring: 'ring-green-500/30', bg: 'bg-green-500/10', dot: 'bg-green-400' },
+    rose: { header: 'text-rose-400', ring: 'ring-rose-500/30', bg: 'bg-rose-500/10', dot: 'bg-rose-400' },
     purple: { header: 'text-purple-400', ring: 'ring-purple-500/30', bg: 'bg-purple-500/10', dot: 'bg-purple-400' },
     orange: { header: 'text-orange-400', ring: 'ring-orange-500/30', bg: 'bg-orange-500/10', dot: 'bg-orange-400' },
-    pink:   { header: 'text-pink-400',   ring: 'ring-pink-500/30',   bg: 'bg-pink-500/10',   dot: 'bg-pink-400' },
-    slate:  { header: 'text-slate-400',  ring: 'ring-slate-500/30',  bg: 'bg-slate-500/10',  dot: 'bg-slate-400' },
+    pink: { header: 'text-pink-400', ring: 'ring-pink-500/30', bg: 'bg-pink-500/10', dot: 'bg-pink-400' },
+    slate: { header: 'text-slate-400', ring: 'ring-slate-500/30', bg: 'bg-slate-500/10', dot: 'bg-slate-400' },
 };
 
 const LIGHT_COLOR_MAP = {
-    blue:   { header: 'text-blue-700',   ring: 'ring-blue-200',   bg: 'bg-blue-50',   dot: 'bg-blue-500' },
-    teal:   { header: 'text-teal-700',   ring: 'ring-teal-200',   bg: 'bg-teal-50',   dot: 'bg-teal-500' },
-    amber:  { header: 'text-amber-700',  ring: 'ring-amber-200',  bg: 'bg-amber-50',  dot: 'bg-amber-500' },
-    green:  { header: 'text-green-700',  ring: 'ring-green-200',  bg: 'bg-green-50',  dot: 'bg-green-500' },
-    rose:   { header: 'text-rose-700',   ring: 'ring-rose-200',   bg: 'bg-rose-50',   dot: 'bg-rose-500' },
+    blue: { header: 'text-blue-700', ring: 'ring-blue-200', bg: 'bg-blue-50', dot: 'bg-blue-500' },
+    teal: { header: 'text-teal-700', ring: 'ring-teal-200', bg: 'bg-teal-50', dot: 'bg-teal-500' },
+    amber: { header: 'text-amber-700', ring: 'ring-amber-200', bg: 'bg-amber-50', dot: 'bg-amber-500' },
+    green: { header: 'text-green-700', ring: 'ring-green-200', bg: 'bg-green-50', dot: 'bg-green-500' },
+    rose: { header: 'text-rose-700', ring: 'ring-rose-200', bg: 'bg-rose-50', dot: 'bg-rose-500' },
     purple: { header: 'text-purple-700', ring: 'ring-purple-200', bg: 'bg-purple-50', dot: 'bg-purple-500' },
     orange: { header: 'text-orange-700', ring: 'ring-orange-200', bg: 'bg-orange-50', dot: 'bg-orange-500' },
-    pink:   { header: 'text-pink-700',   ring: 'ring-pink-200',   bg: 'bg-pink-50',   dot: 'bg-pink-500' },
-    slate:  { header: 'text-slate-700',  ring: 'ring-slate-200',  bg: 'bg-slate-50',  dot: 'bg-slate-500' },
+    pink: { header: 'text-pink-700', ring: 'ring-pink-200', bg: 'bg-pink-50', dot: 'bg-pink-500' },
+    slate: { header: 'text-slate-700', ring: 'ring-slate-200', bg: 'bg-slate-50', dot: 'bg-slate-500' },
 };
 
 // ── Timing helpers ────────────────────────────────────────────────────────
@@ -655,8 +655,8 @@ const LIGHT_COLOR_MAP = {
 function getTimingStatus(timing, inputs, checked) {
     if (!timing) return null;
     const currentAge = parseFloat(inputs?.currentAge) || 30;
-    const retAge     = parseFloat(inputs?.retirementStartAge) || 67;
-    const isHe       = false; // resolved per caller
+    const retAge = parseFloat(inputs?.retirementStartAge) || 67;
+    const isHe = false; // resolved per caller
     const yearsToRet = retAge - currentAge;
 
     let yearsUntilDeadline = null; // positive = still time, negative = overdue
@@ -671,7 +671,7 @@ function getTimingStatus(timing, inputs, checked) {
     } else if (timing.type === 'range') {
         // value = start (years from ret), valueTo = end (years from ret)
         const startFromNow = yearsToRet + timing.value;
-        const endFromNow   = yearsToRet + (timing.valueTo ?? 0);
+        const endFromNow = yearsToRet + (timing.valueTo ?? 0);
         if (currentAge >= retAge + (timing.valueTo ?? 0)) {
             yearsUntilDeadline = -1; // past the window
         } else if (currentAge < retAge + timing.value) {
@@ -957,7 +957,7 @@ const getRecommendedReminder = (item, inputs) => {
     if (!item.timing) return null;
     const currentAge = parseFloat(inputs?.currentAge) || 65;
     const retirementAge = parseFloat(inputs?.retirementStartAge) || 67;
-    
+
     let targetAge = null;
     let recurringType = 'none';
 
@@ -1088,7 +1088,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
             setAiExplainLoading(false);
         }
     };
-    
+
     const [showReminder, setShowReminder] = useState(false);
     const [reminderDate, setReminderDate] = useState(item.reminder?.date || '');
     const [reminderText, setReminderText] = useState(item.reminder?.text || '');
@@ -1128,11 +1128,11 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
 
     return (
         <div id={`checklist-item-${item.id}`} className={`group rounded-lg border transition-all ${checked
-                ? (isLight ? 'border-gray-200 bg-gray-50 opacity-60' : 'border-white/5 bg-white/2 opacity-50')
-                : isLight
-                    ? `border-gray-200 ${item.priority === 'critical' ? 'bg-red-50' : item.priority === 'high' ? 'bg-orange-50/50' : 'bg-white'}`
-                    : `border-white/10 ${item.priority === 'critical' ? 'bg-red-500/5' : item.priority === 'high' ? 'bg-orange-500/5' : 'bg-white/3'}`
-        }`}>
+            ? (isLight ? 'border-gray-200 bg-gray-50 opacity-60' : 'border-white/5 bg-white/2 opacity-50')
+            : isLight
+                ? `border-gray-200 ${item.priority === 'critical' ? 'bg-red-50' : item.priority === 'high' ? 'bg-orange-50/50' : 'bg-white'}`
+                : `border-white/10 ${item.priority === 'critical' ? 'bg-red-500/5' : item.priority === 'high' ? 'bg-orange-500/5' : 'bg-white/3'}`
+            }`}>
             <div className="flex items-start">
                 {/* Checkbox */}
                 <button
@@ -1158,13 +1158,12 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                                     onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); setChatOpen(v => !v); }}
                                     onClick={(e) => e.stopPropagation()}
                                     title={isHe ? 'שאל שאלה על הסעיף' : 'Chat about this item'}
-                                    className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors ${
-                                        chatOpen
+                                    className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors ${chatOpen
                                             ? (isLight ? 'bg-violet-100 text-violet-700' : 'bg-violet-500/20 text-violet-200')
                                             : chatMessages.length > 0
                                                 ? (isLight ? 'bg-violet-50 text-violet-600 ring-1 ring-violet-300' : 'bg-violet-500/15 text-violet-300 ring-1 ring-violet-500/40')
                                                 : (isLight ? 'bg-slate-100 text-slate-400 hover:bg-violet-50 hover:text-violet-600' : 'bg-white/5 text-gray-500 hover:bg-violet-500/10 hover:text-violet-400')
-                                    }`}
+                                        }`}
                                 >
                                     <MessageSquare size={10} />
                                 </button>
@@ -1197,11 +1196,10 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                         <button
                             onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onToggleLock(item.id); }}
                             title={isLocked ? (isHe ? 'נעול — AI לא יסיר סעיף זה (לחץ לביטול)' : 'Locked — AI won\'t remove this item (click to unlock)') : (isHe ? 'לחץ לנעול — מנע מה-AI להסיר' : 'Click to lock — prevent AI from removing')}
-                            className={`p-1 rounded transition-colors ${
-                                isLocked
+                            className={`p-1 rounded transition-colors ${isLocked
                                     ? (isLight ? 'text-amber-600 hover:text-amber-700' : 'text-amber-400 hover:text-amber-300')
                                     : (isLight ? 'text-gray-300 hover:text-gray-500' : 'text-gray-600 hover:text-gray-400')
-                            }`}
+                                }`}
                         >
                             {isLocked ? <Lock size={12} /> : <LockOpen size={12} />}
                         </button>
@@ -1210,13 +1208,12 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                         <button
                             onMouseDown={handleAiExplain}
                             title={isHe ? 'הסבר AI' : 'AI Explain'}
-                            className={`px-1.5 py-0.5 rounded transition-colors text-[10px] font-bold ${
-                                showAiExplain
+                            className={`px-1.5 py-0.5 rounded transition-colors text-[10px] font-bold ${showAiExplain
                                     ? (isLight ? 'text-purple-700 bg-purple-200' : 'text-purple-200 bg-purple-500/30')
                                     : aiExplanation
                                         ? (isLight ? 'text-purple-600 bg-purple-100 ring-1 ring-purple-300' : 'text-purple-300 bg-purple-500/20 ring-1 ring-purple-500/40')
                                         : (isLight ? 'text-gray-400 hover:text-purple-600 hover:bg-purple-50' : 'text-gray-500 hover:text-purple-400 hover:bg-purple-500/10')
-                            }`}
+                                }`}
                         >
                             AI
                         </button>
@@ -1351,13 +1348,15 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                                     e.preventDefault();
                                     const computedDate = reminderType === 'monthly' ? nextOccurrenceOf(reminderDay) : reminderType === 'interval' ? nextOccurrenceByInterval(reminderInterval) : reminderDate;
                                     if (!computedDate) return;
-                                    if (uid) undismissReminder(uid, item.id).catch(() => {});
+                                    if (uid) undismissReminder(uid, item.id).catch(() => { });
                                     onChangeItem(
-                                        { ...item, reminder: {
-                                            date: computedDate,
-                                            text: reminderText.trim(),
-                                            ...(reminderType !== 'none' ? { recurring: true, recurringType: reminderType, ...(reminderType === 'monthly' ? { recurringDay: reminderDay } : { recurringInterval: reminderInterval }) } : {}),
-                                        }},
+                                        {
+                                            ...item, reminder: {
+                                                date: computedDate,
+                                                text: reminderText.trim(),
+                                                ...(reminderType !== 'none' ? { recurring: true, recurringType: reminderType, ...(reminderType === 'monthly' ? { recurringDay: reminderDay } : { recurringInterval: reminderInterval }) } : {}),
+                                            }
+                                        },
                                         { reminderChanged: true, suppressImmediateAlert: true }
                                     );
                                     setShowReminder(false);
@@ -1381,40 +1380,40 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                         dir={isHe ? 'rtl' : 'ltr'}
                     >
                         <div className="flex items-center justify-between px-2 pt-1.5 pb-0.5">
-                        <span
-                            className={`text-[10px] font-medium truncate flex-1 min-w-0 ${isLight ? 'text-slate-500' : 'text-gray-400'}`}
-                            title={isHe ? `הערה: ${item.title}` : `Note: ${item.title}`}
-                        >
-                            {isHe ? `הערה: ${item.title}` : `Note: ${item.title}`}
-                        </span>
-                        <div className="flex items-center gap-0.5 shrink-0 ms-1">
-                            <button
-                                onMouseDown={e => {
-                                    e.preventDefault();
-                                    if (!noteDirty) return;
-                                    commitNote();
-                                    setShowNote(false);
-                                    setNoteAnchor(null);
-                                }}
-                                disabled={!noteDirty}
-                                className={`transition-colors ${noteDirty
-                                    ? (isLight ? 'text-emerald-600 hover:text-emerald-700' : 'text-emerald-400 hover:text-emerald-300')
-                                    : (isLight ? 'text-slate-200 cursor-not-allowed' : 'text-gray-600 cursor-not-allowed')}`}
-                                title={isHe ? 'שמור הערה' : 'Save note'}
+                            <span
+                                className={`text-[10px] font-medium truncate flex-1 min-w-0 ${isLight ? 'text-slate-500' : 'text-gray-400'}`}
+                                title={isHe ? `הערה: ${item.title}` : `Note: ${item.title}`}
                             >
-                                <Save size={11} />
-                            </button>
-                            {noteDraft && (
+                                {isHe ? `הערה: ${item.title}` : `Note: ${item.title}`}
+                            </span>
+                            <div className="flex items-center gap-0.5 shrink-0 ms-1">
                                 <button
-                                    onMouseDown={e => { e.preventDefault(); setNoteDraft(''); const updated = { ...item }; delete updated.note; onChangeItem(updated); setShowNote(false); setNoteAnchor(null); }}
-                                    className={`transition-colors ${isLight ? 'text-slate-300 hover:text-red-500' : 'text-gray-600 hover:text-red-400'}`}
-                                    title={isHe ? 'מחק הערה' : 'Delete note'}
+                                    onMouseDown={e => {
+                                        e.preventDefault();
+                                        if (!noteDirty) return;
+                                        commitNote();
+                                        setShowNote(false);
+                                        setNoteAnchor(null);
+                                    }}
+                                    disabled={!noteDirty}
+                                    className={`transition-colors ${noteDirty
+                                        ? (isLight ? 'text-emerald-600 hover:text-emerald-700' : 'text-emerald-400 hover:text-emerald-300')
+                                        : (isLight ? 'text-slate-200 cursor-not-allowed' : 'text-gray-600 cursor-not-allowed')}`}
+                                    title={isHe ? 'שמור הערה' : 'Save note'}
                                 >
-                                    <Trash2 size={11} />
+                                    <Save size={11} />
                                 </button>
-                            )}
+                                {noteDraft && (
+                                    <button
+                                        onMouseDown={e => { e.preventDefault(); setNoteDraft(''); const updated = { ...item }; delete updated.note; onChangeItem(updated); setShowNote(false); setNoteAnchor(null); }}
+                                        className={`transition-colors ${isLight ? 'text-slate-300 hover:text-red-500' : 'text-gray-600 hover:text-red-400'}`}
+                                        title={isHe ? 'מחק הערה' : 'Delete note'}
+                                    >
+                                        <Trash2 size={11} />
+                                    </button>
+                                )}
+                            </div>
                         </div>
-                    </div>
                         <textarea
                             autoFocus
                             rows={4}
@@ -1453,11 +1452,11 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                     {!checked && !item.reminder?.date && (() => {
                         const rec = getRecommendedReminder(item, inputs);
                         if (!rec) return null;
-                        
+
                         const statusObj = getTimingStatus(item.timing, inputs, checked);
                         let urgencyLabel = '';
                         let urgencyColor = '';
-                        
+
                         if (statusObj) {
                             if (statusObj.status === 'overdue') {
                                 urgencyLabel = isHe ? 'באיחור (דחיפות גבוהה)' : 'Overdue (High Urgency)';
@@ -1478,11 +1477,10 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                         }
 
                         return (
-                            <div className={`mt-3 p-3 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                                isLight 
-                                    ? 'bg-gradient-to-r from-blue-50 to-indigo-50/30 border-blue-100 text-slate-800' 
+                            <div className={`mt-3 p-3 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${isLight
+                                    ? 'bg-gradient-to-r from-blue-50 to-indigo-50/30 border-blue-100 text-slate-800'
                                     : 'bg-gradient-to-r from-blue-950/20 to-indigo-950/10 border-white/5 text-gray-200'
-                            }`}>
+                                }`}>
                                 <div className="space-y-1 flex-1">
                                     <div className="flex items-center gap-1.5 flex-wrap">
                                         <Bell size={12} className={isLight ? 'text-blue-600' : 'text-blue-400'} />
@@ -1494,7 +1492,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                                         </span>
                                     </div>
                                     <p className={`text-[11px] ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
-                                        {isHe 
+                                        {isHe
                                             ? `מומלץ להתחיל להתייחס בגיל ${rec.targetAge} (בסביבות ${rec.dateStr})${rec.recurringType !== 'none' ? ' כתזכורת חודשית שוטפת' : ''}.`
                                             : `Recommended starting age: ${rec.targetAge} (around ${rec.dateStr})${rec.recurringType !== 'none' ? ' as a monthly recurring reminder' : ''}.`
                                         }
@@ -1504,7 +1502,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         e.preventDefault();
-                                        
+
                                         // Set state for reminder form popup
                                         setReminderDate(rec.dateStr);
                                         setReminderType(rec.recurringType);
@@ -1512,7 +1510,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                                             setReminderDay(10);
                                         }
                                         setReminderText(isHe ? `תזכורת: ${item.title}` : `Reminder: ${item.title}`);
-                                        
+
                                         // Trigger popup positioning
                                         const rect = reminderBtnRef.current?.getBoundingClientRect();
                                         if (rect) {
@@ -1520,11 +1518,10 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                                         }
                                         setShowReminder(true);
                                     }}
-                                    className={`shrink-0 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition-all flex items-center gap-1 ${
-                                        isLight 
-                                            ? 'bg-blue-600 text-white hover:bg-blue-700 hover:shadow' 
+                                    className={`shrink-0 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition-all flex items-center gap-1 ${isLight
+                                            ? 'bg-blue-600 text-white hover:bg-blue-700 hover:shadow'
                                             : 'bg-blue-600 text-white hover:bg-blue-500 hover:shadow'
-                                    }`}
+                                        }`}
                                 >
                                     <Bell size={11} />
                                     {isHe ? 'פרטים והגדרה' : 'Review & Setup'}
@@ -1627,116 +1624,116 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                     </div>
                     {/* Messages */}
                     <div className="max-h-52 overflow-y-auto custom-scrollbar px-3 py-2.5 space-y-2">
-                        {chatMessages.length === 0 && (
-                            <p className={`text-xs leading-relaxed ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>
-                                {isHe
-                                    ? `שאל כל שאלה על "${item.title}" — למשל: איך מתחילים? מה עדיף? מה הסיכון?`
-                                    : `Ask anything about "${item.title}" — e.g. how to start, what to prioritize, what's the risk?`}
-                            </p>
-                        )}
-                        {chatMessages.map((msg, i) => (
-                            <div key={i} className={`flex ${msg.role === 'user' ? (isHe ? 'justify-start' : 'justify-end') : (isHe ? 'justify-end' : 'justify-start')}`}>
-                                <div className={`max-w-[90%] rounded-xl px-3 py-2 text-xs whitespace-pre-wrap leading-relaxed ${
-                                    msg.role === 'user'
-                                        ? 'bg-violet-600 text-white'
-                                        : isLight ? 'bg-slate-100 text-slate-700' : 'bg-black/25 text-gray-200'
-                                }`}>
-                                    {msg.content}
+                        <div className="max-h-52 overflow-y-auto custom-scrollbar scrollbar-right px-3 py-2.5 space-y-2">
+                            {chatMessages.length === 0 && (
+                                <p className={`text-xs leading-relaxed ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>
+                                    {isHe
+                                        ? `שאל כל שאלה על "${item.title}" — למשל: איך מתחילים? מה עדיף? מה הסיכון?`
+                                        : `Ask anything about "${item.title}" — e.g. how to start, what to prioritize, what's the risk?`}
+                                </p>
+                            )}
+                            {chatMessages.map((msg, i) => (
+                                <div key={i} className={`flex ${msg.role === 'user' ? (isHe ? 'justify-start' : 'justify-end') : (isHe ? 'justify-end' : 'justify-start')}`}>
+                                    <div className={`max-w-[90%] rounded-xl px-3 py-2 text-xs whitespace-pre-wrap leading-relaxed ${msg.role === 'user'
+                                            ? 'bg-violet-600 text-white'
+                                            : isLight ? 'bg-slate-100 text-slate-700' : 'bg-black/25 text-gray-200'
+                                        }`}>
+                                        {msg.content}
+                                    </div>
                                 </div>
-                            </div>
-                        ))}
-                        {chatLoading && (
-                            <div className={`flex ${isHe ? 'justify-end' : 'justify-start'}`}>
-                                <div className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs ${isLight ? 'bg-slate-100 text-slate-400' : 'bg-black/25 text-gray-500'}`}>
-                                    <RefreshCw size={11} className="animate-spin" />
-                                    {isHe ? 'חושב…' : 'Thinking…'}
+                            ))}
+                            {chatLoading && (
+                                <div className={`flex ${isHe ? 'justify-end' : 'justify-start'}`}>
+                                    <div className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs ${isLight ? 'bg-slate-100 text-slate-400' : 'bg-black/25 text-gray-500'}`}>
+                                        <RefreshCw size={11} className="animate-spin" />
+                                        {isHe ? 'חושב…' : 'Thinking…'}
+                                    </div>
                                 </div>
-                            </div>
-                        )}
-                        {chatError && (
-                            <p className={`text-xs ${isLight ? 'text-red-500' : 'text-red-400'}`}>{chatError}</p>
-                        )}
-                        <div ref={chatEndRef} />
+                            )}
+                            {chatError && (
+                                <p className={`text-xs ${isLight ? 'text-red-500' : 'text-red-400'}`}>{chatError}</p>
+                            )}
+                            <div ref={chatEndRef} />
+                        </div>
+                        {/* Input */}
+                        <div className={`flex gap-2 px-3 py-2 border-t ${isLight ? 'border-slate-100' : 'border-white/5'}`}>
+                            <input
+                                ref={chatInputRef}
+                                value={chatInput}
+                                onChange={e => setChatInput(e.target.value)}
+                                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChatMessage(); } }}
+                                placeholder={isHe ? 'שאל שאלה…' : 'Ask a question…'}
+                                className={`flex-1 text-xs rounded-lg px-3 py-1.5 outline-none border ${isLight ? 'bg-slate-50 border-slate-200 text-slate-800 placeholder:text-slate-400 focus:border-violet-400' : 'bg-white/5 border-white/10 text-white placeholder:text-gray-500 focus:border-violet-400'}`}
+                            />
+                            <button
+                                onClick={sendChatMessage}
+                                disabled={!chatInput.trim() || chatLoading}
+                                className={`p-1.5 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${isLight ? 'bg-violet-600 text-white hover:bg-violet-700' : 'bg-violet-500 text-white hover:bg-violet-400'}`}
+                            >
+                                <Send size={12} />
+                            </button>
+                        </div>
                     </div>
-                    {/* Input */}
-                    <div className={`flex gap-2 px-3 py-2 border-t ${isLight ? 'border-slate-100' : 'border-white/5'}`}>
-                        <input
-                            ref={chatInputRef}
-                            value={chatInput}
-                            onChange={e => setChatInput(e.target.value)}
-                            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChatMessage(); } }}
-                            placeholder={isHe ? 'שאל שאלה…' : 'Ask a question…'}
-                            className={`flex-1 text-xs rounded-lg px-3 py-1.5 outline-none border ${isLight ? 'bg-slate-50 border-slate-200 text-slate-800 placeholder:text-slate-400 focus:border-violet-400' : 'bg-white/5 border-white/10 text-white placeholder:text-gray-500 focus:border-violet-400'}`}
-                        />
-                        <button
-                            onClick={sendChatMessage}
-                            disabled={!chatInput.trim() || chatLoading}
-                            className={`p-1.5 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${isLight ? 'bg-violet-600 text-white hover:bg-violet-700' : 'bg-violet-500 text-white hover:bg-violet-400'}`}
-                        >
-                            <Send size={12} />
-                        </button>
-                    </div>
-                </div>
             )}
-        </div>
-    );
+                </div>
+            );
 }
 
-export default function RetirementChecklist({ results, inputs, language, t, aiProvider, aiModel, apiKeyOverride }) {
-    const { theme } = useTheme();
-    const isLight = theme === 'light';
-    const isRtl = language === 'he';
-    const { currentUser } = useAuth();
-    const uid = currentUser?.uid;
+            export default function RetirementChecklist({results, inputs, language, t, aiProvider, aiModel, apiKeyOverride}) {
+    const {theme} = useTheme();
+            const isLight = theme === 'light';
+            const isRtl = language === 'he';
+            const {currentUser} = useAuth();
+            const uid = currentUser?.uid;
 
-    const [expandedCategories, setExpandedCategories] = useState(new Set());
-    const [expandedItems, setExpandedItems] = useState(new Set());
-    const [aiData, setAiData] = useState(null);           // { categories, snapshot, updatedAt }
-    const [dbLoaded, setDbLoaded] = useState(false);
-    const [aiLoading, setAiLoading] = useState(false);
-    const [newItemIds, setNewItemIds] = useState(new Set()); // IDs added in the last AI run
-    const [seenNewIds, setSeenNewIds] = useState(new Set()); // new items the user has expanded
-    const [dismissedItems, setDismissedItems] = useState([]); // ever-dismissed/removed items: [{id, catId, categoryTitle, item}]
-    const [keptItemIds, setKeptItemIds] = useState(new Set()); // items user explicitly kept (AI won't re-flag)
-    const [aiSilentLoading, setAiSilentLoading] = useState(false);
-    const showAiSilentLoadingSpinner = useDelayedFlag(aiSilentLoading);
-    const [aiError, setAiError] = useState(null);
-    const [filterMode, setFilterMode] = useState(null);
-    const [timingFilter, setTimingFilter] = useState(null);
-    const [searchQuery, setSearchQuery] = useState('');
-    const [overviewOpen, setOverviewOpen] = useState(false);
-    const [overviewText, setOverviewText] = useState(null);
-    const [overviewStale, setOverviewStale] = useState(false);
-    const [overviewLoading, setOverviewLoading] = useState(false);
-    const [overviewError, setOverviewError] = useState(null);
-    const overviewStaleInitRef = useRef(false);
-    const overviewDragRef = useRef(null);
-    const overviewPosRef = useRef({ x: 0, y: 0 });
-    const [overviewPos, setOverviewPos] = useState({ x: 0, y: 0 });
-    const [aiTimestamp, setAiTimestamp] = useState(null);
-    const [checkedItems, setCheckedItems] = useState(new Set());
-    const [aiExplanations, setAiExplanations] = useState({});
+            const [expandedCategories, setExpandedCategories] = useState(new Set());
+            const [expandedItems, setExpandedItems] = useState(new Set());
+            const [aiData, setAiData] = useState(null);           // {categories, snapshot, updatedAt}
+            const [dbLoaded, setDbLoaded] = useState(false);
+            const [aiLoading, setAiLoading] = useState(false);
+            const [newItemIds, setNewItemIds] = useState(new Set()); // IDs added in the last AI run
+            const [seenNewIds, setSeenNewIds] = useState(new Set()); // new items the user has expanded
+            const [dismissedItems, setDismissedItems] = useState([]); // ever-dismissed/removed items: [{id, catId, categoryTitle, item}]
+            const [keptItemIds, setKeptItemIds] = useState(new Set()); // items user explicitly kept (AI won't re-flag)
+            const [aiSilentLoading, setAiSilentLoading] = useState(false);
+            const showAiSilentLoadingSpinner = useDelayedFlag(aiSilentLoading);
+            const [aiError, setAiError] = useState(null);
+            const [filterMode, setFilterMode] = useState(null);
+            const [timingFilter, setTimingFilter] = useState(null);
+            const [searchQuery, setSearchQuery] = useState('');
+            const [overviewOpen, setOverviewOpen] = useState(false);
+            const [overviewText, setOverviewText] = useState(null);
+            const [overviewStale, setOverviewStale] = useState(false);
+            const [overviewLoading, setOverviewLoading] = useState(false);
+            const [overviewError, setOverviewError] = useState(null);
+            const overviewStaleInitRef = useRef(false);
+            const overviewDragRef = useRef(null);
+            const overviewPosRef = useRef({x: 0, y: 0 });
+            const [overviewPos, setOverviewPos] = useState({x: 0, y: 0 });
+            const [aiTimestamp, setAiTimestamp] = useState(null);
+            const [checkedItems, setCheckedItems] = useState(new Set());
+            const [aiExplanations, setAiExplanations] = useState({ });
     const handleSetAiExplanation = useCallback((itemId, text) => {
-        setAiExplanations(prev => ({ ...prev, [itemId]: text }));
+                setAiExplanations(prev => ({ ...prev, [itemId]: text }));
     }, []);
 
-    const handleOpenOverviewRef = useRef(null);
+            const handleOpenOverviewRef = useRef(null);
     useEffect(() => {
         const handler = () => handleOpenOverviewRef.current?.();
-        window.addEventListener('app:openChecklistOverview', handler);
+            window.addEventListener('app:openChecklistOverview', handler);
         return () => window.removeEventListener('app:openChecklistOverview', handler);
     }, []);
 
     // Load persisted checklist state from Firestore on mount
     useEffect(() => {
-        if (!uid) { setDbLoaded(true); return; }
+        if (!uid) {setDbLoaded(true); return; }
         getChecklistState(uid).then(saved => {
             if (saved?.categories?.length) {
                 setAiData({ categories: saved.categories, snapshot: saved.snapshot || null });
-                setAiTimestamp(saved.updatedAt || null);
+            setAiTimestamp(saved.updatedAt || null);
                 // Initial sync to sessionStorage so popups trigger on login
                 const allFlatItems = saved.categories.flatMap(c => c.items);
-                syncComponentReminders('checklist', allFlatItems, false);
+            syncComponentReminders('checklist', allFlatItems, false);
             }
             if (Array.isArray(saved?.checkedItems)) {
                 setCheckedItems(new Set(saved.checkedItems));
@@ -1752,127 +1749,127 @@ export default function RetirementChecklist({ results, inputs, language, t, aiPr
             }
             setDbLoaded(true);
         }).catch(err => {
-            console.error('[RetirementChecklist] Failed to load checklist state from Firestore:', err);
+                console.error('[RetirementChecklist] Failed to load checklist state from Firestore:', err);
             setDbLoaded(true);
         });
     }, [uid]);
 
-    // Load overview from its own dedicated Firestore document — isolated from checklist state saves
-    const overviewDbLoadedRef = useRef(false);
+            // Load overview from its own dedicated Firestore document — isolated from checklist state saves
+            const overviewDbLoadedRef = useRef(false);
     useEffect(() => {
-        if (!uid) { overviewDbLoadedRef.current = true; return; }
-        overviewStaleInitRef.current = false;
+        if (!uid) {overviewDbLoadedRef.current = true; return; }
+            overviewStaleInitRef.current = false;
         getChecklistOverview(uid).then(saved => {
             if (saved?.overviewText) {
                 setOverviewText(saved.overviewText);
-                setOverviewStale(false);
+            setOverviewStale(false);
             }
             overviewDbLoadedRef.current = true;
         }).catch(err => {
-            console.error('[Checklist overview load error]', err);
+                console.error('[Checklist overview load error]', err);
             overviewDbLoadedRef.current = true;
         });
     }, [uid]);
 
-    // Stable refs so doRefresh never becomes stale
-    const latestRef = useRef({});
-    latestRef.current = { inputs, results, aiProvider, aiModel, apiKeyOverride, language };
-    const aiDataRef = useRef(null);
-    aiDataRef.current = aiData;
-    const dismissedItemsRef = useRef([]);
-    dismissedItemsRef.current = dismissedItems;
-    const dismissedItemIdsRef = useRef(new Set());
+            // Stable refs so doRefresh never becomes stale
+            const latestRef = useRef({ });
+            latestRef.current = {inputs, results, aiProvider, aiModel, apiKeyOverride, language};
+            const aiDataRef = useRef(null);
+            aiDataRef.current = aiData;
+            const dismissedItemsRef = useRef([]);
+            dismissedItemsRef.current = dismissedItems;
+            const dismissedItemIdsRef = useRef(new Set());
     dismissedItemIdsRef.current = new Set(dismissedItems.map(d => d.id));
-    const keptItemIdsRef = useRef(new Set());
-    keptItemIdsRef.current = keptItemIds;
-    const refreshIdRef = useRef(0);
-    const autoTimerRef = useRef(null);
+            const keptItemIdsRef = useRef(new Set());
+            keptItemIdsRef.current = keptItemIds;
+            const refreshIdRef = useRef(0);
+            const autoTimerRef = useRef(null);
 
     const getSnapshot = (inp, res) => JSON.stringify({
-        a: inp?.currentAge, b: inp?.retirementStartAge, c: inp?.retirementEndAge,
-        d: inp?.currentSavings, e: inp?.monthlyContribution, f: inp?.monthlyNetIncomeDesired,
-        g: inp?.annualReturnRate, h: inp?.inflationRate,
-        i: res?.balanceAtRetirement != null ? Math.round(res.balanceAtRetirement) : null,
-        j: res?.ranOutAtAge ?? null,
-        k: res?.surplus != null ? Math.round(res.surplus) : null,
-        l: inp?.taxRate, m: inp?.withdrawalStrategy, n: inp?.enableBuckets,
-        o: inp?.pensionIncomeSources?.length,
+                a: inp?.currentAge, b: inp?.retirementStartAge, c: inp?.retirementEndAge,
+            d: inp?.currentSavings, e: inp?.monthlyContribution, f: inp?.monthlyNetIncomeDesired,
+            g: inp?.annualReturnRate, h: inp?.inflationRate,
+            i: res?.balanceAtRetirement != null ? Math.round(res.balanceAtRetirement) : null,
+            j: res?.ranOutAtAge ?? null,
+            k: res?.surplus != null ? Math.round(res.surplus) : null,
+            l: inp?.taxRate, m: inp?.withdrawalStrategy, n: inp?.enableBuckets,
+            o: inp?.pensionIncomeSources?.length,
     });
 
     const persistState = useCallback((categories, snapshot) => {
         if (!uid) return;
-        const ts = Date.now();
-        setChecklistState(uid, { categories, snapshot, updatedAt: ts })
+            const ts = Date.now();
+            setChecklistState(uid, {categories, snapshot, updatedAt: ts })
             .then(() => setAiTimestamp(ts))
             .catch(err => console.error('[Checklist save]', err));
     }, [uid]);
 
-    // Mark overview stale when checklist data changes after initial load
-    const overviewTextRef = useRef(null);
-    overviewTextRef.current = overviewText;
+            // Mark overview stale when checklist data changes after initial load
+            const overviewTextRef = useRef(null);
+            overviewTextRef.current = overviewText;
     useEffect(() => {
         if (!dbLoaded || !overviewDbLoadedRef.current) return;
-        if (!overviewStaleInitRef.current) { overviewStaleInitRef.current = true; return; }
-        if (overviewTextRef.current) setOverviewStale(true);
+            if (!overviewStaleInitRef.current) {overviewStaleInitRef.current = true; return; }
+            if (overviewTextRef.current) setOverviewStale(true);
     }, [aiData, dbLoaded]);
 
-    // Persist AI explanations to Firestore whenever they change (after initial load)
-    const aiExplanationsLoadedRef = useRef(false);
+            // Persist AI explanations to Firestore whenever they change (after initial load)
+            const aiExplanationsLoadedRef = useRef(false);
     useEffect(() => {
         if (!dbLoaded) return; // wait until initial load is done
-        if (!aiExplanationsLoadedRef.current) { aiExplanationsLoadedRef.current = true; return; } // skip the load-triggered render
-        if (!uid || Object.keys(aiExplanations).length === 0) return;
-        setChecklistState(uid, { aiExplanations }).catch(err =>
+            if (!aiExplanationsLoadedRef.current) {aiExplanationsLoadedRef.current = true; return; } // skip the load-triggered render
+            if (!uid || Object.keys(aiExplanations).length === 0) return;
+            setChecklistState(uid, {aiExplanations}).catch(err =>
             console.error('[Checklist] Failed to save AI explanations:', err)
-        );
+            );
     }, [aiExplanations, uid, dbLoaded]);
 
-    // Expose uid to toggleChecked via ref so it doesn't need to be a dep
-    const uidRef = useRef(uid);
-    uidRef.current = uid;
+            // Expose uid to toggleChecked via ref so it doesn't need to be a dep
+            const uidRef = useRef(uid);
+            uidRef.current = uid;
 
     useEffect(() => {
         const handleScroll = (e) => {
-            const { id } = e.detail;
+            const {id} = e.detail;
             const activeCategories = aiDataRef.current ? aiDataRef.current.categories : buildItems(latestRef.current.inputs, latestRef.current.results, latestRef.current.language);
             const cat = activeCategories.find(c => c.items && c.items.some(i => i.id === id));
             if (cat) {
-                 setExpandedCategories(prev => new Set([...prev, cat.category || cat.id]));
+                setExpandedCategories(prev => new Set([...prev, cat.category || cat.id]));
                  setExpandedItems(prev => new Set([...prev, id]));
                  setTimeout(() => {
                      const el = document.getElementById(`checklist-item-${id}`);
-                     if (el) {
-                         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                         const oldBg = el.style.backgroundColor;
-                         const oldTransition = el.style.transition;
-                         el.style.transition = 'background-color 0.5s';
-                         el.style.backgroundColor = 'rgba(234, 179, 8, 0.3)'; // yellow
+            if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const oldBg = el.style.backgroundColor;
+            const oldTransition = el.style.transition;
+            el.style.transition = 'background-color 0.5s';
+            el.style.backgroundColor = 'rgba(234, 179, 8, 0.3)'; // yellow
                          setTimeout(() => {
-                             el.style.backgroundColor = oldBg;
-                             setTimeout(() => { el.style.transition = oldTransition; }, 500);
+                el.style.backgroundColor = oldBg;
+                             setTimeout(() => {el.style.transition = oldTransition; }, 500);
                          }, 2000);
                      }
                  }, 100);
             }
         };
-        window.addEventListener('rc-scroll-to-checklist-item', handleScroll);
+            window.addEventListener('rc-scroll-to-checklist-item', handleScroll);
         return () => window.removeEventListener('rc-scroll-to-checklist-item', handleScroll);
     }, []);
 
     const doRefresh = useCallback(async (silent = false) => {
-        const { inputs, results, aiProvider, aiModel, apiKeyOverride, language } = latestRef.current;
-        if (!aiProvider || !aiModel) return;
-        const id = ++refreshIdRef.current;
-        if (silent) setAiSilentLoading(true);
-        else { setAiLoading(true); setAiError(null); }
-        try {
+        const {inputs, results, aiProvider, aiModel, apiKeyOverride, language} = latestRef.current;
+            if (!aiProvider || !aiModel) return;
+            const id = ++refreshIdRef.current;
+            if (silent) setAiSilentLoading(true);
+            else {setAiLoading(true); setAiError(null); }
+            try {
             const staticBase = buildItems(latestRef.current.inputs, latestRef.current.results, latestRef.current.language);
-            const staticNormalized = staticBase.map(cat => ({ id: cat.category, title: cat.title, emoji: '', items: cat.items }));
+            const staticNormalized = staticBase.map(cat => ({id: cat.category, title: cat.title, emoji: '', items: cat.items }));
             // First run: use static as base. Subsequent runs: use previous result for stability.
             const prevCategories = aiDataRef.current?.categories || null;
             const existingCats = prevCategories || staticNormalized;
             const data = await generateRetirementChecklistInsights(
-                inputs, results, aiProvider, aiModel, apiKeyOverride, language, existingCats, dismissedItemIdsRef.current, keptItemIdsRef.current, prevCategories
+            inputs, results, aiProvider, aiModel, apiKeyOverride, language, existingCats, dismissedItemIdsRef.current, keptItemIdsRef.current, prevCategories
             );
             if (id !== refreshIdRef.current) return;
             const snapshot = getSnapshot(inputs, results);
@@ -1883,10 +1880,10 @@ export default function RetirementChecklist({ results, inputs, language, t, aiPr
                 ...cat,
                 items: cat.items.filter(item => {
                     if (!item.aiSuggestedRemoval) return true;
-                    // Already in dismissed list — skip
-                    if (dismissedItemIdsRef.current.has(item.id)) return false;
-                    aiRemovedEntries.push({ id: item.id, catId: cat.id, categoryTitle: cat.title, item: { ...item, aiSuggestedRemoval: false } });
-                    return false;
+            // Already in dismissed list — skip
+            if (dismissedItemIdsRef.current.has(item.id)) return false;
+            aiRemovedEntries.push({id: item.id, catId: cat.id, categoryTitle: cat.title, item: {...item, aiSuggestedRemoval: false } });
+            return false;
                 }),
             })).filter(cat => cat.items.length > 0);
 
@@ -1896,12 +1893,12 @@ export default function RetirementChecklist({ results, inputs, language, t, aiPr
                     const toAdd = aiRemovedEntries.filter(e => !existingIds.has(e.id));
                     if (!toAdd.length) return prev;
                     const next = [...prev, ...toAdd];
-                    if (uid) setChecklistState(uid, { dismissedItems: next }).catch(() => {});
+                    if (uid) setChecklistState(uid, { dismissedItems: next }).catch(() => { });
                     return next;
                 });
             }
 
-            const newAiData = { categories: cleanedCategories, snapshot };
+            const newAiData = {categories: cleanedCategories, snapshot };
             setAiData(newAiData);
             setAiTimestamp(Date.now());
             setAiError(null);
@@ -1917,20 +1914,20 @@ export default function RetirementChecklist({ results, inputs, language, t, aiPr
         } finally {
             if (id === refreshIdRef.current) {
                 if (silent) setAiSilentLoading(false);
-                else setAiLoading(false);
+            else setAiLoading(false);
             }
         }
     }, [persistState, uid]);
 
     const handleRefresh = useCallback(() => {
-        doRefresh(false);
+                doRefresh(false);
     }, [doRefresh]);
 
     const fetchOverview = useCallback(async () => {
-        setOverviewLoading(true);
-        setOverviewError(null);
-        try {
-            const { inputs: inp, results: res, aiProvider: prov, aiModel: mod, apiKeyOverride: key, language: lang } = latestRef.current;
+                setOverviewLoading(true);
+            setOverviewError(null);
+            try {
+            const {inputs: inp, results: res, aiProvider: prov, aiModel: mod, apiKeyOverride: key, language: lang } = latestRef.current;
             const cats = aiDataRef.current?.categories || buildItems(inp, res, lang);
             const text = await generateChecklistOverview(cats, inp, res, prov, mod, key, lang);
             setOverviewText(text);
@@ -1939,144 +1936,144 @@ export default function RetirementChecklist({ results, inputs, language, t, aiPr
                 setChecklistOverview(uidRef.current, text).catch(err => console.error('[Checklist overview save error]', err));
             }
         } catch (err) {
-            setOverviewError(localizeAiError(err, latestRef.current.language));
+                setOverviewError(localizeAiError(err, latestRef.current.language));
         } finally {
-            setOverviewLoading(false);
+                setOverviewLoading(false);
         }
     }, []);
 
     const handleOpenOverview = useCallback(() => {
-        setOverviewOpen(true);
-        setOverviewPos({ x: 0, y: 0 });
-        if (!dbLoaded || !overviewDbLoadedRef.current) return;
-        if (!overviewText || overviewStale) fetchOverview();
+                setOverviewOpen(true);
+            setOverviewPos({x: 0, y: 0 });
+            if (!dbLoaded || !overviewDbLoadedRef.current) return;
+            if (!overviewText || overviewStale) fetchOverview();
     }, [overviewText, overviewStale, fetchOverview, dbLoaded]);
-    handleOpenOverviewRef.current = handleOpenOverview;
+            handleOpenOverviewRef.current = handleOpenOverview;
 
     const startDrag = useCallback((e) => {
         if (e.button !== 0) return;
-        const startX = e.clientX - overviewPosRef.current.x;
-        const startY = e.clientY - overviewPosRef.current.y;
+            const startX = e.clientX - overviewPosRef.current.x;
+            const startY = e.clientY - overviewPosRef.current.y;
         const onMove = (ev) => {
-            const pos = { x: ev.clientX - startX, y: ev.clientY - startY };
+            const pos = {x: ev.clientX - startX, y: ev.clientY - startY };
             overviewPosRef.current = pos;
-            setOverviewPos({ ...pos });
+            setOverviewPos({...pos});
         };
-        const onUp = () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
-        window.addEventListener('mousemove', onMove);
-        window.addEventListener('mouseup', onUp);
+        const onUp = () => {window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
     }, []);
 
     useEffect(() => {
         const handleConfirm = (e) => {
-            const { id } = e.detail;
+            const {id} = e.detail;
             if (!aiDataRef.current || !aiDataRef.current.categories) return;
 
             let changed = false;
             const newCategories = aiDataRef.current.categories.map(c => {
                 if (!c.items) return c;
-                let changedItems = false;
+            let changedItems = false;
                 const newItems = c.items.map(i => {
                     if (i.id === id && i.reminder) {
-                        changed = true;
-                        changedItems = true;
-                        const { reminder, ...rest } = i;
-                        return rest;
+                changed = true;
+            changedItems = true;
+            const {reminder, ...rest } = i;
+            return rest;
                     }
-                    return i;
+            return i;
                 });
-                return changedItems ? { ...c, items: newItems } : c;
+            return changedItems ? {...c, items: newItems } : c;
             });
 
             if (changed) {
                 // tell the global sync we handled it
                 window.__rc_handling_reminder_confirm = id;
-                const newAiData = { ...aiDataRef.current, categories: newCategories };
-                setAiData(newAiData);
-                persistState(newAiData.categories, newAiData.snapshot);
+            const newAiData = {...aiDataRef.current, categories: newCategories };
+            setAiData(newAiData);
+            persistState(newAiData.categories, newAiData.snapshot);
                 const allFlatItems = newAiData.categories.flatMap(cat => cat.items);
-                syncComponentReminders('checklist', allFlatItems, true);
+            syncComponentReminders('checklist', allFlatItems, true);
                 
-                setTimeout(() => { window.__rc_handling_reminder_confirm = null; }, 500);
+                setTimeout(() => {window.__rc_handling_reminder_confirm = null; }, 500);
             }
         };
-        window.addEventListener('rc-reminder-confirmed', handleConfirm);
+            window.addEventListener('rc-reminder-confirmed', handleConfirm);
         return () => window.removeEventListener('rc-reminder-confirmed', handleConfirm);
     }, [persistState]);
 
-    const staticCategories = useMemo(
+            const staticCategories = useMemo(
         () => buildItems(inputs, results, language),
-        [inputs, results, language]
-    );
+            [inputs, results, language]
+            );
 
-    const handleChangeItem = useCallback((catId, updatedItem, options = {}) => {
-        let changed = false;
-        let newAiData = null;
-        const reminderTouched = options.reminderChanged === true;
-        const suppressImmediateAlert = options.suppressImmediateAlert === true;
-        const sourceCategories = aiDataRef.current?.categories || staticCategories;
+            const handleChangeItem = useCallback((catId, updatedItem, options = { }) => {
+                let changed = false;
+            let newAiData = null;
+            const reminderTouched = options.reminderChanged === true;
+            const suppressImmediateAlert = options.suppressImmediateAlert === true;
+            const sourceCategories = aiDataRef.current?.categories || staticCategories;
         const existingCategory = sourceCategories.find(c => c.category === catId || c.id === catId);
         const previousReminder = existingCategory?.items?.find(i => i.id === updatedItem.id || i.title === updatedItem.title)?.reminder || null;
 
-        if (aiDataRef.current && aiDataRef.current.categories) {
-            newAiData = { ...aiDataRef.current };
+            if (aiDataRef.current && aiDataRef.current.categories) {
+                newAiData = { ...aiDataRef.current };
             newAiData.categories = newAiData.categories.map(c => {
                 if (c.category !== catId && c.id !== catId) return c;
                 const itemIdx = c.items.findIndex(i => i.id === updatedItem.id || i.title === updatedItem.title);
-                if (itemIdx === -1) return c;
-                changed = true;
-                const newItems = [...c.items];
-                newItems[itemIdx] = updatedItem;
-                return { ...c, items: newItems };
+            if (itemIdx === -1) return c;
+            changed = true;
+            const newItems = [...c.items];
+            newItems[itemIdx] = updatedItem;
+            return {...c, items: newItems };
             });
         }
 
-        if (!changed) {
+            if (!changed) {
             // Build existing item data map so we preserve note/reminder on other items
-            const existingItemData = {};
+            const existingItemData = { };
             for (const cat of (aiDataRef.current?.categories || [])) {
                 for (const it of (cat.items || [])) {
-                    existingItemData[it.id] = it;
+                existingItemData[it.id] = it;
                 }
             }
             const base = staticCategories
                 .map(cat => ({
-                    id: cat.category,
-                    title: cat.title,
-                    emoji: '',
-                    items: cat.items
+                id: cat.category,
+            title: cat.title,
+            emoji: '',
+            items: cat.items
                         .filter(i => i.relevant)
                         .map(i => {
                             if (i.id === updatedItem.id && cat.category === catId) return updatedItem;
-                            const existing = existingItemData[i.id] || {};
-                            return {
-                                id: i.id,
-                                priority: i.priority,
-                                title: i.title,
-                                description: i.desc || '',
-                                details: i.details || '',
-                                ...(existing.note ? { note: existing.note } : {}),
-                                ...(existing.reminder ? { reminder: existing.reminder } : {}),
-                                ...(existing.timing ? { timing: existing.timing } : {}),
+            const existing = existingItemData[i.id] || { };
+            return {
+                id: i.id,
+            priority: i.priority,
+            title: i.title,
+            description: i.desc || '',
+            details: i.details || '',
+            ...(existing.note ? {note: existing.note } : { }),
+            ...(existing.reminder ? {reminder: existing.reminder } : { }),
+            ...(existing.timing ? {timing: existing.timing } : { }),
                             };
                         }),
                 }))
                 .filter(cat => cat.items.length > 0);
-            
+
             changed = true;
-            newAiData = { categories: base, snapshot: getSnapshot(latestRef.current.inputs, latestRef.current.results) };
+            newAiData = {categories: base, snapshot: getSnapshot(latestRef.current.inputs, latestRef.current.results) };
         }
 
-        if (changed && newAiData) {
-            setAiData(newAiData);
+            if (changed && newAiData) {
+                setAiData(newAiData);
             persistState(newAiData.categories, newAiData.snapshot);
             const allFlatItems = newAiData.categories.flatMap(c => c.items);
             const reminderChanged = reminderTouched || JSON.stringify(previousReminder || null) !== JSON.stringify(updatedItem.reminder || null);
             if (reminderChanged && updatedItem?.id) {
                 if (suppressImmediateAlert) {
-                    silenceReminder(updatedItem.id, 'checklist');
+                silenceReminder(updatedItem.id, 'checklist');
                 } else {
-                    forgetReminderShown(updatedItem.id, 'checklist');
+                forgetReminderShown(updatedItem.id, 'checklist');
                 }
             }
             syncComponentReminders('checklist', allFlatItems, !reminderChanged);
@@ -2086,123 +2083,123 @@ export default function RetirementChecklist({ results, inputs, language, t, aiPr
 
     // Clear list only (no AI call) — next auto or manual refresh starts fresh
     const handleClearList = useCallback(() => {
-        setAiData(null);
-        setAiTimestamp(null);
-        if (uid) setChecklistState(uid, { categories: [], snapshot: null, updatedAt: Date.now() }).catch(() => {});
+                setAiData(null);
+            setAiTimestamp(null);
+            if (uid) setChecklistState(uid, {categories: [], snapshot: null, updatedAt: Date.now() }).catch(() => { });
     }, [uid]);
 
     // Reset to the fixed static base list — AI will diff from this clean baseline
     const handleResetToBase = useCallback(() => {
-        setNewItemIds(new Set());
-        setSeenNewIds(new Set());
-        const base = staticCategories
+                setNewItemIds(new Set());
+            setSeenNewIds(new Set());
+            const base = staticCategories
             .map(cat => ({
                 id: cat.category,
-                title: cat.title,
-                emoji: '',
-                items: cat.items
+            title: cat.title,
+            emoji: '',
+            items: cat.items
                     .filter(i => i.relevant)
                     .map(i => ({
-                        id: i.id,
-                        priority: i.priority,
-                        title: i.title,
-                        description: i.desc || '',
-                        details: i.details || '',
+                id: i.id,
+            priority: i.priority,
+            title: i.title,
+            description: i.desc || '',
+            details: i.details || '',
                     })),
             }))
             .filter(cat => cat.items.length > 0);
-        const snap = getSnapshot(inputs, results);
-        const ts = Date.now();
-        setAiData({ categories: base, snapshot: snap });
-        setAiTimestamp(ts);
-        if (uid) setChecklistState(uid, { categories: base, snapshot: snap, updatedAt: ts }).catch(() => {});
+            const snap = getSnapshot(inputs, results);
+            const ts = Date.now();
+            setAiData({categories: base, snapshot: snap });
+            setAiTimestamp(ts);
+            if (uid) setChecklistState(uid, {categories: base, snapshot: snap, updatedAt: ts }).catch(() => { });
     }, [uid, staticCategories, inputs, results]);
 
     // Confirm AI's removal suggestion — actually delete the item, remember it as dismissed
     const handleConfirmRemove = useCallback((catId, itemId) => {
         const cat = aiDataRef.current?.categories?.find(c => c.id === catId);
         const item = cat?.items?.find(i => i.id === itemId);
-        const categoryTitle = cat ? getCategoryTitle(cat, latestRef.current.language) : catId;
+            const categoryTitle = cat ? getCategoryTitle(cat, latestRef.current.language) : catId;
         setAiData(prev => {
             if (!prev?.categories) return prev;
             const categories = prev.categories
-                .map(c => c.id !== catId ? c : { ...c, items: c.items.filter(i => i.id !== itemId) })
+                .map(c => c.id !== catId ? c : {...c, items: c.items.filter(i => i.id !== itemId) })
                 .filter(c => c.items.length > 0);
-            const next = { ...prev, categories };
-            if (uid) setChecklistState(uid, { categories, snapshot: prev.snapshot, updatedAt: Date.now() }).catch(() => {});
+            const next = {...prev, categories};
+            if (uid) setChecklistState(uid, {categories, snapshot: prev.snapshot, updatedAt: Date.now() }).catch(() => { });
             syncComponentReminders('checklist', categories.flatMap(c => c.items), true);
             return next;
         });
-        silenceReminder(itemId, 'checklist');
-        if (item) {
-            setDismissedItems(prev => {
-                if (prev.some(d => d.id === itemId)) return prev;
-                const next = [...prev, { id: itemId, catId, categoryTitle, item: { ...item, aiSuggestedRemoval: false } }];
-                if (uid) setChecklistState(uid, { dismissedItems: next }).catch(() => {});
-                return next;
-            });
+            silenceReminder(itemId, 'checklist');
+            if (item) {
+                setDismissedItems(prev => {
+                    if (prev.some(d => d.id === itemId)) return prev;
+                    const next = [...prev, { id: itemId, catId, categoryTitle, item: { ...item, aiSuggestedRemoval: false } }];
+                    if (uid) setChecklistState(uid, { dismissedItems: next }).catch(() => { });
+                    return next;
+                });
         }
     }, [uid]);
 
     // Dismiss AI's removal suggestion — keep the item, clear the flag, remember choice permanently
     const handleKeepItem = useCallback((catId, itemId) => {
-        setAiData(prev => {
-            if (!prev?.categories) return prev;
-            const categories = prev.categories.map(cat =>
-                cat.id !== catId ? cat : {
-                    ...cat,
-                    items: cat.items.map(i => i.id !== itemId ? i : { ...i, aiSuggestedRemoval: false })
-                }
-            );
-            const next = { ...prev, categories };
-            if (uid) setChecklistState(uid, { categories, snapshot: prev.snapshot, updatedAt: Date.now() }).catch(() => {});
-            return next;
-        });
+                setAiData(prev => {
+                    if (!prev?.categories) return prev;
+                    const categories = prev.categories.map(cat =>
+                        cat.id !== catId ? cat : {
+                            ...cat,
+                            items: cat.items.map(i => i.id !== itemId ? i : { ...i, aiSuggestedRemoval: false })
+                        }
+                    );
+                    const next = { ...prev, categories };
+                    if (uid) setChecklistState(uid, { categories, snapshot: prev.snapshot, updatedAt: Date.now() }).catch(() => { });
+                    return next;
+                });
         setKeptItemIds(prev => {
             if (prev.has(itemId)) return prev;
             const next = new Set([...prev, itemId]);
-            if (uid) setChecklistState(uid, { keptItemIds: [...next] }).catch(() => {});
+            if (uid) setChecklistState(uid, {keptItemIds: [...next] }).catch(() => { });
             return next;
         });
     }, [uid]);
 
     // Keep a new AI item (just clear the "new" badge)
     const handleKeepNewItem = useCallback((itemId) => {
-        setSeenNewIds(prev => new Set([...prev, itemId]));
+                setSeenNewIds(prev => new Set([...prev, itemId]));
     }, []);
 
     // Toggle lock on an item — locked items are protected from AI removal
     const handleToggleLock = useCallback((itemId) => {
-        setKeptItemIds(prev => {
-            const next = new Set(prev);
-            next.has(itemId) ? next.delete(itemId) : next.add(itemId);
-            if (uid) setChecklistState(uid, { keptItemIds: [...next] }).catch(() => {});
-            return next;
-        });
+                setKeptItemIds(prev => {
+                    const next = new Set(prev);
+                    next.has(itemId) ? next.delete(itemId) : next.add(itemId);
+                    if (uid) setChecklistState(uid, { keptItemIds: [...next] }).catch(() => { });
+                    return next;
+                });
     }, [uid]);
 
     // Dismiss a new AI item: remove from list + remember forever (with full data for restore)
     const handleDismissNewItem = useCallback((catId, itemId) => {
         const cat = aiDataRef.current?.categories?.find(c => c.id === catId);
         const item = cat?.items?.find(i => i.id === itemId);
-        const categoryTitle = cat ? getCategoryTitle(cat, latestRef.current.language) : catId;
+            const categoryTitle = cat ? getCategoryTitle(cat, latestRef.current.language) : catId;
         setNewItemIds(prev => { const next = new Set(prev); next.delete(itemId); return next; });
         setAiData(prev => {
             if (!prev?.categories) return prev;
             const categories = prev.categories
-                .map(c => c.id !== catId ? c : { ...c, items: c.items.filter(i => i.id !== itemId) })
+                .map(c => c.id !== catId ? c : {...c, items: c.items.filter(i => i.id !== itemId) })
                 .filter(c => c.items.length > 0);
-            const next = { ...prev, categories };
-            if (uid) setChecklistState(uid, { categories, snapshot: prev.snapshot, updatedAt: Date.now() }).catch(() => {});
+            const next = {...prev, categories};
+            if (uid) setChecklistState(uid, {categories, snapshot: prev.snapshot, updatedAt: Date.now() }).catch(() => { });
             syncComponentReminders('checklist', categories.flatMap(c => c.items), true);
             return next;
         });
-        silenceReminder(itemId, 'checklist');
+            silenceReminder(itemId, 'checklist');
         setDismissedItems(prev => {
             if (prev.some(d => d.id === itemId)) return prev;
-            const stored = item || { id: itemId, title: itemId, priority: 'medium', description: '', details: '' };
-            const next = [...prev, { id: itemId, catId, categoryTitle, item: stored }];
-            if (uid) setChecklistState(uid, { dismissedItems: next }).catch(() => {});
+            const stored = item || {id: itemId, title: itemId, priority: 'medium', description: '', details: '' };
+            const next = [...prev, {id: itemId, catId, categoryTitle, item: stored }];
+            if (uid) setChecklistState(uid, {dismissedItems: next }).catch(() => { });
             return next;
         });
     }, [uid]);
@@ -2210,11 +2207,11 @@ export default function RetirementChecklist({ results, inputs, language, t, aiPr
     // Restore a dismissed item back to its category
     const handleRestoreItem = useCallback((itemId) => {
         const dismissed = dismissedItemsRef.current.find(d => d.id === itemId);
-        if (!dismissed) return;
-        const { catId, categoryTitle, item } = dismissed;
+            if (!dismissed) return;
+            const {catId, categoryTitle, item} = dismissed;
         setDismissedItems(prev => {
             const next = prev.filter(d => d.id !== itemId);
-            if (uid) setChecklistState(uid, { dismissedItems: next }).catch(() => {});
+            if (uid) setChecklistState(uid, {dismissedItems: next }).catch(() => { });
             return next;
         });
         setAiData(prev => {
@@ -2224,15 +2221,15 @@ export default function RetirementChecklist({ results, inputs, language, t, aiPr
             let categories;
             if (catIdx >= 0) {
                 if (cats[catIdx].items.some(i => i.id === itemId)) {
-                    categories = cats;
+                categories = cats;
                 } else {
-                    categories = cats.map((c, i) => i !== catIdx ? c : { ...c, items: [...c.items, item] });
+                categories = cats.map((c, i) => i !== catIdx ? c : { ...c, items: [...c.items, item] });
                 }
             } else {
                 categories = [...cats, { id: catId, title: categoryTitle, emoji: '', items: [item] }];
             }
-            const next = { ...prev, categories };
-            if (uid) setChecklistState(uid, { categories, snapshot: prev.snapshot, updatedAt: Date.now() }).catch(() => {});
+            const next = {...prev, categories};
+            if (uid) setChecklistState(uid, {categories, snapshot: prev.snapshot, updatedAt: Date.now() }).catch(() => { });
             syncComponentReminders('checklist', categories.flatMap(c => c.items), true);
             return next;
         });
@@ -2240,10 +2237,10 @@ export default function RetirementChecklist({ results, inputs, language, t, aiPr
 
     // Permanently delete from dismissed list — item can be re-added by AI in future
     const handlePermanentDelete = useCallback((itemId) => {
-        silenceReminder(itemId, 'checklist');
+                silenceReminder(itemId, 'checklist');
         setDismissedItems(prev => {
             const next = prev.filter(d => d.id !== itemId);
-            if (uid) setChecklistState(uid, { dismissedItems: next }).catch(() => {});
+            if (uid) setChecklistState(uid, {dismissedItems: next }).catch(() => { });
             return next;
         });
         // Also remove from keptItemIds so AI can freely re-suggest it
@@ -2251,24 +2248,24 @@ export default function RetirementChecklist({ results, inputs, language, t, aiPr
             if (!prev.has(itemId)) return prev;
             const next = new Set(prev);
             next.delete(itemId);
-            if (uid) setChecklistState(uid, { keptItemIds: [...next] }).catch(() => {});
+            if (uid) setChecklistState(uid, {keptItemIds: [...next] }).catch(() => { });
             return next;
         });
     }, [uid]);
 
     // Manual remove by user — move item to dismissed list
     const handleManualRemove = useCallback((catId, itemId) => {
-        handleConfirmRemove(catId, itemId);
+                handleConfirmRemove(catId, itemId);
     }, [handleConfirmRemove]);
 
-    // Stable ref so auto-refresh effect never re-fires due to doRefresh identity change
-    const doRefreshRef = useRef(doRefresh);
-    doRefreshRef.current = doRefresh;
+            // Stable ref so auto-refresh effect never re-fires due to doRefresh identity change
+            const doRefreshRef = useRef(doRefresh);
+            doRefreshRef.current = doRefresh;
 
     // Auto-refresh: ONLY when DB has loaded and there are no categories yet (first-time population)
     useEffect(() => {
         if (!dbLoaded || !aiProvider || !aiModel) return;
-        if (aiDataRef.current?.categories?.length) return; // already have data — never auto-run again
+            if (aiDataRef.current?.categories?.length) return; // already have data — never auto-run again
         autoTimerRef.current = setTimeout(() => doRefreshRef.current(true), 0);
         return () => clearTimeout(autoTimerRef.current);
     }, [dbLoaded, aiProvider, aiModel]);
@@ -2276,33 +2273,33 @@ export default function RetirementChecklist({ results, inputs, language, t, aiPr
     // Stale indicator: inputs changed since last AI run
     const isStale = useMemo(() => {
         if (!aiData?.categories?.length || !aiData?.snapshot) return false;
-        return getSnapshot(inputs, results) !== aiData.snapshot;
+            return getSnapshot(inputs, results) !== aiData.snapshot;
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [
-        aiData?.snapshot,
-        inputs?.currentAge, inputs?.retirementStartAge, inputs?.retirementEndAge,
-        inputs?.currentSavings, inputs?.monthlyContribution, inputs?.monthlyNetIncomeDesired,
-        inputs?.annualReturnRate, inputs?.inflationRate,
-        inputs?.taxRate, inputs?.withdrawalStrategy, inputs?.enableBuckets,
-        inputs?.pensionIncomeSources?.length,
-        results?.balanceAtRetirement, results?.ranOutAtAge, results?.surplus,
-    ]);
+            aiData?.snapshot,
+            inputs?.currentAge, inputs?.retirementStartAge, inputs?.retirementEndAge,
+            inputs?.currentSavings, inputs?.monthlyContribution, inputs?.monthlyNetIncomeDesired,
+            inputs?.annualReturnRate, inputs?.inflationRate,
+            inputs?.taxRate, inputs?.withdrawalStrategy, inputs?.enableBuckets,
+            inputs?.pensionIncomeSources?.length,
+            results?.balanceAtRetirement, results?.ranOutAtAge, results?.surplus,
+            ]);
 
     const staticTimingById = useMemo(() => {
-        const map = {};
-        for (const cat of staticCategories) {
+        const map = { };
+            for (const cat of staticCategories) {
             for (const item of cat.items) {
                 if (item.timing) map[item.id] = item.timing;
             }
         }
-        return map;
+            return map;
     }, [staticCategories]);
 
     const activeCategories = useMemo(() => {
         if (!aiData?.categories) return null;
         return aiData.categories.map(cat => ({
-            ...cat,
-            items: (cat.items || []).map(item => ({
+                ...cat,
+                items: (cat.items || []).map(item => ({
                 ...item,
                 timing: item.timing ?? staticTimingById[item.id],
             })),
@@ -2320,40 +2317,40 @@ export default function RetirementChecklist({ results, inputs, language, t, aiPr
     }, [activeCategories, staticCategories]);
     const newCount = useMemo(() =>
         activeCategories ? activeCategories.flatMap(c => c.items).filter(i => newItemIds.has(i.id) && !seenNewIds.has(i.id)).length : 0,
-    [activeCategories, newItemIds, seenNewIds]);
+            [activeCategories, newItemIds, seenNewIds]);
     const hasNoteCount = useMemo(() =>
         activeCategories ? activeCategories.flatMap(c => c.items).filter(i => i.note?.trim()).length : 0,
-    [activeCategories]);
+            [activeCategories]);
     const hasReminderCount = useMemo(() =>
         activeCategories ? activeCategories.flatMap(c => c.items).filter(i => i.reminder?.date).length : 0,
-    [activeCategories]);
-    const dismissedCount = dismissedItems.length;
+            [activeCategories]);
+            const dismissedCount = dismissedItems.length;
 
     // Timing counts for filter badges
     const timingCounts = useMemo(() => {
-        const counts = { overdue: 0, urgent: 0, soon: 0, ongoing: 0 };
-        const allItems = activeCategories
+        const counts = {overdue: 0, urgent: 0, soon: 0, ongoing: 0 };
+            const allItems = activeCategories
             ? activeCategories.flatMap(c => c.items)
             : staticCategories.flatMap(c => c.items.filter(i => i.relevant));
-        for (const item of allItems) {
+            for (const item of allItems) {
             if (!item.timing || checkedItems.has(item.id)) continue;
             const s = getTimingStatus(item.timing, inputs, false);
             if (s && counts[s.status] !== undefined) counts[s.status]++;
         }
-        return counts;
+            return counts;
     }, [activeCategories, staticCategories, inputs, checkedItems]);
 
-    // Flat filtered list: [{ categoryTitle, categoryEmoji, item }]
+    // Flat filtered list: [{categoryTitle, categoryEmoji, item}]
     const filteredItems = useMemo(() => {
         if (!filterMode && !timingFilter) return null;
-        const allItems = activeCategories
+            const allItems = activeCategories
             ? activeCategories.flatMap(c =>
-                c.items.map(item => ({ categoryTitle: getCategoryTitle(c, language), categoryEmoji: c.emoji, categoryIcon: null, catId: c.id, item }))
+                c.items.map(item => ({categoryTitle: getCategoryTitle(c, language), categoryEmoji: c.emoji, categoryIcon: null, catId: c.id, item }))
             )
             : staticCategories.flatMap(c =>
-                c.items.filter(i => i.relevant).map(item => ({ categoryTitle: c.title, categoryEmoji: null, categoryIcon: c.icon, catId: c.category, item }))
+                c.items.filter(i => i.relevant).map(item => ({categoryTitle: c.title, categoryEmoji: null, categoryIcon: c.icon, catId: c.category, item }))
             );
-        let result = allItems;
+            let result = allItems;
         if (filterMode === 'new') result = result.filter(e => newItemIds.has(e.item.id) && !seenNewIds.has(e.item.id));
         else if (filterMode === 'hasNote') result = result.filter(e => e.item.note?.trim());
         else if (filterMode === 'hasReminder') result = result.filter(e => e.item.reminder?.date);
@@ -2362,103 +2359,103 @@ export default function RetirementChecklist({ results, inputs, language, t, aiPr
             return checkedItems.has(k);
         });
         else if (filterMode) result = result.filter(e => e.item.priority === filterMode);
-        if (timingFilter) {
-            result = result
-                .filter(e => {
-                    if (!e.item.timing) return false;
-                    const s = getTimingStatus(e.item.timing, inputs, checkedItems.has(e.item.id));
-                    return s && s.status === timingFilter;
-                })
-                .sort((a, b) => {
-                    const sa = getTimingStatus(a.item.timing, inputs, false);
-                    const sb = getTimingStatus(b.item.timing, inputs, false);
-                    return (sa?.years ?? 0) - (sb?.years ?? 0); // most overdue (most negative) first
-                });
+            if (timingFilter) {
+                result = result
+                    .filter(e => {
+                        if (!e.item.timing) return false;
+                        const s = getTimingStatus(e.item.timing, inputs, checkedItems.has(e.item.id));
+                        return s && s.status === timingFilter;
+                    })
+                    .sort((a, b) => {
+                        const sa = getTimingStatus(a.item.timing, inputs, false);
+                        const sb = getTimingStatus(b.item.timing, inputs, false);
+                        return (sa?.years ?? 0) - (sb?.years ?? 0); // most overdue (most negative) first
+                    });
         }
-        return result;
+            return result;
     }, [filterMode, timingFilter, activeCategories, staticCategories, newItemIds, seenNewIds, language, inputs, checkedItems]);
 
     const searchResults = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
-        if (!q) return null;
-        const allItems = activeCategories
+            if (!q) return null;
+            const allItems = activeCategories
             ? activeCategories.flatMap(c =>
-                c.items.map((item, idx) => ({ categoryTitle: getCategoryTitle(c, language), categoryEmoji: c.emoji, categoryIcon: null, catId: c.id, item, itemExpandId: `${c.id}-${idx}` }))
+                c.items.map((item, idx) => ({categoryTitle: getCategoryTitle(c, language), categoryEmoji: c.emoji, categoryIcon: null, catId: c.id, item, itemExpandId: `${c.id}-${idx}` }))
             )
             : staticCategories.flatMap(c =>
-                c.items.filter(i => i.relevant).map(item => ({ categoryTitle: c.title, categoryEmoji: null, categoryIcon: c.icon, catId: c.category, item, itemExpandId: item.id }))
+                c.items.filter(i => i.relevant).map(item => ({categoryTitle: c.title, categoryEmoji: null, categoryIcon: c.icon, catId: c.category, item, itemExpandId: item.id }))
             );
-        return allItems.filter(({ item }) => {
+            return allItems.filter(({item}) => {
             const hay = [item.title, item.desc, item.description, item.details].filter(Boolean).join(' ').toLowerCase();
             return hay.includes(q);
         });
     }, [searchQuery, activeCategories, staticCategories, language]);
- 
+
     // Auto-reset filter if it becomes empty (e.g. user removed the only note that was being filtered)
     useEffect(() => {
         if (filterMode && filterMode !== 'dismissed' && filteredItems && filteredItems.length === 0 && !timingFilter) {
-            setFilterMode(null);
+                setFilterMode(null);
         }
-        if (timingFilter && filteredItems && filteredItems.length === 0 && !filterMode) {
-            setTimingFilter(null);
+            if (timingFilter && filteredItems && filteredItems.length === 0 && !filterMode) {
+                setTimingFilter(null);
         }
     }, [filterMode, timingFilter, filteredItems]);
 
     // Also leave "dismissed" mode once the last dismissed item is restored/removed.
     useEffect(() => {
         if (filterMode === 'dismissed' && dismissedItems.length === 0) {
-            setFilterMode(null);
+                setFilterMode(null);
         }
     }, [filterMode, dismissedItems.length]);
 
     const toggleCategory = (id) => {
-        setExpandedCategories(prev => prev.has(id) ? new Set() : new Set([id]));
+                setExpandedCategories(prev => prev.has(id) ? new Set() : new Set([id]));
     };
 
     const toggleItem = (id) => {
-        setExpandedItems(prev => {
-            const next = new Set(prev);
-            next.has(id) ? next.delete(id) : next.add(id);
-            return next;
-        });
+                setExpandedItems(prev => {
+                    const next = new Set(prev);
+                    next.has(id) ? next.delete(id) : next.add(id);
+                    return next;
+                });
     };
 
     const handleGoToCategory = (catId, itemId) => {
-        setSearchQuery('');
-        setTimingFilter(null);
-        setExpandedCategories(new Set([catId]));
-        if (itemId) {
-            setExpandedItems(prev => { const next = new Set(prev); next.add(itemId); return next; });
+                setSearchQuery('');
+            setTimingFilter(null);
+            setExpandedCategories(new Set([catId]));
+            if (itemId) {
+                setExpandedItems(prev => { const next = new Set(prev); next.add(itemId); return next; });
         }
     };
 
     const categoryIcon = (cat) => {
         // Match on stable category ID first (most reliable — AI is instructed to use fixed IDs)
         const id = (cat.id || '').toLowerCase();
-        const title = (cat.title || '').toLowerCase();
-        const key = id || title;
+            const title = (cat.title || '').toLowerCase();
+            const key = id || title;
 
-        if (key.includes('national-insurance') || key.includes('ni-') || key.includes('bituach') || key.includes('ביטוח לאומי'))
+            if (key.includes('national-insurance') || key.includes('ni-') || key.includes('bituach') || key.includes('ביטוח לאומי'))
             return <Landmark size={16} className={isLight ? 'text-teal-700' : 'text-teal-400'} />;
-        if (key.includes('pension') || key.includes('פנסיה'))
+            if (key.includes('pension') || key.includes('פנסיה'))
             return <Building2 size={16} className={isLight ? 'text-green-700' : 'text-green-400'} />;
-        if (key.includes('insurance') || key.includes('ביטוח'))
+            if (key.includes('insurance') || key.includes('ביטוח'))
             return <Shield size={16} className={isLight ? 'text-blue-700' : 'text-blue-400'} />;
-        if (key.includes('tax') || key.includes('taxation') || key.includes('מיסוי') || key.includes('מס'))
+            if (key.includes('tax') || key.includes('taxation') || key.includes('מיסוי') || key.includes('מס'))
             return <Receipt size={16} className={isLight ? 'text-amber-700' : 'text-amber-400'} />;
-        if (key.includes('financial') || key.includes('finance') || key.includes('פיננסי'))
+            if (key.includes('financial') || key.includes('finance') || key.includes('פיננסי'))
             return <TrendingUp size={16} className={isLight ? 'text-emerald-700' : 'text-emerald-400'} />;
-        if (key.includes('health') || key.includes('healthcare') || key.includes('בריאות'))
+            if (key.includes('health') || key.includes('healthcare') || key.includes('בריאות'))
             return <Stethoscope size={16} className={isLight ? 'text-rose-700' : 'text-rose-400'} />;
-        if (key.includes('legal') || key.includes('estate') || key.includes('משפטי') || key.includes('עיזבון'))
+            if (key.includes('legal') || key.includes('estate') || key.includes('משפטי') || key.includes('עיזבון'))
             return <Scale size={16} className={isLight ? 'text-purple-700' : 'text-purple-400'} />;
-        if (key.includes('housing') || key.includes('property') || key.includes('דיור') || key.includes('נדלן') || key.includes('נדל'))
+            if (key.includes('housing') || key.includes('property') || key.includes('דיור') || key.includes('נדלן') || key.includes('נדל'))
             return <Home size={16} className={isLight ? 'text-orange-700' : 'text-orange-400'} />;
-        if (key.includes('lifestyle') || key.includes('life-style') || key.includes('אורח'))
+            if (key.includes('lifestyle') || key.includes('life-style') || key.includes('אורח'))
             return <Activity size={16} className={isLight ? 'text-pink-700' : 'text-pink-400'} />;
-        if (key.includes('digital') || key.includes('online') || key.includes('דיגיטל'))
+            if (key.includes('digital') || key.includes('online') || key.includes('דיגיטל'))
             return <Laptop size={16} className={isLight ? 'text-slate-700' : 'text-slate-400'} />;
-        return <FileText size={16} className={isLight ? 'text-slate-700' : 'text-slate-400'} />;
+            return <FileText size={16} className={isLight ? 'text-slate-700' : 'text-slate-400'} />;
     };
 
     const sortByPriority = (items) =>
@@ -2467,650 +2464,649 @@ export default function RetirementChecklist({ results, inputs, language, t, aiPr
     // Stable key: prefer AI-provided id, fallback to normalized category+title hash
     const itemKey = (catId, item) => {
         if (item.id && typeof item.id === 'string' && item.id.trim()) return item.id.trim();
-        return `${catId}-${(item.title || '').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9א-ת-]/g, '')}`;
+            return `${catId}-${(item.title || '').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9א-ת-]/g, '')}`;
     };
 
     const toggleChecked = (key) => {
-        setCheckedItems(prev => {
-            const next = new Set(prev);
-            next.has(key) ? next.delete(key) : next.add(key);
-            if (uidRef.current) {
-                setChecklistState(uidRef.current, { checkedItems: [...next] }).catch(err =>
-                    console.error('[Checklist checked save]', err)
-                );
-            }
-            return next;
-        });
+                setCheckedItems(prev => {
+                    const next = new Set(prev);
+                    next.has(key) ? next.delete(key) : next.add(key);
+                    if (uidRef.current) {
+                        setChecklistState(uidRef.current, { checkedItems: [...next] }).catch(err =>
+                            console.error('[Checklist checked save]', err)
+                        );
+                    }
+                    return next;
+                });
     };
 
-    // Total / done counts for progress bar
-    const { totalItems, doneItems } = useMemo(() => {
+            // Total / done counts for progress bar
+            const {totalItems, doneItems} = useMemo(() => {
         const cats = activeCategories
-            ? activeCategories.map(c => ({ id: c.id, items: c.items }))
-            : staticCategories.map(c => ({ id: c.category, items: c.items.filter(i => i.relevant) }));
-        let total = 0, done = 0;
+            ? activeCategories.map(c => ({id: c.id, items: c.items }))
+            : staticCategories.map(c => ({id: c.category, items: c.items.filter(i => i.relevant) }));
+            let total = 0, done = 0;
         cats.forEach(c => c.items.forEach(item => {
-            total++;
+                total++;
             if (checkedItems.has(itemKey(c.id, item))) done++;
         }));
-        return { totalItems: total, doneItems: done };
+            return {totalItems: total, doneItems: done };
     }, [activeCategories, staticCategories, checkedItems]);
 
     const friendlyError = (raw) => {
         const m = (raw || '').toLowerCase();
-        if (m.includes('api key') || m.includes('missing api') || m.includes('unauthorized') || m.includes('401'))
+            if (m.includes('api key') || m.includes('missing api') || m.includes('unauthorized') || m.includes('401'))
             return txt('Missing or invalid API key. Check your settings.', 'מפתח API חסר או לא תקין. בדוק את ההגדרות.');
-        if (m.includes('rate limit') || m.includes('429') || m.includes('quota'))
+            if (m.includes('rate limit') || m.includes('429') || m.includes('quota'))
             return txt('Rate limit reached. Please wait a moment and try again.', 'חריגה ממגבלת קריאות. המתן רגע ונסה שוב.');
-        if (m.includes('timeout') || m.includes('timed out'))
+            if (m.includes('timeout') || m.includes('timed out'))
             return txt('Request timed out. Check your internet connection and try again.', 'הבקשה פגה. בדוק חיבור לאינטרנט ונסה שוב.');
-        if (m.includes('network') || m.includes('fetch') || m.includes('econnrefused'))
+            if (m.includes('network') || m.includes('fetch') || m.includes('econnrefused'))
             return txt('Network error. Check your internet connection.', 'שגיאת רשת. בדוק חיבור לאינטרנט.');
-        if (m.includes('json') || m.includes('parse') || m.includes('syntax'))
+            if (m.includes('json') || m.includes('parse') || m.includes('syntax'))
             return txt('AI returned an invalid response. Please try again.', 'תגובת ה-AI לא תקינה. נסה שוב.');
-        if (m.includes('model') || m.includes('404') || m.includes('not found'))
+            if (m.includes('model') || m.includes('404') || m.includes('not found'))
             return txt('Selected AI model not found. Check your settings.', 'מודל ה-AI שנבחר לא נמצא. בדוק הגדרות.');
-        return txt('Failed to generate insights. Please try again.', 'שגיאה בייצור התובנות. נסה שוב.');
+            return txt('Failed to generate insights. Please try again.', 'שגיאה בייצור התובנות. נסה שוב.');
     };
 
     const txt = (en, he) => isRtl ? he : en;
 
     const tsLabel = (() => {
         if (!aiTimestamp || aiLoading || aiSilentLoading) return null;
-        const mins = Math.round((Date.now() - aiTimestamp) / 60000);
-        if (mins < 1) return txt('Updated just now', 'עודכן זה עתה');
-        if (mins < 60) return txt(`Updated ${mins}m ago`, `עודכן לפני ${mins} דק'`);
-        const hrs = Math.floor(mins / 60);
-        return txt(`Updated ${hrs}h ago`, `עודכן לפני ${hrs} שע'`);
+            const mins = Math.round((Date.now() - aiTimestamp) / 60000);
+            if (mins < 1) return txt('Updated just now', 'עודכן זה עתה');
+            if (mins < 60) return txt(`Updated ${mins}m ago`, `עודכן לפני ${mins} דק'`);
+            const hrs = Math.floor(mins / 60);
+            return txt(`Updated ${hrs}h ago`, `עודכן לפני ${hrs} שע'`);
     })();
 
-    const scrollRef = useRef(null);
+            const scrollRef = useRef(null);
     useLayoutEffect(() => {
         const el = scrollRef.current;
-        if (!el) return;
+            if (!el) return;
         const update = () => {
             const top = el.getBoundingClientRect().top;
             el.style.maxHeight = (window.innerHeight - top - 2) + 'px';
         };
-        update();
-        window.addEventListener('resize', update);
-        window.visualViewport?.addEventListener('resize', update);
+            update();
+            window.addEventListener('resize', update);
+            window.visualViewport?.addEventListener('resize', update);
         return () => {
-            window.removeEventListener('resize', update);
+                window.removeEventListener('resize', update);
             window.visualViewport?.removeEventListener('resize', update);
         };
     });
 
-    return (
-        <div
-            className={`flex flex-col overflow-hidden ${isLight ? 'bg-gray-50' : 'bg-transparent'}`} style={{height:'100%'}}
-            dir={isRtl ? 'rtl' : 'ltr'}
-        >
-            {/* Header summary strip */}
-            <div className={`flex-shrink-0 px-4 py-3 border-b flex items-center gap-3 flex-wrap ${isLight ? 'bg-white border-gray-200' : 'bg-gray-900/80 border-white/10'}`}>
-                <div className="flex items-center gap-2">
-                    <CheckCircle size={16} className="text-green-400" />
-                    <span className={`text-sm font-semibold ${isLight ? 'text-gray-900' : 'text-white'}`}>
-                        {txt('Retirement Planning Checklist', 'רשימת תכנון לפרישה')}
-                    </span>
-                    {aiProvider && aiModel && (
-                        <button
-                            onClick={handleOpenOverview}
-                            title={isRtl ? 'תובנות AI כלליות' : 'AI Overview'}
-                            className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold transition-colors ${isLight ? 'bg-purple-100 text-purple-700 hover:bg-purple-200' : 'bg-purple-500/20 text-purple-300 hover:bg-purple-500/30'}`}
-                        >AI</button>
-                    )}
-                    {totalItems > 0 && <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${isLight ? 'bg-gray-100 text-gray-500' : 'bg-white/10 text-gray-400'}`}>{totalItems} {txt('items', 'סעיפים')}</span>}
-                    {tsLabel && <span className={`text-[10px] ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>{tsLabel}</span>}
-                    {aiSilentLoading && <RefreshCw size={11} className="animate-spin text-purple-400" />}
-                </div>
-                {aiProvider && aiModel && (
-                    <div className="flex items-center gap-1.5">
-                        {isStale && !aiLoading && !aiSilentLoading && (
-                            <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/20 text-amber-400'}`}>
-                                {txt('inputs changed', 'נתונים השתנו')}
-                            </span>
-                        )}
-                        <button
-                            onClick={handleRefresh}
-                            disabled={aiLoading}
-                            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-all ${isStale && !aiLoading ? (isLight ? 'bg-amber-100 text-amber-700 hover:bg-amber-200' : 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30') : (isLight ? 'bg-purple-100 text-purple-700 hover:bg-purple-200' : 'bg-purple-500/20 text-purple-300 hover:bg-purple-500/30')} disabled:opacity-50`}
-                        >
-                            <RefreshCw size={12} className={aiLoading ? 'animate-spin' : ''} />
-                            {aiLoading ? txt('Generating...', 'מייצר...') : txt('Refresh with AI', 'רענן עם AI')}
-                        </button>
-                        {!aiLoading && (
+            return (
+            <div
+                className={`flex flex-col overflow-hidden ${isLight ? 'bg-gray-50' : 'bg-transparent'}`} style={{ height: '100%' }}
+                dir={isRtl ? 'rtl' : 'ltr'}
+            >
+                {/* Header summary strip */}
+                <div className={`flex-shrink-0 px-4 py-3 border-b flex items-center gap-3 flex-wrap ${isLight ? 'bg-white border-gray-200' : 'bg-gray-900/80 border-white/10'}`}>
+                    <div className="flex items-center gap-2">
+                        <CheckCircle size={16} className="text-green-400" />
+                        <span className={`text-sm font-semibold ${isLight ? 'text-gray-900' : 'text-white'}`}>
+                            {txt('Retirement Planning Checklist', 'רשימת תכנון לפרישה')}
+                        </span>
+                        {aiProvider && aiModel && (
                             <button
-                                onClick={handleResetToBase}
-                                title={txt('Reset to base list (removes AI additions)', 'אפס לרשימת בסיס (מסיר תוספות AI)')}
-                                className={`p-1 rounded transition-all opacity-40 hover:opacity-100 ${isLight ? 'text-gray-500 hover:text-blue-600' : 'text-gray-500 hover:text-blue-400'}`}
+                                onClick={handleOpenOverview}
+                                title={isRtl ? 'תובנות AI כלליות' : 'AI Overview'}
+                                className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold transition-colors ${isLight ? 'bg-purple-100 text-purple-700 hover:bg-purple-200' : 'bg-purple-500/20 text-purple-300 hover:bg-purple-500/30'}`}
+                            >AI</button>
+                        )}
+                        {totalItems > 0 && <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${isLight ? 'bg-gray-100 text-gray-500' : 'bg-white/10 text-gray-400'}`}>{totalItems} {txt('items', 'סעיפים')}</span>}
+                        {tsLabel && <span className={`text-[10px] ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>{tsLabel}</span>}
+                        {aiSilentLoading && <RefreshCw size={11} className="animate-spin text-purple-400" />}
+                    </div>
+                    {aiProvider && aiModel && (
+                        <div className="flex items-center gap-1.5">
+                            {isStale && !aiLoading && !aiSilentLoading && (
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/20 text-amber-400'}`}>
+                                    {txt('inputs changed', 'נתונים השתנו')}
+                                </span>
+                            )}
+                            <button
+                                onClick={handleRefresh}
+                                disabled={aiLoading}
+                                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-all ${isStale && !aiLoading ? (isLight ? 'bg-amber-100 text-amber-700 hover:bg-amber-200' : 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30') : (isLight ? 'bg-purple-100 text-purple-700 hover:bg-purple-200' : 'bg-purple-500/20 text-purple-300 hover:bg-purple-500/30')} disabled:opacity-50`}
                             >
-                                <RotateCcw size={12} />
+                                <RefreshCw size={12} className={aiLoading ? 'animate-spin' : ''} />
+                                {aiLoading ? txt('Generating...', 'מייצר...') : txt('Refresh with AI', 'רענן עם AI')}
+                            </button>
+                            {!aiLoading && (
+                                <button
+                                    onClick={handleResetToBase}
+                                    title={txt('Reset to base list (removes AI additions)', 'אפס לרשימת בסיס (מסיר תוספות AI)')}
+                                    className={`p-1 rounded transition-all opacity-40 hover:opacity-100 ${isLight ? 'text-gray-500 hover:text-blue-600' : 'text-gray-500 hover:text-blue-400'}`}
+                                >
+                                    <RotateCcw size={12} />
+                                </button>
+                            )}
+                        </div>
+                    )}
+                    <div className="flex items-center gap-1 ms-auto">
+                        {[
+                            { mode: 'critical', icon: AlertTriangle, count: criticalCount, active: 'bg-red-500 text-white ring-1 ring-red-400', inactive: 'text-red-400 hover:bg-red-500/30', badge: 'bg-red-500', tip: txt('Critical', 'קריטי') },
+                            { mode: 'high', icon: BadgeAlert, count: highCount, active: 'bg-orange-500 text-white ring-1 ring-orange-400', inactive: 'text-orange-400 hover:bg-orange-500/30', badge: 'bg-orange-500', tip: txt('High', 'גבוה') },
+                            { mode: 'new', icon: Zap, count: newCount, active: 'bg-green-500 text-white ring-1 ring-green-400', inactive: 'text-green-400 hover:bg-green-500/30', badge: 'bg-green-500', tip: txt('New', 'חדש') },
+                            { mode: 'hasNote', icon: MessageSquare, count: hasNoteCount, active: 'bg-amber-600 text-white ring-1 ring-amber-500', inactive: 'text-amber-500 hover:bg-amber-500/30', badge: 'bg-amber-600', tip: txt('Notes', 'הערות') },
+                            { mode: 'hasReminder', icon: Bell, count: hasReminderCount, active: 'bg-blue-600 text-white ring-1 ring-blue-500', inactive: 'text-blue-500 hover:bg-blue-500/30', badge: 'bg-blue-600', tip: txt('Reminders', 'תזכורות') },
+                            { mode: 'dismissed', icon: EyeOff, count: dismissedCount, active: 'bg-gray-500 text-white ring-1 ring-gray-400', inactive: 'text-gray-400 hover:bg-gray-500/30', badge: 'bg-gray-500', tip: txt('Dismissed', 'נדחו') },
+                        ].map(({ mode, icon: Icon, count, active, inactive, badge, tip }) => (
+                            <button
+                                key={mode}
+                                onClick={() => { setFilterMode(f => f === mode ? null : mode); setTimingFilter(null); }}
+                                title={`${tip}${count > 0 ? ` (${count})` : ''}`}
+                                className={`relative p-1.5 rounded-lg transition-all ${filterMode === mode ? active : `${isLight ? 'bg-gray-100' : 'bg-white/5'} ${count === 0 ? 'opacity-30 cursor-default' : inactive}`}`}
+                                disabled={count === 0 && filterMode !== mode}
+                            >
+                                <Icon size={13} />
+                                {count > 0 && (
+                                    <span className={`absolute -top-1 -end-1 min-w-[14px] h-[14px] px-0.5 rounded-full text-white text-[9px] font-bold flex items-center justify-center ${filterMode === mode ? 'bg-white/30' : badge}`}>
+                                        {count}
+                                    </span>
+                                )}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
+                {/* Search + timing filters */}
+                <div className={`flex-shrink-0 px-3 py-1.5 border-b flex items-center gap-2 ${isLight ? 'bg-white border-gray-100' : 'bg-gray-900/60 border-white/5'}`}>
+                    {/* Search input */}
+                    <div className={`flex items-center gap-1.5 flex-1 px-2 py-1 rounded-lg ${isLight ? 'bg-gray-100' : 'bg-white/10'}`}>
+                        <Search size={12} className={isLight ? 'text-gray-400 shrink-0' : 'text-gray-500 shrink-0'} />
+                        <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={e => setSearchQuery(e.target.value)}
+                            placeholder={txt('חיפוש…', 'חיפוש…')}
+                            className={`flex-1 bg-transparent text-xs outline-none placeholder:text-gray-400 min-w-0 ${isLight ? 'text-gray-800' : 'text-white'}`}
+                            dir={isRtl ? 'rtl' : 'ltr'}
+                        />
+                        {searchQuery && (
+                            <button onClick={() => setSearchQuery('')} className={isLight ? 'text-gray-400 hover:text-gray-600' : 'text-gray-500 hover:text-gray-300'}>
+                                <X size={12} />
                             </button>
                         )}
+                    </div>
+                    {/* Timing badges */}
+                    <div className="flex items-center gap-1 shrink-0">
+                        {[
+                            { key: 'overdue', label: 'באיחור', color: timingFilter === 'overdue' ? 'bg-red-500 text-white' : (isLight ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-red-500/15 text-red-400 hover:bg-red-500/25') },
+                            { key: 'urgent', label: 'דחוף', color: timingFilter === 'urgent' ? 'bg-amber-500 text-white' : (isLight ? 'bg-amber-50 text-amber-600 hover:bg-amber-100' : 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25') },
+                            { key: 'soon', label: 'בקרוב', color: timingFilter === 'soon' ? 'bg-yellow-500 text-white' : (isLight ? 'bg-yellow-50 text-yellow-600 hover:bg-yellow-100' : 'bg-yellow-500/15 text-yellow-400 hover:bg-yellow-500/25') },
+                            { key: 'ongoing', label: 'שוטף', color: timingFilter === 'ongoing' ? 'bg-blue-500 text-white' : (isLight ? 'bg-blue-50 text-blue-600 hover:bg-blue-100' : 'bg-blue-500/15 text-blue-400 hover:bg-blue-500/25') },
+                        ].map(({ key, label, color }) => {
+                            const count = timingCounts[key];
+                            if (count === 0 && timingFilter !== key) return null;
+                            return (
+                                <button
+                                    key={key}
+                                    onClick={() => { setTimingFilter(f => f === key ? null : key); setFilterMode(null); }}
+                                    className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium transition-all ${color}`}
+                                >
+                                    {label}
+                                    {count > 0 && <span className={`text-[9px] font-bold ${timingFilter === key ? 'opacity-75' : ''}`}>{count}</span>}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+
+                {/* Progress bar */}
+                {totalItems > 0 && (
+                    <div className={`flex-shrink-0 px-4 py-2 border-b ${isLight ? 'bg-white border-gray-100' : 'bg-gray-900/60 border-white/5'}`}>
+                        <div className="flex items-center gap-3">
+                            <div className={`flex-1 h-1.5 rounded-full overflow-hidden ${isLight ? 'bg-gray-200' : 'bg-white/10'}`}>
+                                <div
+                                    className="h-full rounded-full bg-green-500 transition-all duration-500"
+                                    style={{ width: `${totalItems ? (doneItems / totalItems) * 100 : 0}%` }}
+                                />
+                            </div>
+                            <button
+                                onClick={() => setFilterMode(f => f === 'done' ? null : 'done')}
+                                className={`text-[11px] font-medium shrink-0 rounded px-1 -mx-1 transition-colors ${filterMode === 'done' ? (isLight ? 'bg-green-100 text-green-700' : 'bg-green-500/20 text-green-400') : (isLight ? 'text-gray-500 hover:text-green-600' : 'text-gray-400 hover:text-green-400')}`}
+                            >
+                                {doneItems}/{totalItems} {txt('done', 'טופל')}
+                            </button>
+                        </div>
                     </div>
                 )}
-                <div className="flex items-center gap-1 ms-auto">
-                    {[
-                        { mode: 'critical', icon: AlertTriangle, count: criticalCount, active: 'bg-red-500 text-white ring-1 ring-red-400', inactive: 'text-red-400 hover:bg-red-500/30', badge: 'bg-red-500', tip: txt('Critical', 'קריטי') },
-                        { mode: 'high',     icon: BadgeAlert,    count: highCount,     active: 'bg-orange-500 text-white ring-1 ring-orange-400', inactive: 'text-orange-400 hover:bg-orange-500/30', badge: 'bg-orange-500', tip: txt('High', 'גבוה') },
-                        { mode: 'new',      icon: Zap,           count: newCount,      active: 'bg-green-500 text-white ring-1 ring-green-400',  inactive: 'text-green-400 hover:bg-green-500/30',  badge: 'bg-green-500',  tip: txt('New', 'חדש') },
-                        { mode: 'hasNote',  icon: MessageSquare, count: hasNoteCount,  active: 'bg-amber-600 text-white ring-1 ring-amber-500',  inactive: 'text-amber-500 hover:bg-amber-500/30',  badge: 'bg-amber-600',  tip: txt('Notes', 'הערות') },
-                        { mode: 'hasReminder', icon: Bell,       count: hasReminderCount, active: 'bg-blue-600 text-white ring-1 ring-blue-500', inactive: 'text-blue-500 hover:bg-blue-500/30',    badge: 'bg-blue-600',   tip: txt('Reminders', 'תזכורות') },
-                        { mode: 'dismissed',icon: EyeOff,        count: dismissedCount,active: 'bg-gray-500 text-white ring-1 ring-gray-400',    inactive: 'text-gray-400 hover:bg-gray-500/30',    badge: 'bg-gray-500',   tip: txt('Dismissed', 'נדחו') },
-                    ].map(({ mode, icon: Icon, count, active, inactive, badge, tip }) => (
-                        <button
-                            key={mode}
-                            onClick={() => { setFilterMode(f => f === mode ? null : mode); setTimingFilter(null); }}
-                            title={`${tip}${count > 0 ? ` (${count})` : ''}`}
-                            className={`relative p-1.5 rounded-lg transition-all ${filterMode === mode ? active : `${isLight ? 'bg-gray-100' : 'bg-white/5'} ${count === 0 ? 'opacity-30 cursor-default' : inactive}`}`}
-                            disabled={count === 0 && filterMode !== mode}
-                        >
-                            <Icon size={13} />
-                            {count > 0 && (
-                                <span className={`absolute -top-1 -end-1 min-w-[14px] h-[14px] px-0.5 rounded-full text-white text-[9px] font-bold flex items-center justify-center ${filterMode === mode ? 'bg-white/30' : badge}`}>
-                                    {count}
-                                </span>
-                            )}
-                        </button>
-                    ))}
-                </div>
-            </div>
 
-            {/* Search + timing filters */}
-            <div className={`flex-shrink-0 px-3 py-1.5 border-b flex items-center gap-2 ${isLight ? 'bg-white border-gray-100' : 'bg-gray-900/60 border-white/5'}`}>
-                {/* Search input */}
-                <div className={`flex items-center gap-1.5 flex-1 px-2 py-1 rounded-lg ${isLight ? 'bg-gray-100' : 'bg-white/10'}`}>
-                    <Search size={12} className={isLight ? 'text-gray-400 shrink-0' : 'text-gray-500 shrink-0'} />
-                    <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={e => setSearchQuery(e.target.value)}
-                        placeholder={txt('חיפוש…', 'חיפוש…')}
-                        className={`flex-1 bg-transparent text-xs outline-none placeholder:text-gray-400 min-w-0 ${isLight ? 'text-gray-800' : 'text-white'}`}
-                        dir={isRtl ? 'rtl' : 'ltr'}
-                    />
-                    {searchQuery && (
-                        <button onClick={() => setSearchQuery('')} className={isLight ? 'text-gray-400 hover:text-gray-600' : 'text-gray-500 hover:text-gray-300'}>
-                            <X size={12} />
-                        </button>
-                    )}
-                </div>
-                {/* Timing badges */}
-                <div className="flex items-center gap-1 shrink-0">
-                    {[
-                        { key: 'overdue', label: 'באיחור', color: timingFilter === 'overdue' ? 'bg-red-500 text-white' : (isLight ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-red-500/15 text-red-400 hover:bg-red-500/25') },
-                        { key: 'urgent',  label: 'דחוף',   color: timingFilter === 'urgent'  ? 'bg-amber-500 text-white' : (isLight ? 'bg-amber-50 text-amber-600 hover:bg-amber-100' : 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25') },
-                        { key: 'soon',    label: 'בקרוב',  color: timingFilter === 'soon'    ? 'bg-yellow-500 text-white' : (isLight ? 'bg-yellow-50 text-yellow-600 hover:bg-yellow-100' : 'bg-yellow-500/15 text-yellow-400 hover:bg-yellow-500/25') },
-                        { key: 'ongoing', label: 'שוטף',   color: timingFilter === 'ongoing' ? 'bg-blue-500 text-white' : (isLight ? 'bg-blue-50 text-blue-600 hover:bg-blue-100' : 'bg-blue-500/15 text-blue-400 hover:bg-blue-500/25') },
-                    ].map(({ key, label, color }) => {
-                        const count = timingCounts[key];
-                        if (count === 0 && timingFilter !== key) return null;
-                        return (
-                            <button
-                                key={key}
-                                onClick={() => { setTimingFilter(f => f === key ? null : key); setFilterMode(null); }}
-                                className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium transition-all ${color}`}
-                            >
-                                {label}
-                                {count > 0 && <span className={`text-[9px] font-bold ${timingFilter === key ? 'opacity-75' : ''}`}>{count}</span>}
-                            </button>
-                        );
-                    })}
-                </div>
-            </div>
+                {/* Scrollable content - dir=ltr forces scrollbar to right side even in RTL mode */}
+                <div ref={scrollRef} className="overflow-y-auto custom-scrollbar scrollbar-right" dir="ltr">
+                    <div dir={isRtl ? 'rtl' : 'ltr'}>
 
-            {/* Progress bar */}
-            {totalItems > 0 && (
-                <div className={`flex-shrink-0 px-4 py-2 border-b ${isLight ? 'bg-white border-gray-100' : 'bg-gray-900/60 border-white/5'}`}>
-                    <div className="flex items-center gap-3">
-                        <div className={`flex-1 h-1.5 rounded-full overflow-hidden ${isLight ? 'bg-gray-200' : 'bg-white/10'}`}>
-                            <div
-                                className="h-full rounded-full bg-green-500 transition-all duration-500"
-                                style={{ width: `${totalItems ? (doneItems / totalItems) * 100 : 0}%` }}
-                            />
+                        {/* Disclaimer */}
+                        <div className={`mx-4 mt-3 mb-1 flex items-start gap-2 text-[11px] p-2 rounded-lg ${isLight ? 'bg-blue-50 text-blue-700 border border-blue-100' : 'bg-blue-500/10 text-blue-300 border border-blue-500/20'}`}>
+                            <Info size={13} className="shrink-0 mt-0.5" />
+                            <span>{txt(
+                                'This checklist covers key planning areas for retirement in Israel. Items are personalized based on your inputs. Always consult qualified professionals (financial advisor, tax advisor, lawyer) for your specific situation.',
+                                'רשימה זו מכסה תחומי תכנון מרכזיים לפרישה בישראל. הפריטים מותאמים אישית על בסיס הנתונים שלך. תמיד התייעצו עם אנשי מקצוע מוסמכים (יועץ פיננסי, יועץ מס, עורך דין) עבור המצב הספציפי שלך.'
+                            )}</span>
                         </div>
-                        <button
-                            onClick={() => setFilterMode(f => f === 'done' ? null : 'done')}
-                            className={`text-[11px] font-medium shrink-0 rounded px-1 -mx-1 transition-colors ${filterMode === 'done' ? (isLight ? 'bg-green-100 text-green-700' : 'bg-green-500/20 text-green-400') : (isLight ? 'text-gray-500 hover:text-green-600' : 'text-gray-400 hover:text-green-400')}`}
-                        >
-                            {doneItems}/{totalItems} {txt('done', 'טופל')}
-                        </button>
-                    </div>
-                </div>
-            )}
 
-            {/* Scrollable content - dir=ltr forces scrollbar to right side even in RTL mode */}
-            <div ref={scrollRef} className="overflow-y-auto custom-scrollbar scrollbar-right" dir="ltr">
-            <div dir={isRtl ? 'rtl' : 'ltr'}>
-
-            {/* Disclaimer */}
-            <div className={`mx-4 mt-3 mb-1 flex items-start gap-2 text-[11px] p-2 rounded-lg ${isLight ? 'bg-blue-50 text-blue-700 border border-blue-100' : 'bg-blue-500/10 text-blue-300 border border-blue-500/20'}`}>
-                <Info size={13} className="shrink-0 mt-0.5" />
-                <span>{txt(
-                    'This checklist covers key planning areas for retirement in Israel. Items are personalized based on your inputs. Always consult qualified professionals (financial advisor, tax advisor, lawyer) for your specific situation.',
-                    'רשימה זו מכסה תחומי תכנון מרכזיים לפרישה בישראל. הפריטים מותאמים אישית על בסיס הנתונים שלך. תמיד התייעצו עם אנשי מקצוע מוסמכים (יועץ פיננסי, יועץ מס, עורך דין) עבור המצב הספציפי שלך.'
-                )}</span>
-            </div>
-
-            {/* First-load skeleton while AI generates */}
-            {!aiData && showAiSilentLoadingSpinner && (
-                <div className="flex flex-col items-center justify-center gap-3 py-16 px-8">
-                    <RefreshCw size={28} className="animate-spin text-purple-400" />
-                    <span className={`text-sm ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
-                        {txt('Generating personalized insights...', 'מייצר תובנות מותאמות אישית...')}
-                    </span>
-                </div>
-            )}
-
-            {/* AI error */}
-            {aiError && (
-                <div className={`mx-4 mt-3 mb-1 rounded-lg border p-3 ${isLight ? 'bg-red-50 border-red-200' : 'bg-red-500/10 border-red-500/20'}`}>
-                    <div className="flex items-center gap-2 mb-1">
-                        <AlertTriangle size={14} className="text-red-400 shrink-0" />
-                        <span className={`text-xs font-semibold ${isLight ? 'text-red-700' : 'text-red-400'}`}>
-                            {txt('Error generating insights', 'שגיאה בייצור תובנות')}
-                        </span>
-                    </div>
-                    <p className={`text-xs ${isLight ? 'text-red-600' : 'text-red-300'}`}>
-                        {friendlyError(aiError)}
-                    </p>
-                    <button
-                        onClick={handleRefresh}
-                        className={`mt-2 text-xs font-medium underline ${isLight ? 'text-red-700' : 'text-red-400'}`}
-                    >
-                        {txt('Try again', 'נסה שוב')}
-                    </button>
-                </div>
-            )}
-
-            {/* Search results */}
-            {searchResults && (
-                <div className="p-4 space-y-2">
-                    <div className={`text-xs font-semibold mb-3 flex items-center gap-2 ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
-                        <Search size={13} />
-                        {searchResults.length > 0
-                            ? txt(`${searchResults.length} result${searchResults.length !== 1 ? 's' : ''} for "${searchQuery}"`, `${searchResults.length} תוצאות עבור "${searchQuery}"`)
-                            : txt(`No results for "${searchQuery}"`, `אין תוצאות עבור "${searchQuery}"`)}
-                    </div>
-                    {searchResults.map(({ categoryTitle, categoryEmoji, categoryIcon: CatIcon, catId, item }) => {
-                        const key = itemKey(catId || categoryTitle, item);
-                        return (
-                            <ChecklistItem
-                                key={key}
-                                item={item}
-                                uid={uid}
-                                isLight={isLight}
-                                language={language}
-                                inputs={inputs}
-                                isExpanded={expandedItems.has(key)}
-                                onToggle={() => toggleItem(key)}
-                                checked={checkedItems.has(key)}
-                                onCheck={() => toggleChecked(key)}
-                                onConfirmRemove={() => handleConfirmRemove(catId, item.id)}
-                                onKeepItem={() => handleKeepItem(catId, item.id)}
-                                isNew={newItemIds.has(item.id) && !seenNewIds.has(item.id)}
-                                onSeen={() => setSeenNewIds(prev => new Set([...prev, item.id]))}
-                                onKeepNew={() => handleKeepNewItem(item.id)}
-                                onDismissNew={() => handleDismissNewItem(catId, item.id)}
-                                onManualRemove={() => handleManualRemove(catId, item.id)}
-                                onChangeItem={(updated, options) => handleChangeItem(catId, updated, options)}
-                                categoryTitle={categoryTitle}
-                                categoryEmoji={categoryEmoji}
-                                categoryIcon={CatIcon}
-                                results={results}
-                                aiProvider={aiProvider}
-                                aiModel={aiModel}
-                                apiKeyOverride={apiKeyOverride}
-                                aiExplanation={aiExplanations[item.id]}
-                                onSetAiExplanation={handleSetAiExplanation}
-                                isLocked={keptItemIds.has(item.id)}
-                                onToggleLock={handleToggleLock}
-                            />
-                        );
-                    })}
-                </div>
-            )}
-
-            {/* Filtered flat list */}
-            {!searchResults && filteredItems && (
-                <div className="p-4 space-y-2">
-                    <div className={`text-xs font-semibold mb-3 flex items-center gap-2 ${
-                        filterMode === 'critical' ? 'text-red-400' :
-                        filterMode === 'high' ? 'text-orange-400' :
-                        filterMode === 'new' ? 'text-green-400' :
-                        filterMode === 'hasNote' ? 'text-amber-500' :
-                        filterMode === 'hasReminder' ? 'text-blue-500' :
-                        filterMode === 'done' ? 'text-green-500' :
-                        'text-amber-400'
-                    }`}>
-                        {filterMode === 'critical' ? <AlertTriangle size={13} /> :
-                         filterMode === 'high' ? <BadgeAlert size={13} /> :
-                         filterMode === 'new' ? <Zap size={13} /> :
-                         filterMode === 'hasNote' ? <MessageSquare size={13} /> :
-                         filterMode === 'hasReminder' ? <Bell size={13} /> :
-                         filterMode === 'done' ? <CheckCircle size={13} /> :
-                         <AlertTriangle size={13} />}
-                        {filterMode === 'critical' ? txt(`${filteredItems.length} Critical Items`, `${filteredItems.length} פריטים קריטיים`) :
-                         filterMode === 'high' ? txt(`${filteredItems.length} High Priority Items`, `${filteredItems.length} פריטים בעדיפות גבוהה`) :
-                         filterMode === 'new' ? txt(`${filteredItems.length} New Items`, `${filteredItems.length} פריטים חדשים`) :
-                         filterMode === 'hasNote' ? txt(`${filteredItems.length} Items with Notes`, `${filteredItems.length} פריטים עם הערות`) :
-                         filterMode === 'hasReminder' ? txt(`${filteredItems.length} Items with Reminders`, `${filteredItems.length} פריטים עם תזכורות`) :
-                         filterMode === 'done' ? txt(`${filteredItems.length} Handled Items`, `${filteredItems.length} פריטים טופלו`) :
-                         txt(`${filteredItems.length} Items for Review`, `${filteredItems.length} פריטים לבדיקה`)}
-                    </div>
-                    {filteredItems.map(({ categoryTitle, categoryEmoji, categoryIcon: CatIcon, catId, item }) => {
-                        const key = itemKey(catId || categoryTitle, item);
-                        return (
-                                                    <ChecklistItem
-                                                        key={key}
-                                                        item={item}
-                                                        uid={uid}
-                                                        isLight={isLight}
-                                                        language={language}
-                                                        inputs={inputs}
-                                                        isExpanded={expandedItems.has(key)}
-                                                        onToggle={() => toggleItem(key)}
-                                checked={checkedItems.has(key)}
-                                onCheck={() => toggleChecked(key)}
-                                onConfirmRemove={() => handleConfirmRemove(catId, item.id)}
-                                onKeepItem={() => handleKeepItem(catId, item.id)}
-                                isNew={newItemIds.has(item.id) && !seenNewIds.has(item.id)}
-                                onSeen={() => setSeenNewIds(prev => new Set([...prev, item.id]))}
-                                onKeepNew={() => handleKeepNewItem(item.id)}
-                                onDismissNew={() => handleDismissNewItem(catId, item.id)}
-                                onManualRemove={() => handleManualRemove(catId, item.id)}
-                                onChangeItem={(updated, options) => handleChangeItem(catId, updated, options)}
-                                categoryTitle={categoryTitle}
-                                categoryEmoji={categoryEmoji}
-                                categoryIcon={CatIcon}
-                                results={results}
-                                aiProvider={aiProvider}
-                                aiModel={aiModel}
-                                apiKeyOverride={apiKeyOverride}
-                                aiExplanation={aiExplanations[item.id]}
-                                onSetAiExplanation={handleSetAiExplanation}
-                                isLocked={keptItemIds.has(item.id)}
-                                onToggleLock={handleToggleLock}
-                            />
-                        );
-                    })}
-                </div>
-            )}
-
-            {/* Dismissed items panel */}
-            {!searchResults && filterMode === 'dismissed' && (
-                <div className="p-4 space-y-2">
-                    <div className={`text-xs font-semibold mb-3 flex items-center gap-2 ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
-                        <EyeOff size={13} />
-                        {txt(`${dismissedItems.length} dismissed item${dismissedItems.length !== 1 ? 's' : ''}`, `${dismissedItems.length} פריטים שנדחו`)}
-                    </div>
-                    {dismissedItems.map(({ id, catId, categoryTitle, item }) => {
-                        const p = PRIORITIES[item.priority] || PRIORITIES.medium;
-                        return (
-                            <div key={id} className={`rounded-xl ring-1 overflow-hidden ${isLight ? 'ring-gray-200 bg-white opacity-70' : 'ring-white/10 bg-white/5 opacity-60'}`}>
-                                <div className="flex items-center gap-3 p-3">
-                                    <div className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold text-white ${p.color}`}>
-                                        {p[isRtl ? 'he' : 'en'].toUpperCase()}
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <div className={`text-xs font-semibold line-through ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>{item.title}</div>
-                                        <div className={`text-[11px] mt-0.5 ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>{categoryTitle}</div>
-                                    </div>
-                                    <button
-                                        onClick={() => handleRestoreItem(id)}
-                                        title={txt('Restore to list', 'החזר לרשימה')}
-                                        className={`shrink-0 flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-all ${isLight ? 'bg-blue-100 text-blue-700 hover:bg-blue-200' : 'bg-blue-500/20 text-blue-400 hover:bg-blue-500/30'}`}
-                                    >
-                                        <Undo2 size={11} />
-                                        {txt('Restore', 'שחזר')}
-                                    </button>
-                                    <button
-                                        onClick={() => handlePermanentDelete(id)}
-                                        title={txt('Delete permanently (AI may re-add)', 'מחק לצמיתות (AI יוכל להוסיף שוב)')}
-                                        className={`shrink-0 p-1.5 rounded transition-all ${isLight ? 'text-gray-400 hover:text-red-600 hover:bg-red-50' : 'text-gray-600 hover:text-red-400 hover:bg-red-500/10'}`}
-                                    >
-                                        <Trash2 size={13} />
-                                    </button>
-                                </div>
+                        {/* First-load skeleton while AI generates */}
+                        {!aiData && showAiSilentLoadingSpinner && (
+                            <div className="flex flex-col items-center justify-center gap-3 py-16 px-8">
+                                <RefreshCw size={28} className="animate-spin text-purple-400" />
+                                <span className={`text-sm ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
+                                    {txt('Generating personalized insights...', 'מייצר תובנות מותאמות אישית...')}
+                                </span>
                             </div>
-                        );
-                    })}
-                </div>
-            )}
+                        )}
 
-            {/* Categories */}
-            {!searchResults && filterMode !== 'dismissed' && !filteredItems && !(!aiData && aiSilentLoading) && <div className="p-4 space-y-3">
-                {(activeCategories
-                    ? [...activeCategories].sort((a, b) => {
-                        const critA = a.items.filter(i => i.priority === 'critical').length;
-                        const critB = b.items.filter(i => i.priority === 'critical').length;
-                        if (critB !== critA) return critB - critA;
-                        const highA = a.items.filter(i => i.priority === 'high').length;
-                        const highB = b.items.filter(i => i.priority === 'high').length;
-                        return highB - highA;
-                    }).map(cat => {
-                        const c = (isLight ? LIGHT_COLOR_MAP : COLOR_MAP).blue;
-                        const isOpen = expandedCategories.has(cat.id);
-                        const criticals = cat.items.filter(i => i.priority === 'critical').length;
-                        const highs = cat.items.filter(i => i.priority === 'high').length;
-                        const notes = cat.items.filter(i => i.note?.trim()).length;
-                        const reminders = cat.items.filter(i => i.reminder?.date).length;
-                        return (
-                            <div key={cat.id} className={`rounded-xl ring-1 overflow-hidden ${c.ring} ${isLight ? 'bg-white' : 'bg-white/5'}`}>
-                                <button
-                                    onClick={() => toggleCategory(cat.id)}
-                                    className={`w-full flex items-center gap-3 p-3 text-start transition-colors ${isLight ? 'hover:bg-gray-50' : 'hover:bg-white/5'}`}
-                                >
-                                    <div className={`p-1.5 rounded-lg ${isLight ? 'bg-blue-50' : 'bg-blue-500/10'}`}>
-                                        {categoryIcon(cat)}
-                                    </div>
-                                    <span className={`text-sm font-semibold flex-1 ${isLight ? 'text-gray-900' : 'text-white'}`}>
-                                        {getCategoryTitle(cat, language)} <span className="font-normal opacity-60">({cat.items.length})</span>
+                        {/* AI error */}
+                        {aiError && (
+                            <div className={`mx-4 mt-3 mb-1 rounded-lg border p-3 ${isLight ? 'bg-red-50 border-red-200' : 'bg-red-500/10 border-red-500/20'}`}>
+                                <div className="flex items-center gap-2 mb-1">
+                                    <AlertTriangle size={14} className="text-red-400 shrink-0" />
+                                    <span className={`text-xs font-semibold ${isLight ? 'text-red-700' : 'text-red-400'}`}>
+                                        {txt('Error generating insights', 'שגיאה בייצור תובנות')}
                                     </span>
-                                    <div className="flex items-center gap-1.5">
-                                        {notes > 0 && (
-                                            <span className={`flex items-center gap-0.5 text-[10px] px-1 py-0.5 rounded ${isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/20 text-amber-400'}`} title={language === 'he' ? 'הערות' : 'Notes'}>
-                                                <MessageSquare size={10} />
-                                                {notes}
-                                            </span>
-                                        )}
-                                        {reminders > 0 && (
-                                            <span className={`flex items-center gap-0.5 text-[10px] px-1 py-0.5 rounded ${isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/20 text-blue-400'}`} title={language === 'he' ? 'תזכורות' : 'Reminders'}>
-                                                <Bell size={10} />
-                                                {reminders}
-                                            </span>
-                                        )}
-                                        {criticals > 0 && <span className="w-4 h-4 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">{criticals}</span>}
-                                        {highs > 0 && <span className="w-4 h-4 rounded-full bg-orange-500 text-white text-[9px] font-bold flex items-center justify-center">{highs}</span>}
-                                        {isOpen ? <ChevronDown size={14} className={isLight ? 'text-gray-400' : 'text-gray-500'} /> : <ChevronRight size={14} className={isLight ? 'text-gray-400' : 'text-gray-500'} />}
-                                    </div>
+                                </div>
+                                <p className={`text-xs ${isLight ? 'text-red-600' : 'text-red-300'}`}>
+                                    {friendlyError(aiError)}
+                                </p>
+                                <button
+                                    onClick={handleRefresh}
+                                    className={`mt-2 text-xs font-medium underline ${isLight ? 'text-red-700' : 'text-red-400'}`}
+                                >
+                                    {txt('Try again', 'נסה שוב')}
                                 </button>
-                                {isOpen && (
-                                    <div className={`px-3 pb-3 space-y-2 border-t ${isLight ? 'border-gray-100' : 'border-white/5'}`}>
-                                        <div className="pt-2 space-y-2">
-                                            {sortByPriority(cat.items).map((item, idx) => {
-                                                const normalizedItem = { ...item, id: item.id || `${cat.id}-${idx}`, desc: item.description, relevant: true };
-                                                const key = itemKey(cat.id, normalizedItem);
-                                                return (
-                                                    <ChecklistItem
-                                                        key={normalizedItem.id}
-                                                        item={normalizedItem}
-                                                        uid={uid}
-                                                        isLight={isLight}
-                                                        language={language}
-                                                        inputs={inputs}
-                                                        isExpanded={expandedItems.has(normalizedItem.id)}
-                                                        onToggle={() => toggleItem(normalizedItem.id)}
-                                                        checked={checkedItems.has(key)}
-                                                        onCheck={() => toggleChecked(key)}
-                                                        onConfirmRemove={() => handleConfirmRemove(cat.id, normalizedItem.id)}
-                                                        onKeepItem={() => handleKeepItem(cat.id, normalizedItem.id)}
-                                                        isNew={newItemIds.has(normalizedItem.id) && !seenNewIds.has(normalizedItem.id)}
-                                                        onSeen={() => setSeenNewIds(prev => new Set([...prev, normalizedItem.id]))}
-                                                        onKeepNew={() => handleKeepNewItem(normalizedItem.id)}
-                                                        onDismissNew={() => handleDismissNewItem(cat.id, normalizedItem.id)}
-                                                        onManualRemove={() => handleManualRemove(cat.id, normalizedItem.id)}
-                                                        onChangeItem={(updated, options) => handleChangeItem(cat.id, updated, options)}
-                                                        results={results}
-                                                        aiProvider={aiProvider}
-                                                        aiModel={aiModel}
-                                                        apiKeyOverride={apiKeyOverride}
-                                                        aiExplanation={aiExplanations[normalizedItem.id]}
-                                                        onSetAiExplanation={handleSetAiExplanation}
-                                                        isLocked={keptItemIds.has(normalizedItem.id)}
-                                                        onToggleLock={handleToggleLock}
-                                                    />
-                                                );
-                                            })}
+                            </div>
+                        )}
+
+                        {/* Search results */}
+                        {searchResults && (
+                            <div className="p-4 space-y-2">
+                                <div className={`text-xs font-semibold mb-3 flex items-center gap-2 ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
+                                    <Search size={13} />
+                                    {searchResults.length > 0
+                                        ? txt(`${searchResults.length} result${searchResults.length !== 1 ? 's' : ''} for "${searchQuery}"`, `${searchResults.length} תוצאות עבור "${searchQuery}"`)
+                                        : txt(`No results for "${searchQuery}"`, `אין תוצאות עבור "${searchQuery}"`)}
+                                </div>
+                                {searchResults.map(({ categoryTitle, categoryEmoji, categoryIcon: CatIcon, catId, item }) => {
+                                    const key = itemKey(catId || categoryTitle, item);
+                                    return (
+                                        <ChecklistItem
+                                            key={key}
+                                            item={item}
+                                            uid={uid}
+                                            isLight={isLight}
+                                            language={language}
+                                            inputs={inputs}
+                                            isExpanded={expandedItems.has(key)}
+                                            onToggle={() => toggleItem(key)}
+                                            checked={checkedItems.has(key)}
+                                            onCheck={() => toggleChecked(key)}
+                                            onConfirmRemove={() => handleConfirmRemove(catId, item.id)}
+                                            onKeepItem={() => handleKeepItem(catId, item.id)}
+                                            isNew={newItemIds.has(item.id) && !seenNewIds.has(item.id)}
+                                            onSeen={() => setSeenNewIds(prev => new Set([...prev, item.id]))}
+                                            onKeepNew={() => handleKeepNewItem(item.id)}
+                                            onDismissNew={() => handleDismissNewItem(catId, item.id)}
+                                            onManualRemove={() => handleManualRemove(catId, item.id)}
+                                            onChangeItem={(updated, options) => handleChangeItem(catId, updated, options)}
+                                            categoryTitle={categoryTitle}
+                                            categoryEmoji={categoryEmoji}
+                                            categoryIcon={CatIcon}
+                                            results={results}
+                                            aiProvider={aiProvider}
+                                            aiModel={aiModel}
+                                            apiKeyOverride={apiKeyOverride}
+                                            aiExplanation={aiExplanations[item.id]}
+                                            onSetAiExplanation={handleSetAiExplanation}
+                                            isLocked={keptItemIds.has(item.id)}
+                                            onToggleLock={handleToggleLock}
+                                        />
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {/* Filtered flat list */}
+                        {!searchResults && filteredItems && (
+                            <div className="p-4 space-y-2">
+                                <div className={`text-xs font-semibold mb-3 flex items-center gap-2 ${filterMode === 'critical' ? 'text-red-400' :
+                                        filterMode === 'high' ? 'text-orange-400' :
+                                            filterMode === 'new' ? 'text-green-400' :
+                                                filterMode === 'hasNote' ? 'text-amber-500' :
+                                                    filterMode === 'hasReminder' ? 'text-blue-500' :
+                                                        filterMode === 'done' ? 'text-green-500' :
+                                                            'text-amber-400'
+                                    }`}>
+                                    {filterMode === 'critical' ? <AlertTriangle size={13} /> :
+                                        filterMode === 'high' ? <BadgeAlert size={13} /> :
+                                            filterMode === 'new' ? <Zap size={13} /> :
+                                                filterMode === 'hasNote' ? <MessageSquare size={13} /> :
+                                                    filterMode === 'hasReminder' ? <Bell size={13} /> :
+                                                        filterMode === 'done' ? <CheckCircle size={13} /> :
+                                                            <AlertTriangle size={13} />}
+                                    {filterMode === 'critical' ? txt(`${filteredItems.length} Critical Items`, `${filteredItems.length} פריטים קריטיים`) :
+                                        filterMode === 'high' ? txt(`${filteredItems.length} High Priority Items`, `${filteredItems.length} פריטים בעדיפות גבוהה`) :
+                                            filterMode === 'new' ? txt(`${filteredItems.length} New Items`, `${filteredItems.length} פריטים חדשים`) :
+                                                filterMode === 'hasNote' ? txt(`${filteredItems.length} Items with Notes`, `${filteredItems.length} פריטים עם הערות`) :
+                                                    filterMode === 'hasReminder' ? txt(`${filteredItems.length} Items with Reminders`, `${filteredItems.length} פריטים עם תזכורות`) :
+                                                        filterMode === 'done' ? txt(`${filteredItems.length} Handled Items`, `${filteredItems.length} פריטים טופלו`) :
+                                                            txt(`${filteredItems.length} Items for Review`, `${filteredItems.length} פריטים לבדיקה`)}
+                                </div>
+                                {filteredItems.map(({ categoryTitle, categoryEmoji, categoryIcon: CatIcon, catId, item }) => {
+                                    const key = itemKey(catId || categoryTitle, item);
+                                    return (
+                                        <ChecklistItem
+                                            key={key}
+                                            item={item}
+                                            uid={uid}
+                                            isLight={isLight}
+                                            language={language}
+                                            inputs={inputs}
+                                            isExpanded={expandedItems.has(key)}
+                                            onToggle={() => toggleItem(key)}
+                                            checked={checkedItems.has(key)}
+                                            onCheck={() => toggleChecked(key)}
+                                            onConfirmRemove={() => handleConfirmRemove(catId, item.id)}
+                                            onKeepItem={() => handleKeepItem(catId, item.id)}
+                                            isNew={newItemIds.has(item.id) && !seenNewIds.has(item.id)}
+                                            onSeen={() => setSeenNewIds(prev => new Set([...prev, item.id]))}
+                                            onKeepNew={() => handleKeepNewItem(item.id)}
+                                            onDismissNew={() => handleDismissNewItem(catId, item.id)}
+                                            onManualRemove={() => handleManualRemove(catId, item.id)}
+                                            onChangeItem={(updated, options) => handleChangeItem(catId, updated, options)}
+                                            categoryTitle={categoryTitle}
+                                            categoryEmoji={categoryEmoji}
+                                            categoryIcon={CatIcon}
+                                            results={results}
+                                            aiProvider={aiProvider}
+                                            aiModel={aiModel}
+                                            apiKeyOverride={apiKeyOverride}
+                                            aiExplanation={aiExplanations[item.id]}
+                                            onSetAiExplanation={handleSetAiExplanation}
+                                            isLocked={keptItemIds.has(item.id)}
+                                            onToggleLock={handleToggleLock}
+                                        />
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {/* Dismissed items panel */}
+                        {!searchResults && filterMode === 'dismissed' && (
+                            <div className="p-4 space-y-2">
+                                <div className={`text-xs font-semibold mb-3 flex items-center gap-2 ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
+                                    <EyeOff size={13} />
+                                    {txt(`${dismissedItems.length} dismissed item${dismissedItems.length !== 1 ? 's' : ''}`, `${dismissedItems.length} פריטים שנדחו`)}
+                                </div>
+                                {dismissedItems.map(({ id, catId, categoryTitle, item }) => {
+                                    const p = PRIORITIES[item.priority] || PRIORITIES.medium;
+                                    return (
+                                        <div key={id} className={`rounded-xl ring-1 overflow-hidden ${isLight ? 'ring-gray-200 bg-white opacity-70' : 'ring-white/10 bg-white/5 opacity-60'}`}>
+                                            <div className="flex items-center gap-3 p-3">
+                                                <div className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold text-white ${p.color}`}>
+                                                    {p[isRtl ? 'he' : 'en'].toUpperCase()}
+                                                </div>
+                                                <div className="flex-1 min-w-0">
+                                                    <div className={`text-xs font-semibold line-through ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>{item.title}</div>
+                                                    <div className={`text-[11px] mt-0.5 ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>{categoryTitle}</div>
+                                                </div>
+                                                <button
+                                                    onClick={() => handleRestoreItem(id)}
+                                                    title={txt('Restore to list', 'החזר לרשימה')}
+                                                    className={`shrink-0 flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-all ${isLight ? 'bg-blue-100 text-blue-700 hover:bg-blue-200' : 'bg-blue-500/20 text-blue-400 hover:bg-blue-500/30'}`}
+                                                >
+                                                    <Undo2 size={11} />
+                                                    {txt('Restore', 'שחזר')}
+                                                </button>
+                                                <button
+                                                    onClick={() => handlePermanentDelete(id)}
+                                                    title={txt('Delete permanently (AI may re-add)', 'מחק לצמיתות (AI יוכל להוסיף שוב)')}
+                                                    className={`shrink-0 p-1.5 rounded transition-all ${isLight ? 'text-gray-400 hover:text-red-600 hover:bg-red-50' : 'text-gray-600 hover:text-red-400 hover:bg-red-500/10'}`}
+                                                >
+                                                    <Trash2 size={13} />
+                                                </button>
+                                            </div>
                                         </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {/* Categories */}
+                        {!searchResults && filterMode !== 'dismissed' && !filteredItems && !(!aiData && aiSilentLoading) && <div className="p-4 space-y-3">
+                            {(activeCategories
+                                ? [...activeCategories].sort((a, b) => {
+                                    const critA = a.items.filter(i => i.priority === 'critical').length;
+                                    const critB = b.items.filter(i => i.priority === 'critical').length;
+                                    if (critB !== critA) return critB - critA;
+                                    const highA = a.items.filter(i => i.priority === 'high').length;
+                                    const highB = b.items.filter(i => i.priority === 'high').length;
+                                    return highB - highA;
+                                }).map(cat => {
+                                    const c = (isLight ? LIGHT_COLOR_MAP : COLOR_MAP).blue;
+                                    const isOpen = expandedCategories.has(cat.id);
+                                    const criticals = cat.items.filter(i => i.priority === 'critical').length;
+                                    const highs = cat.items.filter(i => i.priority === 'high').length;
+                                    const notes = cat.items.filter(i => i.note?.trim()).length;
+                                    const reminders = cat.items.filter(i => i.reminder?.date).length;
+                                    return (
+                                        <div key={cat.id} className={`rounded-xl ring-1 overflow-hidden ${c.ring} ${isLight ? 'bg-white' : 'bg-white/5'}`}>
+                                            <button
+                                                onClick={() => toggleCategory(cat.id)}
+                                                className={`w-full flex items-center gap-3 p-3 text-start transition-colors ${isLight ? 'hover:bg-gray-50' : 'hover:bg-white/5'}`}
+                                            >
+                                                <div className={`p-1.5 rounded-lg ${isLight ? 'bg-blue-50' : 'bg-blue-500/10'}`}>
+                                                    {categoryIcon(cat)}
+                                                </div>
+                                                <span className={`text-sm font-semibold flex-1 ${isLight ? 'text-gray-900' : 'text-white'}`}>
+                                                    {getCategoryTitle(cat, language)} <span className="font-normal opacity-60">({cat.items.length})</span>
+                                                </span>
+                                                <div className="flex items-center gap-1.5">
+                                                    {notes > 0 && (
+                                                        <span className={`flex items-center gap-0.5 text-[10px] px-1 py-0.5 rounded ${isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/20 text-amber-400'}`} title={language === 'he' ? 'הערות' : 'Notes'}>
+                                                            <MessageSquare size={10} />
+                                                            {notes}
+                                                        </span>
+                                                    )}
+                                                    {reminders > 0 && (
+                                                        <span className={`flex items-center gap-0.5 text-[10px] px-1 py-0.5 rounded ${isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/20 text-blue-400'}`} title={language === 'he' ? 'תזכורות' : 'Reminders'}>
+                                                            <Bell size={10} />
+                                                            {reminders}
+                                                        </span>
+                                                    )}
+                                                    {criticals > 0 && <span className="w-4 h-4 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">{criticals}</span>}
+                                                    {highs > 0 && <span className="w-4 h-4 rounded-full bg-orange-500 text-white text-[9px] font-bold flex items-center justify-center">{highs}</span>}
+                                                    {isOpen ? <ChevronDown size={14} className={isLight ? 'text-gray-400' : 'text-gray-500'} /> : <ChevronRight size={14} className={isLight ? 'text-gray-400' : 'text-gray-500'} />}
+                                                </div>
+                                            </button>
+                                            {isOpen && (
+                                                <div className={`px-3 pb-3 space-y-2 border-t ${isLight ? 'border-gray-100' : 'border-white/5'}`}>
+                                                    <div className="pt-2 space-y-2">
+                                                        {sortByPriority(cat.items).map((item, idx) => {
+                                                            const normalizedItem = { ...item, id: item.id || `${cat.id}-${idx}`, desc: item.description, relevant: true };
+                                                            const key = itemKey(cat.id, normalizedItem);
+                                                            return (
+                                                                <ChecklistItem
+                                                                    key={normalizedItem.id}
+                                                                    item={normalizedItem}
+                                                                    uid={uid}
+                                                                    isLight={isLight}
+                                                                    language={language}
+                                                                    inputs={inputs}
+                                                                    isExpanded={expandedItems.has(normalizedItem.id)}
+                                                                    onToggle={() => toggleItem(normalizedItem.id)}
+                                                                    checked={checkedItems.has(key)}
+                                                                    onCheck={() => toggleChecked(key)}
+                                                                    onConfirmRemove={() => handleConfirmRemove(cat.id, normalizedItem.id)}
+                                                                    onKeepItem={() => handleKeepItem(cat.id, normalizedItem.id)}
+                                                                    isNew={newItemIds.has(normalizedItem.id) && !seenNewIds.has(normalizedItem.id)}
+                                                                    onSeen={() => setSeenNewIds(prev => new Set([...prev, normalizedItem.id]))}
+                                                                    onKeepNew={() => handleKeepNewItem(normalizedItem.id)}
+                                                                    onDismissNew={() => handleDismissNewItem(cat.id, normalizedItem.id)}
+                                                                    onManualRemove={() => handleManualRemove(cat.id, normalizedItem.id)}
+                                                                    onChangeItem={(updated, options) => handleChangeItem(cat.id, updated, options)}
+                                                                    results={results}
+                                                                    aiProvider={aiProvider}
+                                                                    aiModel={aiModel}
+                                                                    apiKeyOverride={apiKeyOverride}
+                                                                    aiExplanation={aiExplanations[normalizedItem.id]}
+                                                                    onSetAiExplanation={handleSetAiExplanation}
+                                                                    isLocked={keptItemIds.has(normalizedItem.id)}
+                                                                    onToggleLock={handleToggleLock}
+                                                                />
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })
+                                : staticCategories.map(cat => {
+                                    const colorMap = isLight ? LIGHT_COLOR_MAP : COLOR_MAP;
+                                    const c = colorMap[cat.color] || colorMap.blue;
+                                    const Icon = cat.icon;
+                                    const isOpen = expandedCategories.has(cat.category);
+                                    const relevantItems = cat.items.filter(i => i.relevant);
+                                    const criticals = relevantItems.filter(i => i.priority === 'critical').length;
+                                    const highs = relevantItems.filter(i => i.priority === 'high').length;
+                                    const notes = relevantItems.filter(i => i.note?.trim()).length;
+                                    const reminders = relevantItems.filter(i => i.reminder?.date).length;
+
+                                    return (
+                                        <div key={cat.category} className={`rounded-xl ring-1 overflow-hidden ${c.ring} ${isLight ? 'bg-white' : 'bg-white/5'}`}>
+                                            {/* Category header */}
+                                            <button
+                                                onClick={() => toggleCategory(cat.category)}
+                                                className={`w-full flex items-center gap-3 p-3 text-start transition-colors ${isLight ? 'hover:bg-gray-50' : 'hover:bg-white/5'}`}
+                                            >
+                                                <div className={`p-1.5 rounded-lg ${c.bg}`}>
+                                                    <Icon size={16} className={c.header} />
+                                                </div>
+                                                <span className={`text-sm font-semibold flex-1 ${isLight ? 'text-gray-900' : 'text-white'}`}>
+                                                    {cat.title}
+                                                </span>
+                                                <div className="flex items-center gap-1.5">
+                                                    {notes > 0 && (
+                                                        <span className={`flex items-center gap-0.5 text-[10px] px-1 py-0.5 rounded ${isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/20 text-amber-400'}`} title={language === 'he' ? 'הערות' : 'Notes'}>
+                                                            <MessageSquare size={10} />
+                                                            {notes}
+                                                        </span>
+                                                    )}
+                                                    {reminders > 0 && (
+                                                        <span className={`flex items-center gap-0.5 text-[10px] px-1 py-0.5 rounded ${isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/20 text-blue-400'}`} title={language === 'he' ? 'תזכורות' : 'Reminders'}>
+                                                            <Bell size={10} />
+                                                            {reminders}
+                                                        </span>
+                                                    )}
+                                                    {criticals > 0 && <span className="w-4 h-4 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">{criticals}</span>}
+                                                    {highs > 0 && <span className="w-4 h-4 rounded-full bg-orange-500 text-white text-[9px] font-bold flex items-center justify-center">{highs}</span>}
+                                                    {isOpen ? <ChevronDown size={14} className={isLight ? 'text-gray-400' : 'text-gray-500'} /> : <ChevronRight size={14} className={isLight ? 'text-gray-400' : 'text-gray-500'} />}
+                                                </div>
+                                            </button>
+
+                                            {/* Items */}
+                                            {isOpen && (
+                                                <div className={`px-3 pb-3 space-y-2 border-t ${isLight ? 'border-gray-100' : 'border-white/5'}`}>
+                                                    <div className="pt-2 space-y-2">
+                                                        {relevantItems
+                                                            .sort((a, b) => PRIORITIES[a.priority].order - PRIORITIES[b.priority].order)
+                                                            .map(item => {
+                                                                const key = itemKey(cat.category, item);
+                                                                return (
+                                                                    <ChecklistItem
+                                                                        key={item.id}
+                                                                        item={item}
+                                                                        uid={uid}
+                                                                        isLight={isLight}
+                                                                        language={language}
+                                                                        inputs={inputs}
+                                                                        isExpanded={expandedItems.has(item.id)}
+                                                                        onToggle={() => toggleItem(item.id)}
+                                                                        checked={checkedItems.has(key)}
+                                                                        onCheck={() => toggleChecked(key)}
+                                                                        onChangeItem={(updated, options) => handleChangeItem(cat.category, updated, options)}
+                                                                        results={results}
+                                                                        aiProvider={aiProvider}
+                                                                        aiModel={aiModel}
+                                                                        apiKeyOverride={apiKeyOverride}
+                                                                        aiExplanation={aiExplanations[item.id]}
+                                                                        onSetAiExplanation={handleSetAiExplanation}
+                                                                        isLocked={keptItemIds.has(item.id)}
+                                                                        onToggleLock={handleToggleLock}
+                                                                    />
+                                                                );
+                                                            })}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                }))}
+                        </div>}
+                    </div>{/* end inner dir wrapper */}
+                </div>{/* end scrollable content */}
+
+                {/* AI Overview draggable modal */}
+                {overviewOpen && ReactDOM.createPortal(
+                    <div
+                        className="fixed z-[9999] pointer-events-none"
+                        style={{ inset: 0 }}
+                    >
+                        <div
+                            ref={overviewDragRef}
+                            className={`pointer-events-auto absolute w-[360px] max-h-[70vh] flex flex-col rounded-xl shadow-2xl border overflow-hidden ${isLight ? 'bg-white border-gray-200' : 'bg-gray-900 border-white/15'}`}
+                            style={{ top: `calc(50% + ${overviewPos.y}px)`, left: `calc(50% + ${overviewPos.x}px)`, transform: 'translate(-50%, -50%)' }}
+                            dir={isRtl ? 'rtl' : 'ltr'}
+                        >
+                            {/* Header — drag handle */}
+                            <div
+                                onMouseDown={startDrag}
+                                className={`flex items-center gap-2 px-3 py-2 border-b cursor-grab active:cursor-grabbing select-none shrink-0 ${isLight ? 'bg-purple-50 border-purple-100' : 'bg-purple-500/10 border-purple-500/20'}`}
+                            >
+                                <span className={`text-xs font-semibold flex-1 ${isLight ? 'text-purple-700' : 'text-purple-300'}`}>
+                                    {isRtl ? '✦ תובנות AI — מה חשוב לי לשים לב' : '✦ AI Overview — Key Priorities'}
+                                </span>
+                                {overviewStale && !overviewLoading && (
+                                    <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${isLight ? 'bg-amber-100 text-amber-600' : 'bg-amber-500/20 text-amber-400'}`}>
+                                        {isRtl ? 'לא עדכני' : 'stale'}
+                                    </span>
+                                )}
+                                <button
+                                    onClick={() => { setOverviewError(null); fetchOverview(); }}
+                                    disabled={overviewLoading}
+                                    title={isRtl ? 'רענן' : 'Refresh'}
+                                    className={`p-1 rounded transition-colors disabled:opacity-40 ${isLight ? 'text-purple-400 hover:text-purple-700 hover:bg-purple-100' : 'text-purple-500 hover:text-purple-300 hover:bg-purple-500/20'}`}
+                                >
+                                    <RefreshCw size={12} className={overviewLoading ? 'animate-spin' : ''} />
+                                </button>
+                                <button
+                                    onClick={() => setOverviewOpen(false)}
+                                    className={`p-1 rounded transition-colors ${isLight ? 'text-gray-400 hover:text-gray-700 hover:bg-gray-100' : 'text-gray-500 hover:text-gray-300 hover:bg-white/10'}`}
+                                >
+                                    <X size={13} />
+                                </button>
+                            </div>
+                            {/* Content */}
+                            <div className="overflow-y-auto custom-scrollbar scrollbar-right flex-1 p-3 text-xs leading-relaxed">
+                                {overviewLoading && (
+                                    <div className="flex items-center gap-2 py-2 justify-center">
+                                        <RefreshCw size={14} className="animate-spin text-purple-400" />
+                                        <span className={isLight ? 'text-purple-600' : 'text-purple-300'}>{isRtl ? 'מעדכן ניתוח…' : 'Updating analysis…'}</span>
                                     </div>
                                 )}
+                                {overviewError && !overviewLoading && <div className={isLight ? 'text-red-600' : 'text-red-400'}>{overviewError}</div>}
+                                {overviewText && (
+                                    <AiTextRenderer text={overviewText} isLight={isLight} />
+                                )}
                             </div>
-                        );
-                    })
-                    : staticCategories.map(cat => {
-                    const colorMap = isLight ? LIGHT_COLOR_MAP : COLOR_MAP;
-                    const c = colorMap[cat.color] || colorMap.blue;
-                    const Icon = cat.icon;
-                    const isOpen = expandedCategories.has(cat.category);
-                    const relevantItems = cat.items.filter(i => i.relevant);
-                    const criticals = relevantItems.filter(i => i.priority === 'critical').length;
-                    const highs = relevantItems.filter(i => i.priority === 'high').length;
-                    const notes = relevantItems.filter(i => i.note?.trim()).length;
-                    const reminders = relevantItems.filter(i => i.reminder?.date).length;
-
-                    return (
-                        <div key={cat.category} className={`rounded-xl ring-1 overflow-hidden ${c.ring} ${isLight ? 'bg-white' : 'bg-white/5'}`}>
-                            {/* Category header */}
-                            <button
-                                onClick={() => toggleCategory(cat.category)}
-                                className={`w-full flex items-center gap-3 p-3 text-start transition-colors ${isLight ? 'hover:bg-gray-50' : 'hover:bg-white/5'}`}
-                            >
-                                <div className={`p-1.5 rounded-lg ${c.bg}`}>
-                                    <Icon size={16} className={c.header} />
-                                </div>
-                                <span className={`text-sm font-semibold flex-1 ${isLight ? 'text-gray-900' : 'text-white'}`}>
-                                    {cat.title}
-                                </span>
-                                <div className="flex items-center gap-1.5">
-                                    {notes > 0 && (
-                                        <span className={`flex items-center gap-0.5 text-[10px] px-1 py-0.5 rounded ${isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/20 text-amber-400'}`} title={language === 'he' ? 'הערות' : 'Notes'}>
-                                            <MessageSquare size={10} />
-                                            {notes}
-                                        </span>
-                                    )}
-                                    {reminders > 0 && (
-                                        <span className={`flex items-center gap-0.5 text-[10px] px-1 py-0.5 rounded ${isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/20 text-blue-400'}`} title={language === 'he' ? 'תזכורות' : 'Reminders'}>
-                                            <Bell size={10} />
-                                            {reminders}
-                                        </span>
-                                    )}
-                                    {criticals > 0 && <span className="w-4 h-4 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">{criticals}</span>}
-                                    {highs > 0 && <span className="w-4 h-4 rounded-full bg-orange-500 text-white text-[9px] font-bold flex items-center justify-center">{highs}</span>}
-                                    {isOpen ? <ChevronDown size={14} className={isLight ? 'text-gray-400' : 'text-gray-500'} /> : <ChevronRight size={14} className={isLight ? 'text-gray-400' : 'text-gray-500'} />}
-                                </div>
-                            </button>
-
-                            {/* Items */}
-                            {isOpen && (
-                                <div className={`px-3 pb-3 space-y-2 border-t ${isLight ? 'border-gray-100' : 'border-white/5'}`}>
-                                    <div className="pt-2 space-y-2">
-                                        {relevantItems
-                                            .sort((a, b) => PRIORITIES[a.priority].order - PRIORITIES[b.priority].order)
-                                            .map(item => {
-                                                const key = itemKey(cat.category, item);
-                                                return (
-                                                    <ChecklistItem
-                                                        key={item.id}
-                                                        item={item}
-                                                        uid={uid}
-                                                        isLight={isLight}
-                                                        language={language}
-                                                        inputs={inputs}
-                                                        isExpanded={expandedItems.has(item.id)}
-                                                        onToggle={() => toggleItem(item.id)}
-                                                        checked={checkedItems.has(key)}
-                                                        onCheck={() => toggleChecked(key)}
-                                                        onChangeItem={(updated, options) => handleChangeItem(cat.category, updated, options)}
-                                                        results={results}
-                                                        aiProvider={aiProvider}
-                                                        aiModel={aiModel}
-                                                        apiKeyOverride={apiKeyOverride}
-                                                        aiExplanation={aiExplanations[item.id]}
-                                                        onSetAiExplanation={handleSetAiExplanation}
-                                                        isLocked={keptItemIds.has(item.id)}
-                                                        onToggleLock={handleToggleLock}
-                                                    />
-                                                );
-                                            })}
-                                    </div>
-                                </div>
-                            )}
                         </div>
-                    );
-                }))}
-            </div>}
-            </div>{/* end inner dir wrapper */}
-            </div>{/* end scrollable content */}
-
-            {/* AI Overview draggable modal */}
-            {overviewOpen && ReactDOM.createPortal(
-                <div
-                    className="fixed z-[9999] pointer-events-none"
-                    style={{ inset: 0 }}
-                >
-                    <div
-                        ref={overviewDragRef}
-                        className={`pointer-events-auto absolute w-[360px] max-h-[70vh] flex flex-col rounded-xl shadow-2xl border overflow-hidden ${isLight ? 'bg-white border-gray-200' : 'bg-gray-900 border-white/15'}`}
-                        style={{ top: `calc(50% + ${overviewPos.y}px)`, left: `calc(50% + ${overviewPos.x}px)`, transform: 'translate(-50%, -50%)' }}
-                        dir={isRtl ? 'rtl' : 'ltr'}
-                    >
-                        {/* Header — drag handle */}
-                        <div
-                            onMouseDown={startDrag}
-                            className={`flex items-center gap-2 px-3 py-2 border-b cursor-grab active:cursor-grabbing select-none shrink-0 ${isLight ? 'bg-purple-50 border-purple-100' : 'bg-purple-500/10 border-purple-500/20'}`}
-                        >
-                            <span className={`text-xs font-semibold flex-1 ${isLight ? 'text-purple-700' : 'text-purple-300'}`}>
-                                {isRtl ? '✦ תובנות AI — מה חשוב לי לשים לב' : '✦ AI Overview — Key Priorities'}
-                            </span>
-                            {overviewStale && !overviewLoading && (
-                                <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${isLight ? 'bg-amber-100 text-amber-600' : 'bg-amber-500/20 text-amber-400'}`}>
-                                    {isRtl ? 'לא עדכני' : 'stale'}
-                                </span>
-                            )}
-                            <button
-                                onClick={() => { setOverviewError(null); fetchOverview(); }}
-                                disabled={overviewLoading}
-                                title={isRtl ? 'רענן' : 'Refresh'}
-                                className={`p-1 rounded transition-colors disabled:opacity-40 ${isLight ? 'text-purple-400 hover:text-purple-700 hover:bg-purple-100' : 'text-purple-500 hover:text-purple-300 hover:bg-purple-500/20'}`}
-                            >
-                                <RefreshCw size={12} className={overviewLoading ? 'animate-spin' : ''} />
-                            </button>
-                            <button
-                                onClick={() => setOverviewOpen(false)}
-                                className={`p-1 rounded transition-colors ${isLight ? 'text-gray-400 hover:text-gray-700 hover:bg-gray-100' : 'text-gray-500 hover:text-gray-300 hover:bg-white/10'}`}
-                            >
-                                <X size={13} />
-                            </button>
-                        </div>
-                        {/* Content */}
-                        <div className="overflow-y-auto custom-scrollbar scrollbar-right flex-1 p-3 text-xs leading-relaxed">
-                            {overviewLoading && (
-                                <div className="flex items-center gap-2 py-2 justify-center">
-                                    <RefreshCw size={14} className="animate-spin text-purple-400" />
-                                    <span className={isLight ? 'text-purple-600' : 'text-purple-300'}>{isRtl ? 'מעדכן ניתוח…' : 'Updating analysis…'}</span>
-                                </div>
-                            )}
-                            {overviewError && !overviewLoading && <div className={isLight ? 'text-red-600' : 'text-red-400'}>{overviewError}</div>}
-                            {overviewText && (
-                                <AiTextRenderer text={overviewText} isLight={isLight} />
-                            )}
-                        </div>
-                    </div>
-                </div>,
-                document.body
-            )}
-        </div>
-    );
+                    </div>,
+                    document.body
+                )}
+            </div>
+            );
 }

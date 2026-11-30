@@ -608,20 +608,20 @@ Re-search the web and double-check:
 
                             {showRawResults && (
                                 <div className="relative mt-2 text-left">
-                                    <pre className={`w-full h-48 p-3 text-[10px] font-mono rounded-lg border overflow-auto custom-scrollbar ${isLight ? 'bg-slate-50 border-slate-200 text-slate-600' : 'bg-black/30 border-white/10 text-gray-400'}`}>
-                                        {JSON.stringify(aiResults, null, 2)}
-                                    </pre>
-                                    <button
-                                        onClick={() => {
-                                            navigator.clipboard.writeText(JSON.stringify(aiResults, null, 2));
-                                            setIsCopied(true);
-                                            setTimeout(() => setIsCopied(false), 2000);
-                                        }}
-                                        className={`absolute top-2 right-2 p-1.5 rounded-md transition-all shadow-sm ${isLight ? 'bg-white border border-slate-200 text-slate-500 hover:text-slate-700 hover:border-slate-300' : 'bg-white/10 border border-white/10 text-gray-400 hover:text-white hover:bg-white/20'}`}
-                                        title={language === 'he' ? 'העתק' : 'Copy'}
-                                    >
-                                        {isCopied ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
-                                    </button>
+                                        <pre dir="ltr" className={`w-full h-48 p-3 text-[10px] font-mono rounded-lg border overflow-auto custom-scrollbar scrollbar-right ${isLight ? 'bg-slate-50 border-slate-200 text-slate-600' : 'bg-black/30 border-white/10 text-gray-400'}`}>
+                                            {JSON.stringify(aiResults, null, 2)}
+                                        </pre>
+                                        <button
+                                            onClick={() => {
+                                                navigator.clipboard.writeText(JSON.stringify(aiResults, null, 2));
+                                                setIsCopied(true);
+                                                setTimeout(() => setIsCopied(false), 2000);
+                                            }}
+                                            className={`absolute top-2 right-2 p-1.5 rounded-md transition-all shadow-sm ${isLight ? 'bg-white border border-slate-200 text-slate-500 hover:text-slate-700 hover:border-slate-300' : 'bg-white/10 border border-white/10 text-gray-400 hover:text-white hover:bg-white/20'}`}
+                                            title={language === 'he' ? 'העתק' : 'Copy'}
+                                        >
+                                            {isCopied ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
+                                        </button>
                                 </div>
                             )}
                         </div>
@@ -735,26 +735,26 @@ Re-search the web and double-check:
                                     )}
                                     {hasParametersChanged && (
                                         <>
-                                                {/* Income Test Threshold Change - Show only if changed */}
-                                                {/* Income Test Threshold Change - Hidden as per user request */}
+                                            {/* Income Test Threshold Change - Show only if changed */}
+                                            {/* Income Test Threshold Change - Hidden as per user request */}
 
-                                                {/* Tax Brackets Change - Show only if changed semantically */}
-                                                {!areTaxBracketsEqual(baseParameters.taxBrackets, proposedParameters?.taxBrackets) && (
-                                                    <div className="flex justify-between items-center py-1">
-                                                        <span className="opacity-70">{language === 'he' ? 'מדרגות מס:' : 'Tax Brackets:'}</span>
-                                                        <span className="font-mono font-medium text-emerald-500">
-                                                            {language === 'he' ? 'עודכנו' : 'Updated'}
-                                                        </span>
-                                                    </div>
-                                                )}
-                                                {exemptionChanged && (
-                                                    <div className="flex justify-between items-center py-1 border-t border-emerald-500/10">
-                                                        <span className="opacity-70">{language === 'he' ? 'פטור קצבה מזכה:' : 'Qualifying Pension Exemption:'}</span>
-                                                        <span className="font-mono font-medium text-emerald-500">
-                                                            {formatCurrency(proposedParameters?.pensionExemption?.maxMonthly || 0)}
-                                                        </span>
-                                                    </div>
-                                                )}
+                                            {/* Tax Brackets Change - Show only if changed semantically */}
+                                            {!areTaxBracketsEqual(baseParameters.taxBrackets, proposedParameters?.taxBrackets) && (
+                                                <div className="flex justify-between items-center py-1">
+                                                    <span className="opacity-70">{language === 'he' ? 'מדרגות מס:' : 'Tax Brackets:'}</span>
+                                                    <span className="font-mono font-medium text-emerald-500">
+                                                        {language === 'he' ? 'עודכנו' : 'Updated'}
+                                                    </span>
+                                                </div>
+                                            )}
+                                            {exemptionChanged && (
+                                                <div className="flex justify-between items-center py-1 border-t border-emerald-500/10">
+                                                    <span className="opacity-70">{language === 'he' ? 'פטור קצבה מזכה:' : 'Qualifying Pension Exemption:'}</span>
+                                                    <span className="font-mono font-medium text-emerald-500">
+                                                        {formatCurrency(proposedParameters?.pensionExemption?.maxMonthly || 0)}
+                                                    </span>
+                                                </div>
+                                            )}
                                         </>
                                     )}
                                 </div>

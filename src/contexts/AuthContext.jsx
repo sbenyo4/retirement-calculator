@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { auth, googleProvider } from '../firebase';
-import { signInWithPopup, signOut, onAuthStateChanged, setPersistence, inMemoryPersistence } from 'firebase/auth';
+import { signInWithPopup, signOut, onAuthStateChanged, setPersistence, inMemoryPersistence, reauthenticateWithPopup } from 'firebase/auth';
 import { migrateFromLocalStorage } from '../utils/db';
 import { resetReminderSession } from '../hooks/useReminders';
 
@@ -30,6 +30,15 @@ export function AuthProvider({ children }) {
 
     function logout() {
         return signOut(auth);
+    }
+
+    async function reauthenticateWithGoogle() {
+        if (!auth.currentUser) throw new Error('Not signed in');
+        googleProvider.setCustomParameters({
+            prompt: 'select_account',
+            ...(auth.currentUser.email ? { login_hint: auth.currentUser.email } : {})
+        });
+        return reauthenticateWithPopup(auth.currentUser, googleProvider);
     }
 
     useEffect(() => {
@@ -74,12 +83,19 @@ export function AuthProvider({ children }) {
     const value = {
         currentUser,
         login,
-        logout
+        logout,
+        reauthenticateWithGoogle
     };
 
     return (
         <AuthContext.Provider value={value}>
-            {!loading && children}
+            {loading ? (
+                <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-900 to-blue-900 text-blue-100">
+                    <div className="flex flex-col items-center gap-3">
+                        <div className="h-9 w-9 rounded-full border-2 border-blue-400 border-r-transparent animate-spin" />
+                    </div>
+                </div>
+            ) : children}
         </AuthContext.Provider>
     );
 }

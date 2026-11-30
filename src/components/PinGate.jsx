@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { KeyRound, Loader2, LockKeyhole, LogOut } from 'lucide-react';
+import { KeyRound, Loader2, LockKeyhole, LogOut, RotateCcw } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
+import { useAuth } from '../contexts/AuthContext';
 import { getPinLock, setPinLock } from '../utils/db';
 import { createPinLock, isValidPin, verifyPinLock } from '../utils/pinLock';
 
 export function PinGate({ uid, t, onLogout, children }) {
     const { theme } = useTheme();
+    const { reauthenticateWithGoogle } = useAuth();
     const isLight = theme === 'light';
     const [pinLock, setStoredPinLock] = useState(null);
     const [mode, setMode] = useState('loading');
@@ -13,6 +15,8 @@ export function PinGate({ uid, t, onLogout, children }) {
     const [confirmPin, setConfirmPin] = useState('');
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
+    const [resettingPin, setResettingPin] = useState(false);
+    const [loadAttempt, setLoadAttempt] = useState(0);
     const [failedAttempts, setFailedAttempts] = useState(0);
     const [lockoutUntil, setLockoutUntil] = useState(null);
     const [lockoutSecondsLeft, setLockoutSecondsLeft] = useState(0);
@@ -66,7 +70,30 @@ export function PinGate({ uid, t, onLogout, children }) {
         return () => {
             active = false;
         };
-    }, [uid, t]);
+    }, [uid, t, loadAttempt]);
+
+    const handleResetPinViaGoogle = async () => {
+        if (resettingPin || busy) return;
+        setResettingPin(true);
+        setError('');
+        try {
+            await reauthenticateWithGoogle();
+            setPin('');
+            setConfirmPin('');
+            setFailedAttempts(0);
+            setLockoutUntil(null);
+            setMode('setup');
+        } catch (err) {
+            if (err?.code !== 'auth/popup-closed-by-user' && err?.code !== 'auth/cancelled-popup-request') {
+                console.error('Failed to reauthenticate for PIN reset:', err);
+                setError(t('dir') === 'rtl'
+                    ? 'האימות מול Google נכשל. נסה שוב כדי לאפס את הקוד.'
+                    : 'Google verification failed. Please try again to reset your PIN.');
+            }
+        } finally {
+            setResettingPin(false);
+        }
+    };
 
     const updatePin = setter => event => {
         setter(event.target.value.replace(/\D/g, '').slice(0, 8));
@@ -132,8 +159,10 @@ export function PinGate({ uid, t, onLogout, children }) {
         }
     }
 
+    // Only allow convenience auto-verify on clean attempts (failedAttempts === 0)
+    // so an attacker cannot bypass the 5-attempt lockout by probing silently.
     useEffect(() => {
-        if (mode !== 'unlock' || !pinLock || !isValidPin(pin) || busy || isLockedOut()) return undefined;
+        if (mode !== 'unlock' || !pinLock || !isValidPin(pin) || busy || failedAttempts > 0 || isLockedOut()) return undefined;
 
         let active = true;
         const timeoutId = setTimeout(async () => {
@@ -150,7 +179,7 @@ export function PinGate({ uid, t, onLogout, children }) {
             active = false;
             clearTimeout(timeoutId);
         };
-    }, [busy, mode, pin, pinLock]);
+    }, [busy, failedAttempts, isLockedOut, mode, pin, pinLock]);
 
     useEffect(() => {
         if ((mode === 'unlock' || mode === 'setup') && !busy) {
@@ -213,11 +242,19 @@ return (
                     <span>{t('loadingPin')}</span>
                 </div>
             ) : mode === 'error' ? (
-                <div className="space-y-4">
+                <div className="space-y-3">
                     <p className={`rounded-xl border p-3 text-sm ${isLight ? 'border-red-200 bg-red-50 text-red-700' : 'border-red-500/30 bg-red-500/10 text-red-200'}`}>
                         {error}
                     </p>
-                    <button onClick={onLogout} className={`w-full rounded-xl px-4 py-2.5 font-semibold ${isLight ? 'bg-slate-200 text-slate-700 hover:bg-slate-300' : 'bg-white/10 text-white hover:bg-white/20'}`}>
+                    <button
+                        type="button"
+                        onClick={() => setLoadAttempt(c => c + 1)}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 font-semibold text-white hover:bg-blue-700"
+                    >
+                        <RotateCcw size={15} />
+                        {t('dir') === 'rtl' ? 'נסה שוב' : 'Retry'}
+                    </button>
+                    <button type="button" onClick={onLogout} className={`w-full rounded-xl px-4 py-2.5 font-semibold ${isLight ? 'bg-slate-200 text-slate-700 hover:bg-slate-300' : 'bg-white/10 text-white hover:bg-white/20'}`}>
                         {t('logout')}
                     </button>
                 </div>
@@ -311,6 +348,18 @@ return (
                         </span>
                         {isSetup ? t('savePin') : t('unlock')}
                     </button>
+
+                    {!isSetup && (
+                        <button
+                            type="button"
+                            onClick={handleResetPinViaGoogle}
+                            disabled={resettingPin || busy}
+                            className={`flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium transition-colors ${isLight ? 'text-blue-600 hover:bg-blue-50' : 'text-blue-300 hover:bg-white/10'}`}
+                        >
+                            {resettingPin && <Loader2 size={13} className="animate-spin" />}
+                            {t('dir') === 'rtl' ? 'שכחתי קוד — אפס באמצעות Google' : 'Forgot PIN — Reset with Google'}
+                        </button>
+                    )}
 
                     <button
                         type="button"

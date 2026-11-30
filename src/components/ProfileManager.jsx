@@ -255,6 +255,12 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
 
     const reloadProfile = () => {
         if (!selectedProfileId) return;
+        if (hasChanges) {
+            const ok = window.confirm(language === 'he'
+                ? 'יש שינויים לא שמורים. לטעון מחדש את הפרופיל ולאבד את השינויים?'
+                : 'You have unsaved changes. Reload profile and discard them?');
+            if (!ok) return;
+        }
         const profile = profiles.find(p => p.id === selectedProfileId);
         const savedSnapshot = savedProfileSnapshot?.id === selectedProfileId ? savedProfileSnapshot : null;
         if (profile || savedSnapshot) {
@@ -289,6 +295,12 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
     };
 
     const deleteProfile = (id) => {
+        const target = profiles.find(p => p.id === id);
+        const name = target?.name || '';
+        const ok = window.confirm(language === 'he'
+            ? `למחוק לצמיתות את הפרופיל "${name}" (כולל היסטוריית השינויים)?`
+            : `Permanently delete profile "${name}" (including change history)?`);
+        if (!ok) return;
         onDeleteProfile(id);
         if (selectedProfileId === id) {
             setSelectedProfileId('');
@@ -299,6 +311,12 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
     };
 
     const loadProfile = (id) => {
+        if (id && id !== selectedProfileId && hasChanges) {
+            const ok = window.confirm(language === 'he'
+                ? 'יש שינויים לא שמורים בפרופיל הנוכחי. לעבור לפרופיל אחר ולאבד אותם?'
+                : 'You have unsaved changes in the current profile. Switch and discard them?');
+            if (!ok) return;
+        }
         const profile = profiles.find(p => p.id === id);
         if (profile) {
             const data = normalizeInputs(profile.data);
@@ -474,11 +492,16 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
                 )}
 
                 <div className="min-h-6 flex flex-col gap-1">
-                    {saveMessage && (
-                        <div className="bg-green-600/20 border border-green-500 text-green-300 px-2 py-0.5 rounded text-xs text-center animate-fade-in">
-                            {saveMessage}
-                        </div>
-                    )}
+                    {saveMessage && (() => {
+                        const isErr = /שגיאה|נכשל|failed|error/i.test(saveMessage);
+                        return (
+                            <div className={`px-2 py-0.5 rounded text-xs text-center border animate-fade-in ${isErr
+                                ? (isLight ? 'bg-red-50 border-red-300 text-red-700' : 'bg-red-600/20 border-red-500 text-red-300')
+                                : (isLight ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-green-600/20 border-green-500 text-green-300')}`}>
+                                {saveMessage}
+                            </div>
+                        );
+                    })()}
 
                     {!saveMessage && hasChanges && (
                         <div className="bg-yellow-500/10 border border-yellow-500/50 text-yellow-500 px-2 py-0.5 rounded text-xs text-center flex items-center justify-center gap-2 animate-fade-in">

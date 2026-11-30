@@ -114,11 +114,11 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
 
     const TEMPLATES = [
         {
-            labelHe: 'ייעוץ חלקי',  labelEn: 'Part-time consulting',
+            labelHe: 'ייעוץ חלקי', labelEn: 'Part-time consulting',
             emoji: '💼', amount: 5000, durationYears: 5,
         },
         {
-            labelHe: 'שכירות נכס',  labelEn: 'Rental income',
+            labelHe: 'שכירות נכס', labelEn: 'Rental income',
             emoji: '🏠', amount: 4000, durationYears: null,
         },
         {
@@ -175,20 +175,18 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
         onClose();
     };
 
-    const inputCls = `w-full rounded-lg py-1.5 px-2 text-xs ${
-        isLight
+    const inputCls = `w-full rounded-lg py-1.5 px-2 text-xs ${isLight
             ? 'bg-white border border-gray-300 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500'
             : 'bg-black/20 border border-white/30 text-white focus:outline-none focus:ring-2 focus:ring-blue-500'
-    }`;
+        }`;
     const formatInlineCurrency = (value) => `${currency}${Math.round(value || 0).toLocaleString()}`;
 
     return createPortal(
         <div className="fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" style={overlayStyle}>
             <div
                 data-draggable-modal
-                className={`relative w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden ${
-                    isLight ? 'bg-white ring-1 ring-gray-300' : 'ring-1 ring-white/30'
-                }`}
+                className={`relative w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-gray-300' : 'ring-1 ring-white/30'
+                    }`}
                 style={dragStyle}
                 dir={isRTL ? 'rtl' : 'ltr'}
                 onMouseDown={bringToFront}
@@ -201,9 +199,8 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
                 )}
                 {/* Header — drag handle */}
                 <div
-                    className={`relative z-10 flex items-center justify-between p-4 border-b cursor-grab active:cursor-grabbing select-none ${
-                        isLight ? 'border-gray-200' : 'border-white/10'
-                    }`}
+                    className={`relative z-10 flex items-center justify-between p-4 border-b cursor-grab active:cursor-grabbing select-none ${isLight ? 'border-gray-200' : 'border-white/10'
+                        }`}
                     onMouseDown={onDragMouseDown}
                 >
                     <div className="flex items-center gap-3">
@@ -236,9 +233,8 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
                                 key={tpl.labelEn}
                                 onClick={() => addFromTemplate(tpl)}
                                 dir="ltr"
-                                className={`flex items-center gap-1 text-[11px] px-2 py-1 rounded-lg border transition-colors ${
-                                    isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100' : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300 hover:bg-emerald-500/20'
-                                }`}
+                                className={`flex items-center gap-1 text-[11px] px-2 py-1 rounded-lg border transition-colors ${isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100' : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300 hover:bg-emerald-500/20'
+                                    }`}
                             >
                                 {isRTL ? (
                                     <>
@@ -270,149 +266,149 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
                 </div>
 
                 {/* Entries */}
-                <div className="relative z-10 p-4 flex flex-col gap-2 overflow-y-auto custom-scrollbar">
-                    {entries.length === 0 && (
-                        <div className={`text-xs text-center py-4 ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>
-                            {t('noAdditionalIncome')}
-                        </div>
-                    )}
+                    <div className="relative z-10 p-4 flex flex-col gap-2 overflow-y-auto custom-scrollbar scrollbar-right">
+                        {entries.length === 0 && (
+                            <div className={`text-xs text-center py-4 ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>
+                                {t('noAdditionalIncome')}
+                            </div>
+                        )}
 
-                    {entries.map((entry) => (
-                        <div key={entry.id} className={`flex flex-col gap-1.5 p-2 rounded-xl transition-opacity ${entry.enabled === false ? 'opacity-40' : ''} ${isLight ? 'bg-slate-50 border border-slate-200' : 'bg-white/5 border border-white/10'}`}>
-                            {/* Fields row — unchanged widths */}
-                            <div className="grid grid-cols-2 sm:grid-cols-[minmax(130px,1.35fr)_80px_auto_80px_minmax(120px,1fr)_auto_auto] items-end gap-2">
-                                {/* Description */}
-                                <div className="col-span-2 sm:col-span-1 flex flex-col gap-0.5 min-w-0">
-                                    <span className={`h-7 flex items-start text-[10px] leading-tight ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
-                                        {isRTL ? 'תיאור הכנסה' : 'Income description'}
-                                    </span>
-                                    <input
-                                        type="text"
-                                        className={inputCls}
-                                        value={entry.description || ''}
-                                        placeholder={isRTL ? 'לדוגמה: שכירות' : 'e.g. Rental'}
-                                        onChange={e => updateEntry(entry.id, 'description', e.target.value)}
-                                    />
-                                </div>
-
-                                {/* From year */}
-                                <div className="flex flex-col gap-0.5 w-20">
-                                    <span className={`h-7 flex items-start text-[10px] leading-tight ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>{t('incomeEntryFrom')}</span>
-                                    <input
-                                        type="number"
-                                        dir="ltr"
-                                        className={inputCls}
-                                        value={entry.startYear}
-                                        min={retirementYear}
-                                        max={retirementEndYear}
-                                        onChange={e => updateEntry(entry.id, 'startYear', e.target.value)}
-                                        onKeyDown={e => {
-                                            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-                                                e.preventDefault();
-                                                const cur = parseInt(entry.startYear) || retirementYear;
-                                                updateEntry(entry.id, 'startYear', e.key === 'ArrowUp' ? Math.min(retirementEndYear, cur + 1) : Math.max(retirementYear, cur - 1));
-                                            }
-                                        }}
-                                    />
-                                </div>
-
-                                <span className={`hidden sm:block pb-1.5 text-xs ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>–</span>
-
-                                {/* To year */}
-                                <div className="flex flex-col gap-0.5 w-20">
-                                    <span className={`h-7 flex items-start text-[10px] leading-tight ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>{t('incomeEntryTo')}</span>
-                                    <input
-                                        type="number"
-                                        dir="ltr"
-                                        className={inputCls}
-                                        placeholder={String(entry.startYear || '')}
-                                        value={entry.endYear ?? ''}
-                                        min={entry.startYear || new Date().getFullYear()}
-                                        max={retirementEndYear}
-                                        onChange={e => updateEntry(entry.id, 'endYear', e.target.value === '' ? null : e.target.value)}
-                                        onKeyDown={e => {
-                                            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-                                                e.preventDefault();
-                                                const cur = parseInt(entry.endYear) || parseInt(entry.startYear) || retirementYear;
-                                                const minY = parseInt(entry.startYear) || new Date().getFullYear();
-                                                updateEntry(entry.id, 'endYear', e.key === 'ArrowUp' ? Math.min(retirementEndYear, cur + 1) : Math.max(minY, cur - 1));
-                                            }
-                                        }}
-                                    />
-                                </div>
-
-                                {/* Monthly amount */}
-                                <div className="col-span-2 sm:col-span-1 flex flex-col gap-0.5 min-w-0">
-                                    <span className={`h-7 flex items-start text-[10px] leading-tight ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>{t('incomeEntryAmount')}</span>
-                                    <div className="relative">
-                                        <span className={`absolute ${isRTL ? 'right-2' : 'left-2'} top-1/2 -translate-y-1/2 text-xs ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>
-                                            {currency}
+                        {entries.map((entry) => (
+                            <div key={entry.id} className={`flex flex-col gap-1.5 p-2 rounded-xl transition-opacity ${entry.enabled === false ? 'opacity-40' : ''} ${isLight ? 'bg-slate-50 border border-slate-200' : 'bg-white/5 border border-white/10'}`}>
+                                {/* Fields row — unchanged widths */}
+                                <div className="grid grid-cols-2 sm:grid-cols-[minmax(130px,1.35fr)_80px_auto_80px_minmax(120px,1fr)_auto_auto] items-end gap-2">
+                                    {/* Description */}
+                                    <div className="col-span-2 sm:col-span-1 flex flex-col gap-0.5 min-w-0">
+                                        <span className={`h-7 flex items-start text-[10px] leading-tight ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
+                                            {isRTL ? 'תיאור הכנסה' : 'Income description'}
                                         </span>
+                                        <input
+                                            type="text"
+                                            className={inputCls}
+                                            value={entry.description || ''}
+                                            placeholder={isRTL ? 'לדוגמה: שכירות' : 'e.g. Rental'}
+                                            onChange={e => updateEntry(entry.id, 'description', e.target.value)}
+                                        />
+                                    </div>
+
+                                    {/* From year */}
+                                    <div className="flex flex-col gap-0.5 w-20">
+                                        <span className={`h-7 flex items-start text-[10px] leading-tight ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>{t('incomeEntryFrom')}</span>
                                         <input
                                             type="number"
                                             dir="ltr"
-                                            className={`${inputCls} ${isRTL ? 'pr-6' : 'pl-6'}`}
-                                            value={entry.monthlyAmount}
-                                            min={0}
-                                            onChange={e => updateEntry(entry.id, 'monthlyAmount', e.target.value)}
+                                            className={inputCls}
+                                            value={entry.startYear}
+                                            min={retirementYear}
+                                            max={retirementEndYear}
+                                            onChange={e => updateEntry(entry.id, 'startYear', e.target.value)}
+                                            onKeyDown={e => {
+                                                if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                                                    e.preventDefault();
+                                                    const cur = parseInt(entry.startYear) || retirementYear;
+                                                    updateEntry(entry.id, 'startYear', e.key === 'ArrowUp' ? Math.min(retirementEndYear, cur + 1) : Math.max(retirementYear, cur - 1));
+                                                }
+                                            }}
                                         />
                                     </div>
+
+                                    <span className={`hidden sm:block pb-1.5 text-xs ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>–</span>
+
+                                    {/* To year */}
+                                    <div className="flex flex-col gap-0.5 w-20">
+                                        <span className={`h-7 flex items-start text-[10px] leading-tight ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>{t('incomeEntryTo')}</span>
+                                        <input
+                                            type="number"
+                                            dir="ltr"
+                                            className={inputCls}
+                                            placeholder={String(entry.startYear || '')}
+                                            value={entry.endYear ?? ''}
+                                            min={entry.startYear || new Date().getFullYear()}
+                                            max={retirementEndYear}
+                                            onChange={e => updateEntry(entry.id, 'endYear', e.target.value === '' ? null : e.target.value)}
+                                            onKeyDown={e => {
+                                                if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                                                    e.preventDefault();
+                                                    const cur = parseInt(entry.endYear) || parseInt(entry.startYear) || retirementYear;
+                                                    const minY = parseInt(entry.startYear) || new Date().getFullYear();
+                                                    updateEntry(entry.id, 'endYear', e.key === 'ArrowUp' ? Math.min(retirementEndYear, cur + 1) : Math.max(minY, cur - 1));
+                                                }
+                                            }}
+                                        />
+                                    </div>
+
+                                    {/* Monthly amount */}
+                                    <div className="col-span-2 sm:col-span-1 flex flex-col gap-0.5 min-w-0">
+                                        <span className={`h-7 flex items-start text-[10px] leading-tight ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>{t('incomeEntryAmount')}</span>
+                                        <div className="relative">
+                                            <span className={`absolute ${isRTL ? 'right-2' : 'left-2'} top-1/2 -translate-y-1/2 text-xs ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>
+                                                {currency}
+                                            </span>
+                                            <input
+                                                type="number"
+                                                dir="ltr"
+                                                className={`${inputCls} ${isRTL ? 'pr-6' : 'pl-6'}`}
+                                                value={entry.monthlyAmount}
+                                                min={0}
+                                                onChange={e => updateEntry(entry.id, 'monthlyAmount', e.target.value)}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* Toggle */}
+                                    <button
+                                        onClick={() => updateEntry(entry.id, 'enabled', entry.enabled === false)}
+                                        title={entry.enabled === false ? (isRTL ? 'הפעל' : 'Enable') : (isRTL ? 'השבת' : 'Disable')}
+                                        className="p-0.5 transition-colors"
+                                    >
+                                        {entry.enabled === false
+                                            ? <ToggleLeft className="w-4 h-4 text-gray-400" />
+                                            : <ToggleRight className="w-4 h-4 text-green-500" />}
+                                    </button>
+                                    <button
+                                        onClick={() => removeEntry(entry.id)}
+                                        title={isRTL ? 'הסר' : 'Remove'}
+                                        className={`p-1 rounded transition-colors ${isLight ? 'text-red-400 hover:text-red-600 hover:bg-red-50' : 'text-red-400 hover:text-red-300 hover:bg-red-900/20'}`}
+                                    >
+                                        <Trash2 size={13} />
+                                    </button>
                                 </div>
 
-                                {/* Toggle */}
-                                <button
-                                    onClick={() => updateEntry(entry.id, 'enabled', entry.enabled === false)}
-                                    title={entry.enabled === false ? (isRTL ? 'הפעל' : 'Enable') : (isRTL ? 'השבת' : 'Disable')}
-                                    className="p-0.5 transition-colors"
-                                >
-                                    {entry.enabled === false
-                                        ? <ToggleLeft className="w-4 h-4 text-gray-400" />
-                                        : <ToggleRight className="w-4 h-4 text-green-500" />}
-                                </button>
-                                <button
-                                    onClick={() => removeEntry(entry.id)}
-                                    title={isRTL ? 'הסר' : 'Remove'}
-                                    className={`p-1 rounded transition-colors ${isLight ? 'text-red-400 hover:text-red-600 hover:bg-red-50' : 'text-red-400 hover:text-red-300 hover:bg-red-900/20'}`}
-                                >
-                                    <Trash2 size={13} />
-                                </button>
-                            </div>
+                                {/* Impact row */}
+                                {balanceImpacts[entry.id] != null && (() => {
+                                    const impact = balanceImpacts[entry.id];
+                                    const positive = impact >= 0;
+                                    const start = parseInt(entry.startYear);
+                                    const end = entry.endYear ? parseInt(entry.endYear) : start;
+                                    const years = !isNaN(start) && !isNaN(end) && end >= start ? end - start + 1 : 0;
+                                    const totalIncome = (parseFloat(entry.monthlyAmount) || 0) * 12 * years;
+                                    const yearsLabel = language === 'he'
+                                        ? `${years} ${years === 1 ? 'שנה' : 'שנים'}`
+                                        : `${years} ${years === 1 ? 'year' : 'years'}`;
+                                    const impactValue = `${positive ? '+' : ''}${formatInlineCurrency(impact)}`;
 
-                            {/* Impact row */}
-                            {balanceImpacts[entry.id] != null && (() => {
-                                const impact = balanceImpacts[entry.id];
-                                const positive = impact >= 0;
-                                const start = parseInt(entry.startYear);
-                                const end = entry.endYear ? parseInt(entry.endYear) : start;
-                                const years = !isNaN(start) && !isNaN(end) && end >= start ? end - start + 1 : 0;
-                                const totalIncome = (parseFloat(entry.monthlyAmount) || 0) * 12 * years;
-                                const yearsLabel = language === 'he'
-                                    ? `${years} ${years === 1 ? 'שנה' : 'שנים'}`
-                                    : `${years} ${years === 1 ? 'year' : 'years'}`;
-                                const impactValue = `${positive ? '+' : ''}${formatInlineCurrency(impact)}`;
-
-                                return (
-                                    <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-[10px] ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
-                                        <span className="inline-flex items-center gap-1" dir={language === 'he' ? 'rtl' : 'ltr'}>
-                                            <span>{language === 'he' ? 'סה״כ הכנסה:' : 'Total income:'}</span>
-                                            <span dir="ltr" className={`tabular-nums font-medium ${isLight ? 'text-slate-700' : 'text-gray-200'}`}>{formatInlineCurrency(totalIncome)}</span>
-                                            <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>·</span>
-                                            <span className={`font-semibold ${isLight ? 'text-slate-600' : 'text-gray-200'}`}>{yearsLabel}</span>
-                                        </span>
-                                        {language === 'he' ? (
-                                            <span className="inline-flex items-center gap-1" dir="rtl">
-                                                <span>השפעה על יתרה סופית:</span>
-                                                <span dir="ltr" className={`font-medium text-xs tabular-nums ${positive ? 'text-emerald-400' : 'text-red-400'}`}>{impactValue}</span>
+                                    return (
+                                        <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-[10px] ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
+                                            <span className="inline-flex items-center gap-1" dir={language === 'he' ? 'rtl' : 'ltr'}>
+                                                <span>{language === 'he' ? 'סה״כ הכנסה:' : 'Total income:'}</span>
+                                                <span dir="ltr" className={`tabular-nums font-medium ${isLight ? 'text-slate-700' : 'text-gray-200'}`}>{formatInlineCurrency(totalIncome)}</span>
+                                                <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>·</span>
+                                                <span className={`font-semibold ${isLight ? 'text-slate-600' : 'text-gray-200'}`}>{yearsLabel}</span>
                                             </span>
-                                        ) : (
-                                            <span>
-                                                Impact on final balance: <span dir="ltr" className={`font-medium text-xs tabular-nums ${positive ? 'text-emerald-400' : 'text-red-400'}`}>{impactValue}</span>
-                                            </span>
-                                        )}
-                                    </div>
-                                );
-                            })()}
-                            {/*
+                                            {language === 'he' ? (
+                                                <span className="inline-flex items-center gap-1" dir="rtl">
+                                                    <span>השפעה על יתרה סופית:</span>
+                                                    <span dir="ltr" className={`font-medium text-xs tabular-nums ${positive ? 'text-emerald-400' : 'text-red-400'}`}>{impactValue}</span>
+                                                </span>
+                                            ) : (
+                                                <span>
+                                                    Impact on final balance: <span dir="ltr" className={`font-medium text-xs tabular-nums ${positive ? 'text-emerald-400' : 'text-red-400'}`}>{impactValue}</span>
+                                                </span>
+                                            )}
+                                        </div>
+                                    );
+                                })()}
+                                {/*
                             {balanceImpacts[entry.id] != null && (
                                 <div className={`flex items-center justify-between px-1 text-[10px] ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
                                     <span>{language === 'he' ? 'השפעה על יתרה סופית:' : 'Impact on final balance:'}</span>
@@ -428,40 +424,39 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
                                 </div>
                             )}
                             */}
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* Footer */}
+                    <div className={`relative z-10 flex items-center justify-between p-4 border-t gap-2 ${isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-white/5'}`}>
+                        <button
+                            onClick={addEntry}
+                            className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg transition-colors ${isLight ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100' : 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20'
+                                }`}
+                        >
+                            <Plus size={13} />
+                            {t('addIncomeEntry')}
+                        </button>
+
+                        <div className="flex gap-2">
+                            <button
+                                onClick={onClose}
+                                className={`text-xs px-3 py-1.5 rounded-lg transition-colors ${isLight ? 'text-gray-600 hover:bg-gray-100' : 'text-gray-400 hover:bg-white/10'}`}
+                            >
+                                {t('cancel')}
+                            </button>
+                            <button
+                                onClick={handleSave}
+                                disabled={!canSave}
+                                className={`text-xs px-4 py-1.5 rounded-lg transition-colors font-medium ${canSave ? 'bg-blue-600 text-white hover:bg-blue-500' : 'bg-blue-600/30 text-white/40 cursor-not-allowed'}`}
+                            >
+                                {t('save')}
+                            </button>
                         </div>
-                    ))}
-                </div>
-
-                {/* Footer */}
-                <div className={`relative z-10 flex items-center justify-between p-4 border-t gap-2 ${isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-white/5'}`}>
-                    <button
-                        onClick={addEntry}
-                        className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg transition-colors ${
-                            isLight ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100' : 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20'
-                        }`}
-                    >
-                        <Plus size={13} />
-                        {t('addIncomeEntry')}
-                    </button>
-
-                    <div className="flex gap-2">
-                        <button
-                            onClick={onClose}
-                            className={`text-xs px-3 py-1.5 rounded-lg transition-colors ${isLight ? 'text-gray-600 hover:bg-gray-100' : 'text-gray-400 hover:bg-white/10'}`}
-                        >
-                            {t('cancel')}
-                        </button>
-                        <button
-                            onClick={handleSave}
-                            disabled={!canSave}
-                            className={`text-xs px-4 py-1.5 rounded-lg transition-colors font-medium ${canSave ? 'bg-blue-600 text-white hover:bg-blue-500' : 'bg-blue-600/30 text-white/40 cursor-not-allowed'}`}
-                        >
-                            {t('save')}
-                        </button>
                     </div>
                 </div>
-            </div>
-        </div>,
-        document.body
-    );
+            </div>,
+            document.body
+            );
 }

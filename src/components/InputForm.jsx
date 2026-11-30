@@ -89,9 +89,9 @@ export default function InputForm({
     useEffect(() => {
         const handler = (e) => {
             const id = e.detail;
-            if (id === 'open:scenario')         { scenarioSnapshotRef.current = { scenarioEnabled: inputs.scenarioEnabled, scenario: inputs.scenario }; setShowScenario(true); }
-            if (id === 'open:additionalIncome')  setShowAdditionalIncome(true);
-            if (id === 'open:variableRates')     setShowVariableRates(true);
+            if (id === 'open:scenario') { scenarioSnapshotRef.current = { scenarioEnabled: inputs.scenarioEnabled, scenario: inputs.scenario }; setShowScenario(true); }
+            if (id === 'open:additionalIncome') setShowAdditionalIncome(true);
+            if (id === 'open:variableRates') setShowVariableRates(true);
         };
         window.addEventListener('app:command', handler);
         return () => window.removeEventListener('app:command', handler);
@@ -550,255 +550,328 @@ export default function InputForm({
             </div>
 
             {activeView === 'parameters' ? (
-                <div className="space-y-1 animate-in fade-in slide-in-from-left-2 duration-200 flex-1 overflow-y-auto">
-                    <div className="grid grid-cols-2 gap-1">
-                        <InputGroup language={language}
-                            label={t('birthdate')}
-                            name="birthdate"
-                            type="date"
-                            value={inputs.birthdate}
-                            onChange={handleBirthdateChange}
-                            icon={<Calendar size={14} />}
-                            extraContent={isAgeManual && (
-                                <span className={`absolute ${language === 'he' ? 'right-12' : 'right-8'} top-1/2 -translate-y-1/2 text-[10px] bg-yellow-500/20 text-yellow-500 px-1 rounded`}>
-                                    {t ? t('manual') : 'Manual'}
-                                </span>
-                            )}
-                            disabledStyle={isAgeManual} // Custom prop to style it as "ignored"
-                        />
-                        <InputGroup language={language}
-                            label={t('currentAge')}
-                            name="currentAge"
-                            value={inputs.currentAge}
-                            onChange={handleChange}
-                            icon={<Calendar size={14} />}
-                            error={validationErrors.currentAge}
-                        />
-                    </div>
+                    <div className="space-y-1 animate-in fade-in slide-in-from-left-2 duration-200 flex-1 overflow-y-auto custom-scrollbar scrollbar-right">
+                        <div className="grid grid-cols-2 gap-1">
+                            <InputGroup language={language}
+                                label={t('birthdate')}
+                                name="birthdate"
+                                type="date"
+                                value={inputs.birthdate}
+                                onChange={handleBirthdateChange}
+                                icon={<Calendar size={14} />}
+                                extraContent={isAgeManual && (
+                                    <span className={`absolute ${language === 'he' ? 'right-12' : 'right-8'} top-1/2 -translate-y-1/2 text-[10px] bg-yellow-500/20 text-yellow-500 px-1 rounded`}>
+                                        {t ? t('manual') : 'Manual'}
+                                    </span>
+                                )}
+                                disabledStyle={isAgeManual} // Custom prop to style it as "ignored"
+                            />
+                            <InputGroup language={language}
+                                label={t('currentAge')}
+                                name="currentAge"
+                                value={inputs.currentAge}
+                                onChange={handleChange}
+                                icon={<Calendar size={14} />}
+                                error={validationErrors.currentAge}
+                            />
+                        </div>
 
-                    <div className="grid grid-cols-2 gap-1">
-                        <InputGroup language={language}
-                            label={t('startAge')}
-                            name="retirementStartAge"
-                            value={inputs.retirementStartAge}
-                            onChange={handleChange}
-                            icon={<TrendingUp size={14} />}
-                            error={validationErrors.retirementStartAge}
-                            extraLabel={startYear ? `(${startYear})` : null}
-                            titleActions={
-                                <button
-                                    onClick={() => {
-                                        setInputs(prev => ({
-                                            ...prev,
-                                            retirementStartAge: prev.currentAge
-                                        }));
-                                    }}
-                                    className="p-0.5 hover:bg-white/10 rounded transition-colors text-blue-400 hover:text-blue-300"
-                                    title={language === 'he' ? 'קבע לגיל הנוכחי (היום)' : 'Set to current age (today)'}
-                                >
-                                    <Clock size={12} />
-                                </button>
-                            }
-                        />
-                        <InputGroup language={language}
-                            label={t('endAge')}
-                            name="retirementEndAge"
-                            value={inputs.retirementEndAge}
-                            onChange={handleChange}
-                            icon={<Calendar size={14} />}
-                            error={validationErrors.retirementEndAge}
-                            extraLabel={endYear ? `(${endYear})` : null}
-                        />
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-1">
-                        <InputGroup language={language}
-                            label={t('currentSavings')}
-                            name="currentSavings"
-                            value={inputs.currentSavings}
-                            onChange={handleChange}
-                            prefix={currency}
-                            icon={<Coins size={14} />}
-                            titleActions={
-                                <>
-                                    {showNeededTodayBtn && (
-                                        <button
-                                            onClick={() => {
-                                                const current = parseFloat(inputs.currentSavings) || 0;
-                                                setInputs(prev => ({ ...prev, currentSavings: Math.round(current + neededToday) }));
-                                            }}
-                                            disabled={neededToday <= 0}
-                                            className={`p-1 hover:bg-white/10 rounded transition-colors ${neededToday <= 0
-                                                ? 'text-gray-600 cursor-not-allowed opacity-50'
-                                                : 'text-orange-400 hover:text-orange-300'
-                                                }`}
-                                            title={t('neededToday')}
-                                        >
-                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-                                            </svg>
-                                        </button>
-                                    )}
-                                    {showCapitalPreservationBtn && (
-                                        <button
-                                            onClick={() => {
-                                                const target = Math.max(0, capitalPreservationNeededToday || 0) || capitalPreservation;
-                                                setInputs(prev => ({ ...prev, currentSavings: Math.round(target) }));
-                                            }}
-                                            disabled={(capitalPreservationNeededToday || capitalPreservation) <= 0}
-                                            className={`p-1 hover:bg-white/10 rounded transition-colors ${(capitalPreservationNeededToday || capitalPreservation) <= 0
-                                                ? 'text-gray-600 cursor-not-allowed opacity-50'
-                                                : 'text-emerald-400 hover:text-emerald-300'
-                                                }`}
-                                            title={t('capitalPreservation')}
-                                        >
-                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                            </svg>
-                                        </button>
-                                    )}
-                                </>
-                            }
-                        />
-                        <InputGroup language={language}
-                            label={t ? t('monthlyContribution') : 'Monthly Contribution'}
-                            name="monthlyContribution"
-                            value={inputs.monthlyContribution}
-                            onChange={handleChange}
-                            prefix={currency}
-                            icon={<Coins size={14} />}
-                        />
-                        <InputGroup language={language}
-                            label={t('targetEndBalance')}
-                            name="targetEndBalance"
-                            value={inputs.targetEndBalance}
-                            onChange={handleChange}
-                            prefix={currency}
-                            icon={<Target size={14} className="text-cyan-400" />}
-                        />
-                    </div>
-
-                    <div className="grid grid-cols-[1.3fr_0.7fr] gap-3">
-                        <InputGroup language={language}
-                            label={t('monthlyNetIncomeDesired')}
-                            name="monthlyNetIncomeDesired"
-                            endAction={
-                                <div className="flex h-full">
+                        <div className="grid grid-cols-2 gap-1">
+                            <InputGroup language={language}
+                                label={t('startAge')}
+                                name="retirementStartAge"
+                                value={inputs.retirementStartAge}
+                                onChange={handleChange}
+                                icon={<TrendingUp size={14} />}
+                                error={validationErrors.retirementStartAge}
+                                extraLabel={startYear ? `(${startYear})` : null}
+                                titleActions={
                                     <button
-                                        onClick={() => setShowIncomeSchedule(true)}
-                                        title={language === 'he' ? 'הכנסה לפי שנים' : 'Income by year'}
-                                        className={`p-1 h-full flex items-center justify-center transition-colors ${
-                                            hasIncomeOverrides
-                                                ? 'text-amber-400 hover:text-amber-300'
-                                                : (isLight ? 'text-gray-400 hover:text-gray-600' : 'text-gray-500 hover:text-gray-300')
-                                        }`}
+                                        onClick={() => {
+                                            setInputs(prev => ({
+                                                ...prev,
+                                                retirementStartAge: prev.currentAge
+                                            }));
+                                        }}
+                                        className="p-0.5 hover:bg-white/10 rounded transition-colors text-blue-400 hover:text-blue-300"
+                                        title={language === 'he' ? 'קבע לגיל הנוכחי (היום)' : 'Set to current age (today)'}
                                     >
-                                        <Calendar size={14} />
+                                        <Clock size={12} />
                                     </button>
-                                    <button
-                                        onClick={() => setShowAdditionalIncome(true)}
-                                        title={t('additionalIncome')}
-                                        className={`p-1 h-full flex items-center justify-center transition-colors ${
-                                            (inputs.additionalYearlyIncome?.length > 0)
-                                                ? 'text-green-400 hover:text-green-300'
-                                                : (isLight ? 'text-gray-400 hover:text-gray-600' : 'text-gray-500 hover:text-gray-300')
-                                        }`}
-                                    >
-                                        <PlusCircle size={14} />
-                                    </button>
-                                </div>
-                            }
-                            value={
-                                goalSeekWithdrawal != null || (hasIncomeOverrides && averageYearlyIncomeOverride != null)
-                                    ? ''
-                                    : (!inputs.variableRatesEnabled && (
+                                }
+                            />
+                            <InputGroup language={language}
+                                label={t('endAge')}
+                                name="retirementEndAge"
+                                value={inputs.retirementEndAge}
+                                onChange={handleChange}
+                                icon={<Calendar size={14} />}
+                                error={validationErrors.retirementEndAge}
+                                extraLabel={endYear ? `(${endYear})` : null}
+                            />
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1">
+                            <InputGroup language={language}
+                                label={t('currentSavings')}
+                                name="currentSavings"
+                                value={inputs.currentSavings}
+                                onChange={handleChange}
+                                prefix={currency}
+                                icon={<Coins size={14} />}
+                                titleActions={
+                                    <>
+                                        {showNeededTodayBtn && (
+                                            <button
+                                                onClick={() => {
+                                                    const current = parseFloat(inputs.currentSavings) || 0;
+                                                    setInputs(prev => ({ ...prev, currentSavings: Math.round(current + neededToday) }));
+                                                }}
+                                                disabled={neededToday <= 0}
+                                                className={`p-1 hover:bg-white/10 rounded transition-colors ${neededToday <= 0
+                                                    ? 'text-gray-600 cursor-not-allowed opacity-50'
+                                                    : 'text-orange-400 hover:text-orange-300'
+                                                    }`}
+                                                title={t('neededToday')}
+                                            >
+                                                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+                                                </svg>
+                                            </button>
+                                        )}
+                                        {showCapitalPreservationBtn && (
+                                            <button
+                                                onClick={() => {
+                                                    const target = Math.max(0, capitalPreservationNeededToday || 0) || capitalPreservation;
+                                                    setInputs(prev => ({ ...prev, currentSavings: Math.round(target) }));
+                                                }}
+                                                disabled={(capitalPreservationNeededToday || capitalPreservation) <= 0}
+                                                className={`p-1 hover:bg-white/10 rounded transition-colors ${(capitalPreservationNeededToday || capitalPreservation) <= 0
+                                                    ? 'text-gray-600 cursor-not-allowed opacity-50'
+                                                    : 'text-emerald-400 hover:text-emerald-300'
+                                                    }`}
+                                                title={t('capitalPreservation')}
+                                            >
+                                                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                </svg>
+                                            </button>
+                                        )}
+                                    </>
+                                }
+                            />
+                            <InputGroup language={language}
+                                label={t ? t('monthlyContribution') : 'Monthly Contribution'}
+                                name="monthlyContribution"
+                                value={inputs.monthlyContribution}
+                                onChange={handleChange}
+                                prefix={currency}
+                                icon={<Coins size={14} />}
+                            />
+                            <InputGroup language={language}
+                                label={t('targetEndBalance')}
+                                name="targetEndBalance"
+                                value={inputs.targetEndBalance}
+                                onChange={handleChange}
+                                prefix={currency}
+                                icon={<Target size={14} className="text-cyan-400" />}
+                            />
+                        </div>
+
+                        <div className="grid grid-cols-[1.3fr_0.7fr] gap-3">
+                            <InputGroup language={language}
+                                label={t('monthlyNetIncomeDesired')}
+                                name="monthlyNetIncomeDesired"
+                                endAction={
+                                    <div className="flex h-full">
+                                        <button
+                                            onClick={() => setShowIncomeSchedule(true)}
+                                            title={language === 'he' ? 'הכנסה לפי שנים' : 'Income by year'}
+                                            className={`p-1 h-full flex items-center justify-center transition-colors ${hasIncomeOverrides
+                                                    ? 'text-amber-400 hover:text-amber-300'
+                                                    : (isLight ? 'text-gray-400 hover:text-gray-600' : 'text-gray-500 hover:text-gray-300')
+                                                }`}
+                                        >
+                                            <Calendar size={14} />
+                                        </button>
+                                        <button
+                                            onClick={() => setShowAdditionalIncome(true)}
+                                            title={t('additionalIncome')}
+                                            className={`p-1 h-full flex items-center justify-center transition-colors ${(inputs.additionalYearlyIncome?.length > 0)
+                                                    ? 'text-green-400 hover:text-green-300'
+                                                    : (isLight ? 'text-gray-400 hover:text-gray-600' : 'text-gray-500 hover:text-gray-300')
+                                                }`}
+                                        >
+                                            <PlusCircle size={14} />
+                                        </button>
+                                    </div>
+                                }
+                                value={
+                                    goalSeekWithdrawal != null || (hasIncomeOverrides && averageYearlyIncomeOverride != null)
+                                        ? ''
+                                        : (!inputs.variableRatesEnabled && (
+                                            inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FOUR_PERCENT ||
+                                            inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.PERCENTAGE ||
+                                            inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY ||
+                                            inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.VPW ||
+                                            inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.CAPE))
+                                            ? Math.round(netWithdrawal || 0)
+                                            : inputs.monthlyNetIncomeDesired
+                                }
+                                onChange={handleChange}
+                                prefix={(goalSeekWithdrawal != null || (hasIncomeOverrides && averageYearlyIncomeOverride != null)) ? null : currency}
+                                icon={<Wallet size={14} className="text-green-400" />}
+                                extraLabel={grossWithdrawal ? `(${t('gross')}: ${formatCurrency(grossWithdrawal)})` : null}
+                                disabled={
+                                    goalSeekWithdrawal != null ||
+                                    (!inputs.variableRatesEnabled && (
                                         inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FOUR_PERCENT ||
                                         inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.PERCENTAGE ||
                                         inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY ||
                                         inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.VPW ||
                                         inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.CAPE))
-                                        ? Math.round(netWithdrawal || 0)
-                                        : inputs.monthlyNetIncomeDesired
-                            }
-                            onChange={handleChange}
-                            prefix={(goalSeekWithdrawal != null || (hasIncomeOverrides && averageYearlyIncomeOverride != null)) ? null : currency}
-                            icon={<Wallet size={14} className="text-green-400" />}
-                            extraLabel={grossWithdrawal ? `(${t('gross')}: ${formatCurrency(grossWithdrawal)})` : null}
-                            disabled={
-                                goalSeekWithdrawal != null ||
-                                (!inputs.variableRatesEnabled && (
-                                    inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FOUR_PERCENT ||
-                                    inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.PERCENTAGE ||
-                                    inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY ||
-                                    inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.VPW ||
-                                    inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.CAPE))
-                            }
-                            richContent={goalSeekWithdrawal != null ? (() => {
-                                const desired = parseFloat(inputs.monthlyNetIncomeDesired) || 0;
-                                const effectiveGoalSeekWithdrawal = hasIncomeOverrides
-                                    ? Math.round(results?.goalSeekEffectiveWithdrawal ?? results?.averageNetWithdrawal ?? goalSeekWithdrawal)
-                                    : goalSeekWithdrawal;
-                                const baseGoalSeekWithdrawal = Math.round(results?.goalSeekBaseWithdrawal ?? goalSeekWithdrawal);
-                                const diff = effectiveGoalSeekWithdrawal - desired;
-                                const isPositive = diff >= 0;
-                                return (
-                                    <div className="flex items-center gap-1 w-full text-xs truncate" style={{ direction: language === 'he' ? 'rtl' : 'ltr' }}>
-                                        <span className={isLight ? 'text-gray-900' : 'text-white'}>{formatCurrency(effectiveGoalSeekWithdrawal)}</span>
-                                        <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>→</span>
-                                        <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>{formatCurrency(desired)}</span>
-                                        <span className={`font-medium ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
-                                            ({isPositive ? '+' : ''}{formatCurrency(diff)})
-                                        </span>
-                                        {hasIncomeOverrides && baseGoalSeekWithdrawal !== effectiveGoalSeekWithdrawal && (
-                                            <span className={isLight ? 'text-gray-500' : 'text-gray-400'}>
-                                                · {language === 'he' ? 'בסיס' : 'base'} {formatCurrency(baseGoalSeekWithdrawal)}
+                                }
+                                richContent={goalSeekWithdrawal != null ? (() => {
+                                    const desired = parseFloat(inputs.monthlyNetIncomeDesired) || 0;
+                                    const effectiveGoalSeekWithdrawal = hasIncomeOverrides
+                                        ? Math.round(results?.goalSeekEffectiveWithdrawal ?? results?.averageNetWithdrawal ?? goalSeekWithdrawal)
+                                        : goalSeekWithdrawal;
+                                    const baseGoalSeekWithdrawal = Math.round(results?.goalSeekBaseWithdrawal ?? goalSeekWithdrawal);
+                                    const diff = effectiveGoalSeekWithdrawal - desired;
+                                    const isPositive = diff >= 0;
+                                    return (
+                                        <div className="flex items-center gap-1 w-full text-xs truncate" style={{ direction: language === 'he' ? 'rtl' : 'ltr' }}>
+                                            <span className={isLight ? 'text-gray-900' : 'text-white'}>{formatCurrency(effectiveGoalSeekWithdrawal)}</span>
+                                            <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>→</span>
+                                            <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>{formatCurrency(desired)}</span>
+                                            <span className={`font-medium ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
+                                                ({isPositive ? '+' : ''}{formatCurrency(diff)})
                                             </span>
-                                        )}
-                                    </div>
-                                );
-                            })() : (hasIncomeOverrides && averageYearlyIncomeOverride != null ? (() => {
-                                const desired = parseFloat(inputs.monthlyNetIncomeDesired) || 0;
-                                const diff = averageYearlyIncomeOverride - desired;
-                                const isPositive = diff >= 0;
-                                return (
-                                    <div className="flex items-center gap-1 w-full text-xs truncate" style={{ direction: language === 'he' ? 'rtl' : 'ltr' }}>
-                                        <span className={isLight ? 'text-gray-900' : 'text-white'}>{formatCurrency(averageYearlyIncomeOverride)}</span>
-                                        <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>→</span>
-                                        <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>{formatCurrency(desired)}</span>
-                                        <span className={`font-medium ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
-                                            ({isPositive ? '+' : ''}{formatCurrency(diff)})
-                                        </span>
-                                    </div>
-                                );
-                            })() : null)}
-                        />
-                        <InputGroup language={language}
-                            label={t('inflationRate')}
-                            name="inflationRate"
-                            value={inputs.inflationRate}
-                            onChange={handleChange}
-                            icon={<TrendingDown size={14} />}
-                        />
-                    </div>
-
-                    <div className="grid grid-cols-[1.3fr_0.7fr] gap-3">
-                        <div className="relative">
+                                            {hasIncomeOverrides && baseGoalSeekWithdrawal !== effectiveGoalSeekWithdrawal && (
+                                                <span className={isLight ? 'text-gray-500' : 'text-gray-400'}>
+                                                    · {language === 'he' ? 'בסיס' : 'base'} {formatCurrency(baseGoalSeekWithdrawal)}
+                                                </span>
+                                            )}
+                                        </div>
+                                    );
+                                })() : (hasIncomeOverrides && averageYearlyIncomeOverride != null ? (() => {
+                                    const desired = parseFloat(inputs.monthlyNetIncomeDesired) || 0;
+                                    const diff = averageYearlyIncomeOverride - desired;
+                                    const isPositive = diff >= 0;
+                                    return (
+                                        <div className="flex items-center gap-1 w-full text-xs truncate" style={{ direction: language === 'he' ? 'rtl' : 'ltr' }}>
+                                            <span className={isLight ? 'text-gray-900' : 'text-white'}>{formatCurrency(averageYearlyIncomeOverride)}</span>
+                                            <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>→</span>
+                                            <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>{formatCurrency(desired)}</span>
+                                            <span className={`font-medium ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
+                                                ({isPositive ? '+' : ''}{formatCurrency(diff)})
+                                            </span>
+                                        </div>
+                                    );
+                                })() : null)}
+                            />
                             <InputGroup language={language}
-                                label={inputs.enableBuckets ? t('accumulationRate') : t('annualReturnRate')}
-                                name="annualReturnRate"
-                                value={inputs.annualReturnRate}
+                                label={t('inflationRate')}
+                                name="inflationRate"
+                                value={inputs.inflationRate}
                                 onChange={handleChange}
-                                icon={<BarChart3 size={14} />}
+                                icon={<TrendingDown size={14} />}
+                            />
+                        </div>
+
+                        <div className="grid grid-cols-[1.3fr_0.7fr] gap-3">
+                            <div className="relative">
+                                <InputGroup language={language}
+                                    label={inputs.enableBuckets ? t('accumulationRate') : t('annualReturnRate')}
+                                    name="annualReturnRate"
+                                    value={inputs.annualReturnRate}
+                                    onChange={handleChange}
+                                    icon={<BarChart3 size={14} />}
+                                    endAction={
+                                        <div className="flex h-full">
+                                            <button
+                                                onClick={() => {
+                                                    variableRatesSnapshotRef.current = { variableRates: inputs.variableRates, safeVariableRates: inputs.safeVariableRates, surplusVariableRates: inputs.surplusVariableRates, variableRatesEnabled: inputs.variableRatesEnabled };
+                                                    setActiveVRType('accumulation');
+                                                    setShowVariableRates(true);
+                                                }}
+                                                disabled={!inputs.variableRatesEnabled}
+                                                className={`p-1 transition-colors h-full flex items-center justify-center ${!inputs.variableRatesEnabled
+                                                    ? 'text-gray-500 cursor-not-allowed opacity-40'
+                                                    : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')}`}
+                                                title={t ? t('variableRates') : 'Variable Rates'}
+                                            >
+                                                <Activity size={16} />
+                                            </button>
+                                            <div className={`w-px mx-0.5 ${isLight ? 'bg-gray-300' : 'bg-gray-700'}`}></div>
+                                            <button
+                                                onClick={() => {
+                                                    if (inputs.enableBuckets) {
+                                                        setInputs(prev => ({ ...prev, enableBuckets: false }));
+                                                    } else {
+                                                        setInputs(prev => ({
+                                                            ...prev,
+                                                            enableBuckets: true,
+                                                            bucketSafeRate: prev.bucketSafeRate !== undefined ? prev.bucketSafeRate : 2,
+                                                            bucketSurplusRate: prev.bucketSurplusRate !== undefined ? prev.bucketSurplusRate : 7
+                                                        }));
+                                                    }
+                                                }}
+                                                className={`p-1 rounded transition-colors h-full flex items-center justify-center ${inputs.enableBuckets
+                                                    ? (isLight ? 'bg-indigo-100 text-indigo-600' : 'bg-indigo-500/20 text-indigo-400')
+                                                    : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')
+                                                    }`}
+                                                title={t('bucketStrategy')}
+                                            >
+                                                <Layers size={16} />
+                                            </button>
+                                            <div className={`w-px mx-0.5 ${isLight ? 'bg-gray-300' : 'bg-gray-700'}`}></div>
+                                            <button
+                                                onClick={() => { scenarioSnapshotRef.current = { scenarioEnabled: inputs.scenarioEnabled, scenario: inputs.scenario }; setShowScenario(true); }}
+                                                className={`p-1 transition-colors h-full flex items-center justify-center ${inputs.scenarioEnabled
+                                                    ? 'text-orange-400'
+                                                    : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')}`}
+                                                title={language === 'he' ? 'תרחיש שוק' : 'Market Scenario'}
+                                            >
+                                                <TrendingDown size={16} />
+                                            </button>
+                                        </div>
+                                    }
+                                />
+                            </div>
+                            <InputGroup language={language}
+                                label={t('taxRate')}
+                                name="taxRate"
+                                value={inputs.taxRate}
+                                onChange={handleChange}
+                                icon={<Landmark size={14} />}
+                            />
+                        </div>
+
+                        {/* Bucket Strategy Details (Greyed out when Buckets mode is off) */}
+                        <div className={`grid grid-cols-2 gap-3 p-1 rounded-lg border transition-all ${inputs.enableBuckets
+                            ? (isLight ? 'bg-indigo-50/60 border-indigo-200' : 'bg-indigo-900/20 border-indigo-400/40')
+                            : (isLight ? 'bg-gray-100/60 border-gray-200 opacity-50 grayscale' : 'bg-white/5 border-white/10 opacity-45 grayscale')
+                            }`}>
+                            <InputGroup language={language}
+                                label={t('safeRate')}
+                                name="bucketSafeRate"
+                                value={inputs.bucketSafeRate}
+                                onChange={handleChange}
+                                disabled={!inputs.enableBuckets}
+                                disabledStyle={!inputs.enableBuckets}
+                                icon={<ShieldCheck size={14} className={inputs.enableBuckets ? 'text-emerald-500' : 'text-gray-400'} />}
+                                prefix="%"
                                 endAction={
                                     <div className="flex h-full">
                                         <button
                                             onClick={() => {
                                                 variableRatesSnapshotRef.current = { variableRates: inputs.variableRates, safeVariableRates: inputs.safeVariableRates, surplusVariableRates: inputs.surplusVariableRates, variableRatesEnabled: inputs.variableRatesEnabled };
-                                                setActiveVRType('accumulation');
+                                                setActiveVRType('safe');
                                                 setShowVariableRates(true);
                                             }}
-                                            disabled={!inputs.variableRatesEnabled}
-                                            className={`p-1 transition-colors h-full flex items-center justify-center ${!inputs.variableRatesEnabled
+                                            disabled={!inputs.enableBuckets || !inputs.variableRatesEnabled}
+                                            className={`p-1 transition-colors h-full flex items-center justify-center ${(!inputs.enableBuckets || !inputs.variableRatesEnabled)
                                                 ? 'text-gray-500 cursor-not-allowed opacity-40'
                                                 : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')}`}
                                             title={t ? t('variableRates') : 'Variable Rates'}
@@ -807,405 +880,330 @@ export default function InputForm({
                                         </button>
                                         <div className={`w-px mx-0.5 ${isLight ? 'bg-gray-300' : 'bg-gray-700'}`}></div>
                                         <button
+                                            type="button"
                                             onClick={() => {
-                                                if (inputs.enableBuckets) {
-                                                    setInputs(prev => ({ ...prev, enableBuckets: false }));
-                                                } else {
-                                                    setInputs(prev => ({
-                                                        ...prev,
-                                                        enableBuckets: true,
-                                                        bucketSafeRate: prev.bucketSafeRate !== undefined ? prev.bucketSafeRate : 2,
-                                                        bucketSurplusRate: prev.bucketSurplusRate !== undefined ? prev.bucketSurplusRate : 7
-                                                    }));
-                                                }
+                                                safeBucketSnapshotRef.current = {
+                                                    bucketSafeAmount: inputs.bucketSafeAmount ?? null,
+                                                    bucketSafeDrawMode: inputs.bucketSafeDrawMode || 'weak',
+                                                    bucketSafeWeakOrder: inputs.bucketSafeWeakOrder || 'chronological',
+                                                    bucketSafeRefill: Boolean(inputs.bucketSafeRefill),
+                                                    bucketSafeRefillTaxable: inputs.bucketSafeRefillTaxable !== false,
+                                                };
+                                                setShowSafeBucketAmount(true);
                                             }}
-                                            className={`p-1 rounded transition-colors h-full flex items-center justify-center ${inputs.enableBuckets
-                                                ? (isLight ? 'bg-indigo-100 text-indigo-600' : 'bg-indigo-500/20 text-indigo-400')
-                                                : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')
-                                                }`}
-                                            title={t('bucketStrategy')}
+                                            disabled={!inputs.enableBuckets}
+                                            className={`p-1 rounded transition-colors h-full flex items-center justify-center ${!inputs.enableBuckets
+                                                ? 'text-gray-500 cursor-not-allowed opacity-40'
+                                                : (inputs.bucketSafeAmount !== null && inputs.bucketSafeAmount !== undefined && inputs.bucketSafeAmount !== '')
+                                                    ? (isLight ? 'bg-emerald-100 text-emerald-600' : 'bg-emerald-500/20 text-emerald-400')
+                                                    : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')}`}
+                                            title={inputs.bucketSafeAmount !== null && inputs.bucketSafeAmount !== undefined && inputs.bucketSafeAmount !== ''
+                                                ? (language === 'he'
+                                                    ? `סכום דלי בטוח: ₪${Math.round(parseFloat(inputs.bucketSafeAmount) || 0).toLocaleString()}`
+                                                    : `Safe Bucket: $${Math.round(parseFloat(inputs.bucketSafeAmount) || 0).toLocaleString()}`)
+                                                : (language === 'he' ? 'קביעת סכום לדלי הבטוח (אוטומטי: מקסימום נדרש)' : 'Set Safe Bucket amount (Auto: max required)')}
                                         >
-                                            <Layers size={16} />
-                                        </button>
-                                        <div className={`w-px mx-0.5 ${isLight ? 'bg-gray-300' : 'bg-gray-700'}`}></div>
-                                        <button
-                                            onClick={() => { scenarioSnapshotRef.current = { scenarioEnabled: inputs.scenarioEnabled, scenario: inputs.scenario }; setShowScenario(true); }}
-                                            className={`p-1 transition-colors h-full flex items-center justify-center ${inputs.scenarioEnabled
-                                                ? 'text-orange-400'
-                                                : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')}`}
-                                            title={language === 'he' ? 'תרחיש שוק' : 'Market Scenario'}
-                                        >
-                                            <TrendingDown size={16} />
+                                            <SlidersHorizontal size={15} />
                                         </button>
                                     </div>
                                 }
                             />
-                        </div>
-                        <InputGroup language={language}
-                            label={t('taxRate')}
-                            name="taxRate"
-                            value={inputs.taxRate}
-                            onChange={handleChange}
-                            icon={<Landmark size={14} />}
-                        />
-                    </div>
-
-                    {/* Bucket Strategy Details (Greyed out when Buckets mode is off) */}
-                    <div className={`grid grid-cols-2 gap-3 p-1 rounded-lg border transition-all ${inputs.enableBuckets
-                        ? (isLight ? 'bg-indigo-50/60 border-indigo-200' : 'bg-indigo-900/20 border-indigo-400/40')
-                        : (isLight ? 'bg-gray-100/60 border-gray-200 opacity-50 grayscale' : 'bg-white/5 border-white/10 opacity-45 grayscale')
-                        }`}>
-                        <InputGroup language={language}
-                            label={t('safeRate')}
-                            name="bucketSafeRate"
-                            value={inputs.bucketSafeRate}
-                            onChange={handleChange}
-                            disabled={!inputs.enableBuckets}
-                            disabledStyle={!inputs.enableBuckets}
-                            icon={<ShieldCheck size={14} className={inputs.enableBuckets ? 'text-emerald-500' : 'text-gray-400'} />}
-                            prefix="%"
-                            endAction={
-                                <div className="flex h-full">
+                            <InputGroup language={language}
+                                label={t('surplusRate')}
+                                name="bucketSurplusRate"
+                                value={inputs.bucketSurplusRate}
+                                onChange={handleChange}
+                                disabled={!inputs.enableBuckets}
+                                disabledStyle={!inputs.enableBuckets}
+                                icon={<Gem size={14} className={inputs.enableBuckets ? 'text-purple-500' : 'text-gray-400'} />}
+                                prefix="%"
+                                endAction={
                                     <button
                                         onClick={() => {
                                             variableRatesSnapshotRef.current = { variableRates: inputs.variableRates, safeVariableRates: inputs.safeVariableRates, surplusVariableRates: inputs.surplusVariableRates, variableRatesEnabled: inputs.variableRatesEnabled };
-                                            setActiveVRType('safe');
+                                            setActiveVRType('surplus');
                                             setShowVariableRates(true);
                                         }}
                                         disabled={!inputs.enableBuckets || !inputs.variableRatesEnabled}
-                                        className={`p-1 transition-colors h-full flex items-center justify-center ${(!inputs.enableBuckets || !inputs.variableRatesEnabled)
+                                        className={`p-1 transition-colors flex items-center justify-center ${(!inputs.enableBuckets || !inputs.variableRatesEnabled)
                                             ? 'text-gray-500 cursor-not-allowed opacity-40'
                                             : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')}`}
                                         title={t ? t('variableRates') : 'Variable Rates'}
                                     >
                                         <Activity size={16} />
                                     </button>
-                                    <div className={`w-px mx-0.5 ${isLight ? 'bg-gray-300' : 'bg-gray-700'}`}></div>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            safeBucketSnapshotRef.current = {
-                                                bucketSafeAmount: inputs.bucketSafeAmount ?? null,
-                                                bucketSafeDrawMode: inputs.bucketSafeDrawMode || 'weak',
-                                                bucketSafeWeakOrder: inputs.bucketSafeWeakOrder || 'chronological',
-                                                bucketSafeRefill: Boolean(inputs.bucketSafeRefill),
-                                                bucketSafeRefillTaxable: inputs.bucketSafeRefillTaxable !== false,
-                                            };
-                                            setShowSafeBucketAmount(true);
-                                        }}
-                                        disabled={!inputs.enableBuckets}
-                                        className={`p-1 rounded transition-colors h-full flex items-center justify-center ${!inputs.enableBuckets
-                                            ? 'text-gray-500 cursor-not-allowed opacity-40'
-                                            : (inputs.bucketSafeAmount !== null && inputs.bucketSafeAmount !== undefined && inputs.bucketSafeAmount !== '')
-                                                ? (isLight ? 'bg-emerald-100 text-emerald-600' : 'bg-emerald-500/20 text-emerald-400')
-                                                : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')}`}
-                                        title={inputs.bucketSafeAmount !== null && inputs.bucketSafeAmount !== undefined && inputs.bucketSafeAmount !== ''
-                                            ? (language === 'he'
-                                                ? `סכום דלי בטוח: ₪${Math.round(parseFloat(inputs.bucketSafeAmount) || 0).toLocaleString()}`
-                                                : `Safe Bucket: $${Math.round(parseFloat(inputs.bucketSafeAmount) || 0).toLocaleString()}`)
-                                            : (language === 'he' ? 'קביעת סכום לדלי הבטוח (אוטומטי: מקסימום נדרש)' : 'Set Safe Bucket amount (Auto: max required)')}
-                                    >
-                                        <SlidersHorizontal size={15} />
-                                    </button>
-                                </div>
-                            }
-                        />
-                        <InputGroup language={language}
-                            label={t('surplusRate')}
-                            name="bucketSurplusRate"
-                            value={inputs.bucketSurplusRate}
-                            onChange={handleChange}
-                            disabled={!inputs.enableBuckets}
-                            disabledStyle={!inputs.enableBuckets}
-                            icon={<Gem size={14} className={inputs.enableBuckets ? 'text-purple-500' : 'text-gray-400'} />}
-                            prefix="%"
-                            endAction={
-                                <button
-                                    onClick={() => {
-                                        variableRatesSnapshotRef.current = { variableRates: inputs.variableRates, safeVariableRates: inputs.safeVariableRates, surplusVariableRates: inputs.surplusVariableRates, variableRatesEnabled: inputs.variableRatesEnabled };
-                                        setActiveVRType('surplus');
-                                        setShowVariableRates(true);
-                                    }}
-                                    disabled={!inputs.enableBuckets || !inputs.variableRatesEnabled}
-                                    className={`p-1 transition-colors flex items-center justify-center ${(!inputs.enableBuckets || !inputs.variableRatesEnabled)
-                                        ? 'text-gray-500 cursor-not-allowed opacity-40'
-                                        : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')}`}
-                                    title={t ? t('variableRates') : 'Variable Rates'}
-                                >
-                                    <Activity size={16} />
-                                </button>
-                            }
-                        />
-                    </div>
-
-                    {/* Withdrawal Strategy Selector */}
-                    <div className={`${containerClass} rounded-xl p-2 space-y-1 mt-2`}>
-                        <div className="flex items-center gap-1 mb-1">
-                            <PiggyBank size={14} className={isLight ? 'text-emerald-600' : 'text-emerald-400'} />
-                            <label className={`text-xs font-medium ${headerLabelClass}`}>{t('withdrawalStrategy')}</label>
-                        </div>
-                        <div className="grid grid-cols-3 gap-1">
-                            {[
-                                { id: WITHDRAWAL_STRATEGIES.FIXED, label: t('withdrawalFixed'), desc: t('withdrawalFixedDesc') },
-                                { id: WITHDRAWAL_STRATEGIES.FOUR_PERCENT, label: t('withdrawalFourPercent'), desc: t('withdrawalFourPercentDesc') },
-                                { id: WITHDRAWAL_STRATEGIES.PERCENTAGE, label: t('withdrawalPercentage'), desc: t('withdrawalPercentageDesc') },
-                                { id: WITHDRAWAL_STRATEGIES.DYNAMIC, label: t('withdrawalDynamic'), desc: t('withdrawalDynamicDesc') },
-                                { id: WITHDRAWAL_STRATEGIES.INTEREST_ONLY, label: t('withdrawalInterestOnly'), desc: t('withdrawalInterestOnlyDesc') },
-                                { id: WITHDRAWAL_STRATEGIES.GUARDRAILS, label: t('withdrawalGuardrails'), desc: t('withdrawalGuardrailsDesc') },
-                                { id: WITHDRAWAL_STRATEGIES.VPW, label: t('withdrawalVpw'), desc: t('withdrawalVpwDesc') },
-                                {
-                                    id: WITHDRAWAL_STRATEGIES.CAPE,
-                                    label: t('withdrawalCape'),
-                                    desc: `${t('withdrawalCapeDesc')}${capeRatio ? ` — CAPE: ${Number(capeRatio).toFixed(1)}${capeIsLive ? '' : ' (est.)'} → ${(Math.max(0.025, 0.5 / capeRatio + 0.015) * 100).toFixed(1)}%/yr` : ''}`
                                 }
-                            ].map(strategy => (
+                            />
+                        </div>
+
+                        {/* Withdrawal Strategy Selector */}
+                        <div className={`${containerClass} rounded-xl p-2 space-y-1 mt-2`}>
+                            <div className="flex items-center gap-1 mb-1">
+                                <PiggyBank size={14} className={isLight ? 'text-emerald-600' : 'text-emerald-400'} />
+                                <label className={`text-xs font-medium ${headerLabelClass}`}>{t('withdrawalStrategy')}</label>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1">
+                                {[
+                                    { id: WITHDRAWAL_STRATEGIES.FIXED, label: t('withdrawalFixed'), desc: t('withdrawalFixedDesc') },
+                                    { id: WITHDRAWAL_STRATEGIES.FOUR_PERCENT, label: t('withdrawalFourPercent'), desc: t('withdrawalFourPercentDesc') },
+                                    { id: WITHDRAWAL_STRATEGIES.PERCENTAGE, label: t('withdrawalPercentage'), desc: t('withdrawalPercentageDesc') },
+                                    { id: WITHDRAWAL_STRATEGIES.DYNAMIC, label: t('withdrawalDynamic'), desc: t('withdrawalDynamicDesc') },
+                                    { id: WITHDRAWAL_STRATEGIES.INTEREST_ONLY, label: t('withdrawalInterestOnly'), desc: t('withdrawalInterestOnlyDesc') },
+                                    { id: WITHDRAWAL_STRATEGIES.GUARDRAILS, label: t('withdrawalGuardrails'), desc: t('withdrawalGuardrailsDesc') },
+                                    { id: WITHDRAWAL_STRATEGIES.VPW, label: t('withdrawalVpw'), desc: t('withdrawalVpwDesc') },
+                                    {
+                                        id: WITHDRAWAL_STRATEGIES.CAPE,
+                                        label: t('withdrawalCape'),
+                                        desc: `${t('withdrawalCapeDesc')}${capeRatio ? ` — CAPE: ${Number(capeRatio).toFixed(1)}${capeIsLive ? '' : ' (est.)'} → ${(Math.max(0.025, 0.5 / capeRatio + 0.015) * 100).toFixed(1)}%/yr` : ''}`
+                                    }
+                                ].map(strategy => (
+                                    <button
+                                        key={strategy.id}
+                                        title={strategy.desc}
+                                        onClick={() => setInputs(prev => ({ ...prev, withdrawalStrategy: strategy.id, variableRatesEnabled: false }))}
+                                        className={`px-2 py-1.5 rounded-lg text-[10px] md:text-xs font-medium transition-all ${!inputs.variableRatesEnabled && (inputs.withdrawalStrategy || WITHDRAWAL_STRATEGIES.FIXED) === strategy.id
+                                            ? 'bg-emerald-600 text-white shadow-md'
+                                            : (isLight ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-white/5 text-gray-400 hover:bg-white/10')
+                                            }`}
+                                    >
+                                        {strategy.label}
+                                    </button>
+                                ))}
+                                {/* Variable Rates Trigger (In Grid) */}
                                 <button
-                                    key={strategy.id}
-                                    title={strategy.desc}
-                                    onClick={() => setInputs(prev => ({ ...prev, withdrawalStrategy: strategy.id, variableRatesEnabled: false }))}
-                                    className={`px-2 py-1.5 rounded-lg text-[10px] md:text-xs font-medium transition-all ${!inputs.variableRatesEnabled && (inputs.withdrawalStrategy || WITHDRAWAL_STRATEGIES.FIXED) === strategy.id
-                                        ? 'bg-emerald-600 text-white shadow-md'
+                                    onClick={() => setInputs(prev => ({ ...prev, variableRatesEnabled: true, withdrawalStrategy: WITHDRAWAL_STRATEGIES.FIXED }))}
+                                    title={t('variableRatesDesc')}
+                                    className={`px-2 py-1.5 rounded-lg text-[10px] md:text-xs font-medium transition-all ${inputs.variableRatesEnabled
+                                        ? 'bg-blue-600 text-white shadow-md'
                                         : (isLight ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-white/5 text-gray-400 hover:bg-white/10')
                                         }`}
                                 >
-                                    {strategy.label}
+                                    {t ? t('variableRates') : 'Variable Rates'}
                                 </button>
-                            ))}
-                            {/* Variable Rates Trigger (In Grid) */}
-                            <button
-                                onClick={() => setInputs(prev => ({ ...prev, variableRatesEnabled: true, withdrawalStrategy: WITHDRAWAL_STRATEGIES.FIXED }))}
-                                title={t('variableRatesDesc')}
-                                className={`px-2 py-1.5 rounded-lg text-[10px] md:text-xs font-medium transition-all ${inputs.variableRatesEnabled
-                                    ? 'bg-blue-600 text-white shadow-md'
-                                    : (isLight ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-white/5 text-gray-400 hover:bg-white/10')
-                                    }`}
-                            >
-                                {t ? t('variableRates') : 'Variable Rates'}
-                            </button>
-                        </div>
-                        <p className={`text-[10px] px-1 ${labelClass}`}>
-                            {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FOUR_PERCENT && t('withdrawalFourPercentDesc')}
-                            {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.PERCENTAGE && t('withdrawalPercentageDesc')}
-                            {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.DYNAMIC && t('withdrawalDynamicDesc')}
-                            {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY && t('withdrawalInterestOnlyDesc')}
-                            {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.GUARDRAILS && t('withdrawalGuardrailsDesc')}
-                            {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.VPW && t('withdrawalVpwDesc')}
-                            {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.CAPE && (
-                                <>{t('withdrawalCapeDesc')}{capeRatio ? ` — CAPE: ${Number(capeRatio).toFixed(1)}${capeIsLive ? '' : ' (est.)'} → ${(Math.max(0.025, 0.5 / capeRatio + 0.015) * 100).toFixed(1)}%/yr` : ''}</>
+                            </div>
+                            <p className={`text-[10px] px-1 ${labelClass}`}>
+                                {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FOUR_PERCENT && t('withdrawalFourPercentDesc')}
+                                {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.PERCENTAGE && t('withdrawalPercentageDesc')}
+                                {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.DYNAMIC && t('withdrawalDynamicDesc')}
+                                {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY && t('withdrawalInterestOnlyDesc')}
+                                {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.GUARDRAILS && t('withdrawalGuardrailsDesc')}
+                                {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.VPW && t('withdrawalVpwDesc')}
+                                {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.CAPE && (
+                                    <>{t('withdrawalCapeDesc')}{capeRatio ? ` — CAPE: ${Number(capeRatio).toFixed(1)}${capeIsLive ? '' : ' (est.)'} → ${(Math.max(0.025, 0.5 / capeRatio + 0.015) * 100).toFixed(1)}%/yr` : ''}</>
+                                )}
+                                {inputs.variableRatesEnabled && t('variableRatesDesc')}
+                                {!inputs.variableRatesEnabled && (!inputs.withdrawalStrategy || inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FIXED) && t('withdrawalFixedDesc')}
+                            </p>
+
+
+                            {/* Percentage Rate Input (only for percentage strategy, hidden when variable rates active) */}
+                            {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.PERCENTAGE && !inputs.variableRatesEnabled && (
+                                <InputGroup language={language}
+                                    label={t('withdrawalPercentageRate')}
+                                    name="withdrawalPercentage"
+                                    value={inputs.withdrawalPercentage || 4}
+                                    onChange={handleChange}
+                                    icon={<BarChart3 size={14} />}
+                                />
                             )}
-                            {inputs.variableRatesEnabled && t('variableRatesDesc')}
-                            {!inputs.variableRatesEnabled && (!inputs.withdrawalStrategy || inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FIXED) && t('withdrawalFixedDesc')}
-                        </p>
-
-
-                        {/* Percentage Rate Input (only for percentage strategy, hidden when variable rates active) */}
-                        {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.PERCENTAGE && !inputs.variableRatesEnabled && (
-                            <InputGroup language={language}
-                                label={t('withdrawalPercentageRate')}
-                                name="withdrawalPercentage"
-                                value={inputs.withdrawalPercentage || 4}
-                                onChange={handleChange}
-                                icon={<BarChart3 size={14} />}
-                            />
-                        )}
+                        </div>
                     </div>
-                </div>
-            ) : (
-                <div className="animate-in fade-in slide-in-from-right-2 duration-200 flex-1 flex flex-col min-h-0">
-                    {/* Life Events Timeline */}
-                    <LifeEventsManager
-                        events={inputs.lifeEvents || []}
-                        onChange={(newEvents) => {
-                            setInputs(prev => ({ ...prev, lifeEvents: newEvents }));
+                    ) : (
+                    <div className="animate-in fade-in slide-in-from-right-2 duration-200 flex-1 flex flex-col min-h-0">
+                        {/* Life Events Timeline */}
+                        <LifeEventsManager
+                            events={inputs.lifeEvents || []}
+                            onChange={(newEvents) => {
+                                setInputs(prev => ({ ...prev, lifeEvents: newEvents }));
+                            }}
+                            t={t}
+                            language={language}
+                            currentAge={parseFloat(inputs.currentAge) || 0}
+                            retirementAge={parseFloat(inputs.retirementStartAge) || 67}
+                            retirementEndAge={parseFloat(inputs.retirementEndAge) || 100}
+                            birthDate={inputs.birthdate}
+                            results={results}
+                            setInputs={setInputs}
+                            calculationMode={calculationMode}
+                            simulationType={simulationType}
+                            profiles={profiles}
+                            updateProfile={updateProfile}
+                            currentProfileId={currentProfileId}
+                            currentInputs={inputs}
+                            autoDisablePastEvents={autoDisablePastEvents}
+                        />
+                    </div>
+            )}
+                    <SafeBucketAmountModal
+                        isOpen={showSafeBucketAmount}
+                        onClose={() => setShowSafeBucketAmount(false)}
+                        onCancel={() => {
+                            if (safeBucketSnapshotRef.current) {
+                                setInputs(prev => ({ ...prev, ...safeBucketSnapshotRef.current }));
+                            }
                         }}
+                        onPreview={(updates) => {
+                            setInputs(prev => ({ ...prev, ...updates }));
+                        }}
+                        onSave={(updates) => {
+                            setInputs(prev => ({ ...prev, ...updates }));
+                        }}
+                        onApplyScenario={(scenarioUpdates) => {
+                            setInputs(prev => ({ ...prev, ...scenarioUpdates }));
+                        }}
+                        inputs={inputs}
+                        results={results}
+                        language={language}
+                    />
+                    <VariableRatesModal
+                        isOpen={showVariableRates}
+                        onClose={() => setShowVariableRates(false)}
+                        onCancel={() => {
+                            if (variableRatesSnapshotRef.current) setInputs(prev => ({ ...prev, ...variableRatesSnapshotRef.current }));
+                            setShowVariableRates(false);
+                        }}
+                        onPreview={(newRates) => {
+                            const key = activeVRType === 'accumulation' ? 'variableRates' :
+                                activeVRType === 'safe' ? 'safeVariableRates' : 'surplusVariableRates';
+                            setInputs(prev => ({ ...prev, [key]: newRates, variableRatesEnabled: true }));
+                        }}
+                        startYear={inputs.enableBuckets ? (activeVRType === 'accumulation' ? currentYear : startYear) : currentYear}
+                        endYear={inputs.enableBuckets ? (activeVRType === 'accumulation' ? startYear : endYear) : endYear}
+                        retirementStartYear={startYear}
+                        retirementEndYear={endYear}
+                        currentRate={
+                            activeVRType === 'accumulation' ? inputs.annualReturnRate :
+                                activeVRType === 'safe' ? inputs.bucketSafeRate :
+                                    inputs.bucketSurplusRate
+                        }
+                        variableRates={
+                            activeVRType === 'accumulation' ? (inputs.variableRates || {}) :
+                                activeVRType === 'safe' ? (inputs.safeVariableRates || {}) :
+                                    (inputs.surplusVariableRates || {})
+                        }
+                        bucketType={activeVRType}
+                        onSave={(newRates) => {
+                            const key = activeVRType === 'accumulation' ? 'variableRates' :
+                                activeVRType === 'safe' ? 'safeVariableRates' : 'surplusVariableRates';
+                            setInputs(prev => ({ ...prev, [key]: newRates, variableRatesEnabled: true }));
+                        }}
+                        language={language}
+                        t={t}
+                        inputs={inputs}
+                    />
+
+                    <ScenarioModal
+                        isOpen={showScenario}
+                        onClose={() => setShowScenario(false)}
+                        onSave={(updates) => setInputs(prev => ({ ...prev, ...updates }))}
+                        onPreview={(updates) => setInputs(prev => ({ ...prev, ...updates }))}
+                        onCancel={() => { if (scenarioSnapshotRef.current) setInputs(prev => ({ ...prev, ...scenarioSnapshotRef.current })); setShowScenario(false); }}
+                        inputs={inputs}
+                        language={language}
+                        t={t}
+                        aiProvider={aiProvider}
+                        aiModel={aiModel}
+                        apiKeyOverride={apiKeyOverride}
+                    />
+
+                    <AdditionalIncomeModal
+                        isOpen={showAdditionalIncome}
+                        onClose={() => setShowAdditionalIncome(false)}
+                        inputs={inputs}
+                        setInputs={setInputs}
                         t={t}
                         language={language}
-                        currentAge={parseFloat(inputs.currentAge) || 0}
-                        retirementAge={parseFloat(inputs.retirementStartAge) || 67}
-                        retirementEndAge={parseFloat(inputs.retirementEndAge) || 100}
-                        birthDate={inputs.birthdate}
-                        results={results}
-                        setInputs={setInputs}
-                        calculationMode={calculationMode}
-                        simulationType={simulationType}
-                        profiles={profiles}
-                        updateProfile={updateProfile}
-                        currentProfileId={currentProfileId}
-                        currentInputs={inputs}
-                        autoDisablePastEvents={autoDisablePastEvents}
+                        currency={currency}
                     />
-                </div>
-            )}
-            <SafeBucketAmountModal
-                isOpen={showSafeBucketAmount}
-                onClose={() => setShowSafeBucketAmount(false)}
-                onCancel={() => {
-                    if (safeBucketSnapshotRef.current) {
-                        setInputs(prev => ({ ...prev, ...safeBucketSnapshotRef.current }));
-                    }
-                }}
-                onPreview={(updates) => {
-                    setInputs(prev => ({ ...prev, ...updates }));
-                }}
-                onSave={(updates) => {
-                    setInputs(prev => ({ ...prev, ...updates }));
-                }}
-                onApplyScenario={(scenarioUpdates) => {
-                    setInputs(prev => ({ ...prev, ...scenarioUpdates }));
-                }}
-                inputs={inputs}
-                results={results}
-                language={language}
-            />
-            <VariableRatesModal
-                isOpen={showVariableRates}
-                onClose={() => setShowVariableRates(false)}
-                onCancel={() => {
-                    if (variableRatesSnapshotRef.current) setInputs(prev => ({ ...prev, ...variableRatesSnapshotRef.current }));
-                    setShowVariableRates(false);
-                }}
-                onPreview={(newRates) => {
-                    const key = activeVRType === 'accumulation' ? 'variableRates' :
-                        activeVRType === 'safe' ? 'safeVariableRates' : 'surplusVariableRates';
-                    setInputs(prev => ({ ...prev, [key]: newRates, variableRatesEnabled: true }));
-                }}
-                startYear={inputs.enableBuckets ? (activeVRType === 'accumulation' ? currentYear : startYear) : currentYear}
-                endYear={inputs.enableBuckets ? (activeVRType === 'accumulation' ? startYear : endYear) : endYear}
-                retirementStartYear={startYear}
-                retirementEndYear={endYear}
-                currentRate={
-                    activeVRType === 'accumulation' ? inputs.annualReturnRate :
-                        activeVRType === 'safe' ? inputs.bucketSafeRate :
-                            inputs.bucketSurplusRate
-                }
-                variableRates={
-                    activeVRType === 'accumulation' ? (inputs.variableRates || {}) :
-                        activeVRType === 'safe' ? (inputs.safeVariableRates || {}) :
-                            (inputs.surplusVariableRates || {})
-                }
-                bucketType={activeVRType}
-                onSave={(newRates) => {
-                    const key = activeVRType === 'accumulation' ? 'variableRates' :
-                        activeVRType === 'safe' ? 'safeVariableRates' : 'surplusVariableRates';
-                    setInputs(prev => ({ ...prev, [key]: newRates, variableRatesEnabled: true }));
-                }}
-                language={language}
-                t={t}
-                inputs={inputs}
-            />
+                    <IncomeScheduleModal
+                        isOpen={showIncomeSchedule}
+                        onClose={() => setShowIncomeSchedule(false)}
+                        inputs={inputs}
+                        setInputs={setInputs}
+                        language={language}
+                        currency={currency}
+                        startYear={startYear}
+                        endYear={endYear}
+                    />
 
-            <ScenarioModal
-                isOpen={showScenario}
-                onClose={() => setShowScenario(false)}
-                onSave={(updates) => setInputs(prev => ({ ...prev, ...updates }))}
-                onPreview={(updates) => setInputs(prev => ({ ...prev, ...updates }))}
-                onCancel={() => { if (scenarioSnapshotRef.current) setInputs(prev => ({ ...prev, ...scenarioSnapshotRef.current })); setShowScenario(false); }}
-                inputs={inputs}
-                language={language}
-                t={t}
-                aiProvider={aiProvider}
-                aiModel={aiModel}
-                apiKeyOverride={apiKeyOverride}
-            />
-
-            <AdditionalIncomeModal
-                isOpen={showAdditionalIncome}
-                onClose={() => setShowAdditionalIncome(false)}
-                inputs={inputs}
-                setInputs={setInputs}
-                t={t}
-                language={language}
-                currency={currency}
-            />
-            <IncomeScheduleModal
-                isOpen={showIncomeSchedule}
-                onClose={() => setShowIncomeSchedule(false)}
-                inputs={inputs}
-                setInputs={setInputs}
-                language={language}
-                currency={currency}
-                startYear={startYear}
-                endYear={endYear}
-            />
-
-            {/* Prompt Preview Overlay */}
-            {promptText && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => setPromptText(null)}>
-                    <div className={`relative w-full max-w-lg mx-4 rounded-xl overflow-hidden shadow-2xl border max-h-[70vh] flex flex-col ${isLight ? 'bg-white border-gray-200' : 'bg-gray-900 border-white/20'}`} onClick={e => e.stopPropagation()}>
-                        <div className={`flex items-center justify-between p-3 border-b ${isLight ? 'border-gray-200' : 'border-white/10'}`}>
-                            <span className={`text-sm font-bold ${isLight ? 'text-gray-900' : 'text-white'}`}>AI Prompt</span>
-                            <button onClick={() => setPromptText(null)} className={`p-1 rounded-lg transition-colors ${isLight ? 'hover:bg-gray-100' : 'hover:bg-white/10'}`}>
-                                <X size={16} className={isLight ? 'text-gray-500' : 'text-gray-400'} />
-                            </button>
+                    {/* Prompt Preview Overlay */}
+                    {promptText && (
+                        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => setPromptText(null)}>
+                            <div className={`relative w-full max-w-lg mx-4 rounded-xl overflow-hidden shadow-2xl border max-h-[70vh] flex flex-col ${isLight ? 'bg-white border-gray-200' : 'bg-gray-900 border-white/20'}`} onClick={e => e.stopPropagation()}>
+                                <div className={`flex items-center justify-between p-3 border-b ${isLight ? 'border-gray-200' : 'border-white/10'}`}>
+                                    <span className={`text-sm font-bold ${isLight ? 'text-gray-900' : 'text-white'}`}>AI Prompt</span>
+                                    <button onClick={() => setPromptText(null)} className={`p-1 rounded-lg transition-colors ${isLight ? 'hover:bg-gray-100' : 'hover:bg-white/10'}`}>
+                                        <X size={16} className={isLight ? 'text-gray-500' : 'text-gray-400'} />
+                                    </button>
+                                </div>
+                                <pre className={`p-3 text-xs overflow-auto custom-scrollbar scrollbar-right flex-1 whitespace-pre-wrap font-mono ${isLight ? 'text-gray-700' : 'text-gray-300'}`}>{promptText}</pre>
+                            </div>
                         </div>
-                        <pre className={`p-3 text-xs overflow-auto flex-1 whitespace-pre-wrap font-mono ${isLight ? 'text-gray-700' : 'text-gray-300'}`}>{promptText}</pre>
-                    </div>
+                    )}
                 </div>
-            )}
-        </div>
-    );
+            );
 }
 
-function InputGroup({ label, name, value, onChange, icon, prefix, type = "text", extraLabel, extraContent, titleActions, disabled = false, error, disabledStyle = false, language, endAction, richContent }) {
-    const { theme } = useTheme();
-    const isLight = theme === 'light';
+            function InputGroup({label, name, value, onChange, icon, prefix, type = "text", extraLabel, extraContent, titleActions, disabled = false, error, disabledStyle = false, language, endAction, richContent}) {
+    const {theme} = useTheme();
+            const isLight = theme === 'light';
 
-    return (
-        <div className="flex flex-col gap-0.5">
-            <div className="flex justify-between items-center min-h-6">
-                <label className={`text-xs font-medium flex items-center gap-1 h-4 whitespace-nowrap ${isLight ? 'text-gray-700' : 'text-gray-200'}`}>
-                    {icon} {label}
-                </label>
-                {(extraLabel || titleActions) && (
-                    <div className="flex items-center gap-1">
-                        {extraLabel && (
-                            <span className="text-[10px] text-yellow-400 font-medium">
-                                {extraLabel}
-                            </span>
-                        )}
-                        {titleActions}
-                    </div>
-                )}
-            </div>
-            <div className="flex gap-1">
-                <div className="relative flex-1">
-                    {prefix && (
-                        <span className={`absolute left-2 top-1/2 -translate-y-1/2 text-xs ${disabled ? 'text-gray-500' : 'text-gray-400'}`}>
-                            {prefix}
-                        </span>
-                    )}
-                    <input
-                        type={type}
-                        name={name}
-                        value={value}
-                        onChange={onChange}
-                        disabled={disabled}
-                        autoComplete="off"
-                        dir={language === 'he' ? 'rtl' : 'ltr'}
-                        className={`w-full rounded-lg py-1 px-2 text-xs transition-all ${prefix ? 'pl-5' : ''} ${extraContent ? (language === 'he' ? '' : 'pr-16') : ''} ${error
-                            ? 'border-red-500 focus:ring-red-500'
-                            : ''
-                            } ${disabled
-                                ? (isLight
-                                    ? 'bg-gray-100 border border-gray-200 text-gray-500 cursor-not-allowed'
-                                    : 'bg-white/5 border border-white/20 text-gray-400 cursor-not-allowed')
-                                : (isLight
-                                    ? 'bg-white border border-gray-300 text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500'
-                                    : 'bg-black/20 border border-white/50 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500')
-                            } ${disabledStyle ? 'opacity-50 grayscale' : ''} ${richContent ? 'text-transparent' : ''}`}
-                    />
-                    {richContent && (
-                        <div className="absolute inset-0 flex items-center px-2 pointer-events-none">
-                            {richContent}
+            return (
+            <div className="flex flex-col gap-0.5">
+                <div className="flex justify-between items-center min-h-6">
+                    <label className={`text-xs font-medium flex items-center gap-1 h-4 whitespace-nowrap ${isLight ? 'text-gray-700' : 'text-gray-200'}`}>
+                        {icon} {label}
+                    </label>
+                    {(extraLabel || titleActions) && (
+                        <div className="flex items-center gap-1">
+                            {extraLabel && (
+                                <span className="text-[10px] text-yellow-400 font-medium">
+                                    {extraLabel}
+                                </span>
+                            )}
+                            {titleActions}
                         </div>
                     )}
-                    {extraContent}
                 </div>
-                {endAction}
+                <div className="flex gap-1">
+                    <div className="relative flex-1">
+                        {prefix && (
+                            <span className={`absolute left-2 top-1/2 -translate-y-1/2 text-xs ${disabled ? 'text-gray-500' : 'text-gray-400'}`}>
+                                {prefix}
+                            </span>
+                        )}
+                        <input
+                            type={type}
+                            name={name}
+                            value={value}
+                            onChange={onChange}
+                            disabled={disabled}
+                            autoComplete="off"
+                            dir={language === 'he' ? 'rtl' : 'ltr'}
+                            className={`w-full rounded-lg py-1 px-2 text-xs transition-all ${prefix ? 'pl-5' : ''} ${extraContent ? (language === 'he' ? '' : 'pr-16') : ''} ${error
+                                ? 'border-red-500 focus:ring-red-500'
+                                : ''
+                                } ${disabled
+                                    ? (isLight
+                                        ? 'bg-gray-100 border border-gray-200 text-gray-500 cursor-not-allowed'
+                                        : 'bg-white/5 border border-white/20 text-gray-400 cursor-not-allowed')
+                                    : (isLight
+                                        ? 'bg-white border border-gray-300 text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500'
+                                        : 'bg-black/20 border border-white/50 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500')
+                                } ${disabledStyle ? 'opacity-50 grayscale' : ''} ${richContent ? 'text-transparent' : ''}`}
+                        />
+                        {richContent && (
+                            <div className="absolute inset-0 flex items-center px-2 pointer-events-none">
+                                {richContent}
+                            </div>
+                        )}
+                        {extraContent}
+                    </div>
+                    {endAction}
+                </div>
+                {error && (
+                    <span className="text-[10px] text-red-400">{error}</span>
+                )}
             </div>
-            {error && (
-                <span className="text-[10px] text-red-400">{error}</span>
-            )}
-        </div>
-    );
+            );
 }

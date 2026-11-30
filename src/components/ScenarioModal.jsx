@@ -13,6 +13,18 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
     const isLight = theme === 'light';
     useBodyScrollLock(isOpen);
 
+    useEffect(() => {
+        if (!isOpen) return;
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                onCancel?.();
+                onClose();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isOpen, onCancel, onClose]);
+
     const currentYear = new Date().getFullYear();
     const defaultStartYear = useMemo(() => {
         const projected = getProjectedYear(inputs.retirementStartAge, inputs.currentAge, inputs.birthdate, inputs.manualAge);
@@ -34,21 +46,35 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
     const [showAnalysis, setShowAnalysis] = useState(false);
     const [selectedPresetId, setSelectedPresetId] = useState(null);
 
+    // Local string drafts so users can freely clear fields or type 0 without immediate snap-back
+    const [startYearDraft, setStartYearDraft] = useState(String(defaultStartYear));
+    const [crashDepthDraft, setCrashDepthDraft] = useState('40');
+    const [recoveryYearsDraft, setRecoveryYearsDraft] = useState('5');
+    const [targetAvgRateDraft, setTargetAvgRateDraft] = useState('');
+
     const previewReadyRef = useRef(false);
 
     useEffect(() => {
         if (!isOpen) { previewReadyRef.current = false; return; }
         const baseR = parseFloat(inputs.annualReturnRate) || 5;
+        const initYear = inputs.scenario?.startYear || defaultStartYear;
+        const initDepth = inputs.scenario?.crashDepth ?? -40;
+        const initRecYears = inputs.scenario?.recoveryYears || 5;
+        const initTargetRate = inputs.scenario?.targetAvgRate ?? baseR;
         setEnabled(inputs.scenarioEnabled || false);
-        setStartYear(inputs.scenario?.startYear || defaultStartYear);
-        setCrashDepth(inputs.scenario?.crashDepth ?? -40);
-        setRecoveryYears(inputs.scenario?.recoveryYears || 5);
+        setStartYear(initYear);
+        setCrashDepth(initDepth);
+        setRecoveryYears(initRecYears);
         setRecoveryShape(inputs.scenario?.recoveryShape || 'linear');
         setRecoveryMode(inputs.scenario?.recoveryMode || 'rate');
-        setTargetAvgRate(inputs.scenario?.targetAvgRate ?? baseR);
+        setTargetAvgRate(initTargetRate);
         setAffectsSafeBucket(inputs.scenario?.affectsSafeBucket || false);
         setHistoricalRates(Array.isArray(inputs.scenario?.historicalRates) ? inputs.scenario.historicalRates : null);
         setSelectedPresetId(null);
+        setStartYearDraft(String(initYear));
+        setCrashDepthDraft(String(Math.abs(initDepth)));
+        setRecoveryYearsDraft(String(initRecYears));
+        setTargetAvgRateDraft(String(initTargetRate));
         setTimeout(() => { previewReadyRef.current = true; }, 0);
     }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -122,13 +148,18 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
     ];
 
     const applyPreset = (preset) => {
+        const nextYear = defaultStartYear + preset.yearOffset;
         setCrashDepth(preset.depth);
         setRecoveryYears(preset.recovery);
         setRecoveryShape(preset.shape);
         setRecoveryMode(preset.mode);
         setHistoricalRates(preset.historicalRates || null);
-        setStartYear(defaultStartYear + preset.yearOffset);
+        setStartYear(nextYear);
         setTargetAvgRate(baseRate);
+        setStartYearDraft(String(nextYear));
+        setCrashDepthDraft(String(Math.abs(preset.depth)));
+        setRecoveryYearsDraft(String(preset.recovery));
+        setTargetAvgRateDraft(String(baseRate));
         if (!enabled) setEnabled(true);
         setSelectedPresetId(preset.id);
     };
@@ -183,10 +214,12 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
                 <div className={`flex items-center justify-between mb-4 p-3 rounded-xl ${isLight ? 'bg-gray-50' : 'bg-black/20'}`}>
                     <span className="text-sm font-medium">{he ? 'הפעל תרחיש' : 'Enable scenario'}</span>
                     <button
+                        type="button"
+                        dir="ltr"
                         onClick={() => setEnabled(v => !v)}
                         className={`relative w-11 h-6 rounded-full transition-colors ${enabled ? 'bg-orange-500' : (isLight ? 'bg-gray-300' : 'bg-gray-600')}`}
                     >
-                        <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${he ? (enabled ? 'translate-x-0.5' : 'translate-x-5') : (enabled ? 'translate-x-5' : 'translate-x-0.5')}`} />
+                        <span className={`absolute top-0.5 left-0 w-5 h-5 bg-white rounded-full shadow transition-transform ${enabled ? 'translate-x-5' : 'translate-x-0.5'}`} />
                     </button>
                 </div>
 
@@ -226,17 +259,35 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
                             <label className={labelCls}>{he ? 'שנת הקריסה' : 'Crash year'}</label>
                             <input
                                 type="number"
-                                value={startYear}
+                                value={startYearDraft}
                                 className={`${inputCls} [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
-                                onChange={e => { setStartYear(parseInt(e.target.value) || defaultStartYear); setSelectedPresetId(null); }}
+                                onChange={e => {
+                                    const raw = e.target.value;
+                                    setStartYearDraft(raw);
+                                    const num = parseInt(raw, 10);
+                                    if (Number.isFinite(num) && num >= 1900 && num <= 2200) {
+                                        setStartYear(num);
+                                        setSelectedPresetId(null);
+                                    }
+                                }}
+                                onBlur={() => {
+                                    const num = parseInt(startYearDraft, 10);
+                                    const valid = Number.isFinite(num) && num >= 1900 && num <= 2200 ? num : startYear;
+                                    setStartYear(valid);
+                                    setStartYearDraft(String(valid));
+                                }}
                                 onKeyDown={e => {
                                     if (e.key === 'ArrowUp') {
                                         e.preventDefault();
-                                        setStartYear(y => (parseInt(y) || defaultStartYear) + 1);
+                                        const next = (parseInt(startYearDraft, 10) || startYear || defaultStartYear) + 1;
+                                        setStartYear(next);
+                                        setStartYearDraft(String(next));
                                         setSelectedPresetId(null);
                                     } else if (e.key === 'ArrowDown') {
                                         e.preventDefault();
-                                        setStartYear(y => Math.max(currentYear, (parseInt(y) || defaultStartYear) - 1));
+                                        const next = Math.max(currentYear, (parseInt(startYearDraft, 10) || startYear || defaultStartYear) - 1);
+                                        setStartYear(next);
+                                        setStartYearDraft(String(next));
                                         setSelectedPresetId(null);
                                     }
                                 }}
@@ -250,8 +301,29 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
                         {/* Crash depth */}
                         <div>
                             <label className={labelCls}>{he ? 'ירידה בשנת הקריסה %' : 'Drop in crash year %'}</label>
-                            <input type="number" value={Math.abs(crashDepth)} min="0" className={inputCls}
-                                onChange={e => { setCrashDepth(-Math.abs(parseFloat(e.target.value) || 40)); setHistoricalRates(null); setSelectedPresetId(null); }} />
+                            <input
+                                type="number"
+                                value={crashDepthDraft}
+                                min="0"
+                                max="99"
+                                className={inputCls}
+                                onChange={e => {
+                                    const raw = e.target.value;
+                                    setCrashDepthDraft(raw);
+                                    const num = parseFloat(raw);
+                                    if (Number.isFinite(num) && num >= 0 && num <= 99) {
+                                        setCrashDepth(-Math.abs(num));
+                                        setHistoricalRates(null);
+                                        setSelectedPresetId(null);
+                                    }
+                                }}
+                                onBlur={() => {
+                                    const num = parseFloat(crashDepthDraft);
+                                    const clamped = Number.isFinite(num) ? Math.max(0, Math.min(99, Math.abs(num))) : Math.abs(crashDepth);
+                                    setCrashDepth(-clamped);
+                                    setCrashDepthDraft(String(clamped));
+                                }}
+                            />
                         </div>
                     </div>
 
@@ -279,8 +351,29 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
                         {/* Recovery years */}
                         <div>
                             <label className={labelCls}>{he ? 'שנות התאוששות' : 'Recovery years'}</label>
-                            <input type="number" min="1" max="20" value={recoveryYears} className={inputCls}
-                                onChange={e => { setRecoveryYears(Math.max(1, parseInt(e.target.value) || 5)); setHistoricalRates(null); setSelectedPresetId(null); }} />
+                            <input
+                                type="number"
+                                min="1"
+                                max="20"
+                                value={recoveryYearsDraft}
+                                className={inputCls}
+                                onChange={e => {
+                                    const raw = e.target.value;
+                                    setRecoveryYearsDraft(raw);
+                                    const num = parseInt(raw, 10);
+                                    if (Number.isFinite(num) && num >= 1 && num <= 20) {
+                                        setRecoveryYears(num);
+                                        setHistoricalRates(null);
+                                        setSelectedPresetId(null);
+                                    }
+                                }}
+                                onBlur={() => {
+                                    const num = parseInt(recoveryYearsDraft, 10);
+                                    const clamped = Number.isFinite(num) ? Math.max(1, Math.min(20, num)) : recoveryYears;
+                                    setRecoveryYears(clamped);
+                                    setRecoveryYearsDraft(String(clamped));
+                                }}
+                            />
                         </div>
                         {/* Right side: shape (rate mode) or target avg rate (value mode) */}
                         {recoveryMode === 'rate' ? (
@@ -306,8 +399,28 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
                         ) : (
                             <div>
                                 <label className={labelCls}>{he ? 'יעד ממוצע גיאומטרי %' : 'Target geom avg %'}</label>
-                                <input type="number" value={targetAvgRate ?? baseRate} className={inputCls}
-                                    onChange={e => { setTargetAvgRate(parseFloat(e.target.value) || baseRate); setHistoricalRates(null); setSelectedPresetId(null); }} />
+                                <input
+                                    type="number"
+                                    value={targetAvgRateDraft}
+                                    className={inputCls}
+                                    onChange={e => {
+                                        const raw = e.target.value;
+                                        setTargetAvgRateDraft(raw);
+                                        const num = parseFloat(raw);
+                                        if (Number.isFinite(num)) {
+                                            setTargetAvgRate(num);
+                                            setHistoricalRates(null);
+                                            setSelectedPresetId(null);
+                                        }
+                                    }}
+                                    onBlur={() => {
+                                        const num = parseFloat(targetAvgRateDraft);
+                                        const fallback = targetAvgRate ?? baseRate;
+                                        const valid = Number.isFinite(num) ? num : fallback;
+                                        setTargetAvgRate(valid);
+                                        setTargetAvgRateDraft(String(valid));
+                                    }}
+                                />
                             </div>
                         )}
                     </div>

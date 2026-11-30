@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { Loader2, LockKeyhole, LogOut } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { getPinLock } from '../utils/db';
 import { isValidPin, verifyPinLock } from '../utils/pinLock';
+
+const MAX_ATTEMPTS = 5;
+const LOCKOUT_MS = 30_000;
 
 export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
     const { theme } = useTheme();
@@ -12,7 +15,29 @@ export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const [loading, setLoading] = useState(true);
+    const [failedAttempts, setFailedAttempts] = useState(0);
+    const [lockoutUntil, setLockoutUntil] = useState(null);
+    const [lockoutSecondsLeft, setLockoutSecondsLeft] = useState(0);
     const pinInputRef = useRef(null);
+
+    const isLockedOut = useCallback(() => Boolean(lockoutUntil && Date.now() < lockoutUntil), [lockoutUntil]);
+
+    useEffect(() => {
+        if (!lockoutUntil) return;
+        const tick = () => {
+            const left = Math.ceil((lockoutUntil - Date.now()) / 1000);
+            if (left <= 0) {
+                setLockoutUntil(null);
+                setLockoutSecondsLeft(0);
+                setError('');
+            } else {
+                setLockoutSecondsLeft(left);
+            }
+        };
+        tick();
+        const id = setInterval(tick, 500);
+        return () => clearInterval(id);
+    }, [lockoutUntil]);
 
     useEffect(() => {
         let active = true;
@@ -43,7 +68,7 @@ export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
 
     const handleUnlock = async event => {
         event.preventDefault();
-        if (!pinLock) return;
+        if (!pinLock || isLockedOut()) return;
         if (!isValidPin(pin)) {
             setError(t('pinDigitsError'));
             return;
@@ -52,12 +77,22 @@ export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
         setBusy(true);
         try {
             if (await verifyPinLock(pin, pinLock)) {
+                setFailedAttempts(0);
                 onUnlock?.();
                 return;
             }
 
+            const nextFailed = failedAttempts + 1;
+            setFailedAttempts(nextFailed);
             setPin('');
-            setError(t('pinIncorrectError'));
+            if (nextFailed >= MAX_ATTEMPTS) {
+                const until = Date.now() + LOCKOUT_MS;
+                setLockoutUntil(until);
+                setLockoutSecondsLeft(Math.ceil(LOCKOUT_MS / 1000));
+                setError(t('pinLockedError').replace('{seconds}', Math.ceil(LOCKOUT_MS / 1000)));
+            } else {
+                setError(t('pinIncorrectError'));
+            }
         } catch (err) {
             console.error('Failed to unlock screen:', err);
             setError(t('pinVerifyError'));
@@ -67,7 +102,7 @@ export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
     };
 
     useEffect(() => {
-        if (!pinLock || !isValidPin(pin) || busy || loading) return undefined;
+        if (!pinLock || !isValidPin(pin) || busy || loading || failedAttempts > 0 || isLockedOut()) return undefined;
 
         let active = true;
         const timeoutId = setTimeout(async () => {
@@ -84,7 +119,7 @@ export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
             active = false;
             clearTimeout(timeoutId);
         };
-    }, [busy, loading, onUnlock, pin, pinLock]);
+    }, [busy, failedAttempts, isLockedOut, loading, onUnlock, pin, pinLock]);
 
     useEffect(() => {
         if (!loading && !busy) {
@@ -102,6 +137,9 @@ export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
         window.addEventListener('rc-focus-pin-input', focusPinInput);
         return () => window.removeEventListener('rc-focus-pin-input', focusPinInput);
     }, []);
+
+    const locked = isLockedOut();
+    const canSubmit = Boolean(pinLock && isValidPin(pin) && !busy && !locked);
 
     return (
         <div className={`fixed inset-0 z-[190] flex items-center justify-center p-4 ${isLight ? 'bg-slate-100/95' : 'bg-slate-950/95'} backdrop-blur-md`}>
@@ -140,21 +178,29 @@ export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
                                 type="password"
                                 value={pin}
                                 onChange={updatePin}
-                                onBlur={() => setTimeout(() => pinInputRef.current?.focus(), 100)}
+                                onBlur={() => {
+                                    setTimeout(() => {
+                                        if (document.activeElement === document.body) {
+                                            pinInputRef.current?.focus();
+                                        }
+                                    }, 100);
+                                }}
                                 className={`w-full rounded-xl border px-4 py-3 text-center text-2xl tracking-[0.35em] outline-none focus:ring-2 focus:ring-blue-500 ${isLight ? 'border-slate-300 bg-slate-50 text-slate-900' : 'border-white/20 bg-white/10 text-white'}`}
                             />
                         </label>
 
                         {error && (
                             <p className={`rounded-lg border px-3 py-2 text-sm ${isLight ? 'border-red-200 bg-red-50 text-red-700' : 'border-red-500/30 bg-red-500/10 text-red-200'}`}>
-                                {error}
+                                {locked
+                                    ? t('pinLockedError').replace('{seconds}', lockoutSecondsLeft)
+                                    : error}
                             </p>
                         )}
 
                         <button
                             type="submit"
-                            disabled={!pinLock || !isValidPin(pin) || busy}
-                            className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 font-bold ${pinLock && isValidPin(pin) && !busy ? 'bg-blue-600 text-white hover:bg-blue-700' : (isLight ? 'bg-slate-200 text-slate-400' : 'bg-white/10 text-white/40')}`}
+                            disabled={!canSubmit}
+                            className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 font-bold ${canSubmit ? 'bg-blue-600 text-white hover:bg-blue-700' : (isLight ? 'bg-slate-200 text-slate-400' : 'bg-white/10 text-white/40')}`}
                         >
                             <span className="flex h-4 w-4 shrink-0 items-center justify-center">
                                 {busy && <Loader2 size={16} className="animate-spin" />}

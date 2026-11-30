@@ -1200,7 +1200,7 @@ function SourceStatsModal({ source, sources = [], currentAge, defaultStartAge, d
                         </div>
                     </div>
                 </div>
-                <div className={`p-3 overflow-y-auto custom-scrollbar max-h-[72vh] space-y-3 ${isLight ? 'bg-white' : 'bg-transparent'}`}>
+                <div className={`p-3 overflow-y-auto custom-scrollbar scrollbar-right max-h-[72vh] space-y-3 ${isLight ? 'bg-white' : 'bg-transparent'}`}>
                     <div className={`grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
                         <div className={`rounded-lg p-2 ${isLight ? 'bg-slate-50' : 'bg-white/5'}`}>
                             <div className="opacity-70">{language === 'he' ? 'סכום נוכחי' : 'Current'}</div>
@@ -3389,7 +3389,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, t, langua
                                     <X size={20} className={isLight ? 'text-slate-500' : 'text-gray-400'} />
                                 </button>
                             </div>
-                            <div className="relative z-10 p-6 overflow-y-auto max-h-[85vh] custom-scrollbar">
+                            <div className="relative z-10 p-6 overflow-y-auto max-h-[85vh] custom-scrollbar scrollbar-right">
                                 <div className="space-y-4">
                                     {/* Income Tax Brackets */}
                                     <div>

@@ -47,6 +47,7 @@ import { normalizeInputs } from './utils/profileUtils';
 import { runProjectionWithGoalSeek } from './utils/calculators/goalSeek';
 import { WITHDRAWAL_STRATEGIES } from './constants';
 import { getUserSettings } from './utils/db';
+import { importFullAccountBackup } from './utils/backupUtils';
 import { Settings, AlertTriangle, Info, X, MessageCircle, ChevronLeft, ChevronRight } from 'lucide-react';
 import { ReminderBell } from './components/ReminderBell';
 import { ReminderAlert } from './components/ReminderAlert';
@@ -127,7 +128,17 @@ function StartupSplash({ t, language, theme }) {
 function MainApp() {
   const { currentUser, logout } = useAuth();
   const { theme } = useTheme();
-  const [language, setLanguage] = useState('he');
+  const [language, setLanguage] = useState(() => {
+    try {
+      const saved = localStorage.getItem('rc_language');
+      return saved === 'en' ? 'en' : 'he';
+    } catch {
+      return 'he';
+    }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('rc_language', language); } catch { /* ignore */ }
+  }, [language]);
   const t = React.useCallback((key) => translations[language][key] || key, [language]);
   const buildLifeEventReminderDate = useCallback((year, month) =>
     `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`
@@ -295,7 +306,7 @@ function MainApp() {
 
   // Custom hooks (must be called unconditionally at top level)
   // Note: profilesLoaded is available but not currently used
-  const { profiles, saveProfile, updateProfile, renameProfile, deleteProfile, lastLoadedProfileId, markProfileAsLoaded, updateProfileInsights, getHistory, deleteHistoryEntry, updateHistoryEntry, addHistoryEntry, getHistoryLimit, setHistoryLimit } = useProfiles();
+  const { profiles, saveProfile, updateProfile, renameProfile, deleteProfile, lastLoadedProfileId, markProfileAsLoaded, updateProfileInsights, getHistory, deleteHistoryEntry, updateHistoryEntry, addHistoryEntry, getHistoryLimit, setHistoryLimit, saveError } = useProfiles();
   const [activeProfileId, setActiveProfileId] = useState(lastLoadedProfileId || null);
 
   useEffect(() => {
@@ -1156,20 +1167,30 @@ function MainApp() {
         </div>
       </div>
 
+      {/* Profile Save Error Toast */}
+      {saveError && (
+        <div className="fixed bottom-4 start-4 z-[90000] max-w-sm rounded-xl border border-red-500/60 bg-red-950/95 px-4 py-3 text-xs text-red-100 shadow-2xl backdrop-blur-md">
+          <div className="font-bold mb-0.5">{language === 'he' ? 'שגיאה בשמירת הנתונים' : 'Save Error'}</div>
+          <div>{saveError}</div>
+        </div>
+      )}
+
       {/* Command Palette (Ctrl+K) */}
       <CommandPalette language={language} />
 
       {/* Chat Widget */}
-      <ChatWidget
-        inputs={{ ...inputs, capeRatio, capeIsLive }}
-        results={results}
-        language={language}
-        aiProvider={settings.aiProvider}
-        aiModel={settings.aiModel}
-        apiKeyOverride={settings.apiKeyOverride}
-        open={chatOpen}
-        setOpen={setChatOpen}
-      />
+      <ErrorBoundary t={t}>
+        <ChatWidget
+          inputs={{ ...inputs, capeRatio, capeIsLive }}
+          results={results}
+          language={language}
+          aiProvider={settings.aiProvider}
+          aiModel={settings.aiModel}
+          apiKeyOverride={settings.apiKeyOverride}
+          open={chatOpen}
+          setOpen={setChatOpen}
+        />
+      </ErrorBoundary>
 
       {/* Global Reminder Sync — loads reminders on login and syncs confirmation to db */}
       <GlobalRemindersSync
@@ -1273,6 +1294,19 @@ function MainApp() {
               aiProvider={settings.aiProvider}
               aiModel={settings.aiModel}
               apiKeyOverride={settings.apiKeyOverride}
+              profiles={profiles}
+              currentInputs={inputs}
+              onImportBackup={async (backup) => {
+                if (currentUser?.uid) {
+                  return importFullAccountBackup(currentUser.uid, backup, {
+                    setInputs,
+                    onSettingsRestored: (merged) => {
+                      dispatchSettings({ type: SETTINGS_ACTIONS.LOAD_FROM_DB, payload: merged });
+                    },
+                  });
+                }
+                return { profiles: 0, sections: [] };
+              }}
             />
           </Suspense>
         </ErrorBoundary>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { RefreshCw, Check, X, AlertCircle, Download, RotateCcw, ChevronDown, KeyRound, Loader2 } from 'lucide-react';
+import { RefreshCw, Check, X, AlertCircle, Download, Upload, RotateCcw, ChevronDown, KeyRound, Loader2, Lock } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { fetchAllAvailableModels, compareModels } from '../utils/ai-models-fetcher';
 import { AI_MODELS_CONFIG } from '../config/ai-models';
@@ -7,6 +7,8 @@ import { getPinLock, getUserSettings, setPinLock, setUserSettings } from '../uti
 import { createPinLock, isValidPin, verifyPinLock } from '../utils/pinLock';
 import { SmartAlertsPanel } from './SmartAlertsPanel';
 import { readAppState } from '../utils/appState';
+import { exportFullAccountBackup } from '../utils/backupUtils';
+import { encryptBackupPayload, decryptBackupPayload, isEncryptedBackupBytes } from '../utils/backupCrypto';
 
 const ALL_ALERTS = [
     { id: 'ran_out',          severity: 'critical', labelHe: 'כסף נגמר לפני סוף התקופה',                  labelEn: 'Funds run out before end of period' },
@@ -17,13 +19,187 @@ const ALL_ALERTS = [
     { id: 'late_retirement',  severity: 'info',     labelHe: 'גיל פרישה מאוחר (מעל 70)',                   labelEn: 'Late retirement age (above 70)' },
 ];
 
-export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, uid, idleTimeoutEnabled = true, onIdleTimeoutEnabledChange, idleTimeoutMinutes = 5, onIdleTimeoutChange, screenLockEnabled = true, onScreenLockEnabledChange, screenLockTimeoutMinutes = 2, onScreenLockTimeoutChange, fourPercentMode = 'net', onFourPercentModeChange, autoDisablePastEvents = true, onAutoDisablePastEventsChange, disabledAlerts = [], onToggleAlert, aiProvider, aiModel, apiKeyOverride }) {
+export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, uid, idleTimeoutEnabled = true, onIdleTimeoutEnabledChange, idleTimeoutMinutes = 5, onIdleTimeoutChange, screenLockEnabled = true, onScreenLockEnabledChange, screenLockTimeoutMinutes = 2, onScreenLockTimeoutChange, fourPercentMode = 'net', onFourPercentModeChange, autoDisablePastEvents = true, onAutoDisablePastEventsChange, disabledAlerts = [], onToggleAlert, aiProvider, aiModel, apiKeyOverride, profiles = [], currentInputs = null, onImportBackup }) {
     const { theme } = useTheme();
     const isLight = theme === 'light';
     const [loading, setLoading] = useState(false);
     const [results, setResults] = useState(null);
     const [error, setError] = useState(null);
     const [saveSuccess, setSaveSuccess] = useState(false);
+    const [backupMsg, setBackupMsg] = useState('');
+    const [backupError, setBackupError] = useState('');
+    const [backupBusy, setBackupBusy] = useState(false);
+    const [lastBackupAt, setLastBackupAt] = useState(null);
+    const [backupPinMode, setBackupPinMode] = useState(null); // null | 'export' | 'import'
+    const [backupPin, setBackupPin] = useState('');
+    const [pendingImportBytes, setPendingImportBytes] = useState(null);
+    const backupFileInputRef = useRef(null);
+
+    useEffect(() => {
+        if (!uid) return;
+        let cancelled = false;
+        getUserSettings(uid).then((s) => {
+            if (!cancelled && s?.lastBackupAt) {
+                setLastBackupAt(s.lastBackupAt);
+            }
+        }).catch(() => {});
+        return () => { cancelled = true; };
+    }, [uid]);
+
+    useEffect(() => {
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') onClose?.();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [onClose]);
+
+    const closeBackupPinPrompt = () => {
+        setBackupPinMode(null);
+        setBackupPin('');
+        setPendingImportBytes(null);
+    };
+
+    const runRestoreBackup = async (parsed) => {
+        if (!parsed || typeof parsed !== 'object' || (!Array.isArray(parsed.profiles) && !parsed.activeInputs && !parsed.settings && !parsed.pensionSources && !parsed.budgetItems)) {
+            throw new Error(language === 'he' ? 'קובץ גיבוי לא תקין' : 'Invalid backup file');
+        }
+        const count = Array.isArray(parsed.profiles) ? parsed.profiles.length : 0;
+        const isFull = parsed.version >= 2;
+        const ok = window.confirm(language === 'he'
+            ? (isFull
+                ? `לייבא גיבוי מלא עם ${count} פרופילים, הגדרות, פנסיה, תקציב וצ׳קליסט? (פרופילים קיימים לא יימחקו; מפתחות API קיימים יישמרו)`
+                : `לייבא גיבוי עם ${count} פרופילים? (פרופילים קיימים לא יימחקו)`)
+            : (isFull
+                ? `Import full backup with ${count} profiles, settings, pension, budget & checklist? (Existing profiles and API keys will be kept)`
+                : `Import backup with ${count} profiles? (Existing profiles will be kept)`));
+        if (!ok) return false;
+        const summary = await onImportBackup(parsed);
+        const importedProfiles = summary?.profiles ?? count;
+        const extraCount = summary?.sections?.length || 0;
+        setBackupMsg(language === 'he'
+            ? (extraCount > 0
+                ? `שוחזרו ${importedProfiles} פרופילים + ${extraCount} אזורי מערכת בהצלחה!`
+                : `יובאו ${importedProfiles} פרופילים בהצלחה!`)
+            : (extraCount > 0
+                ? `Restored ${importedProfiles} profiles + ${extraCount} app sections!`
+                : `Imported ${importedProfiles} profiles!`));
+        setTimeout(() => setBackupMsg(''), 4500);
+        return true;
+    };
+
+    const handleStartExportBackup = () => {
+        if (backupBusy) return;
+        setBackupError('');
+        setBackupMsg('');
+        setBackupPin('');
+        setPendingImportBytes(null);
+        setBackupPinMode('export');
+    };
+
+    const handleBackupPinSubmit = async (e) => {
+        e.preventDefault();
+        if (backupBusy) return;
+        const pin = backupPin.trim();
+        if (!isValidPin(pin)) {
+            setBackupError(language === 'he' ? 'יש להזין קוד PIN תקין (4–8 ספרות)' : 'Enter a valid 4–8 digit PIN');
+            return;
+        }
+        setBackupBusy(true);
+        setBackupError('');
+        try {
+            if (backupPinMode === 'export') {
+                if (uid) {
+                    const existingLock = await getPinLock(uid).catch(() => null);
+                    if (existingLock?.hash) {
+                        const valid = await verifyPinLock(pin, existingLock);
+                        if (!valid) {
+                            setBackupError(language === 'he' ? 'קוד PIN שגוי — הזן את קוד האפליקציה שלך' : 'Incorrect PIN — enter your app PIN');
+                            return;
+                        }
+                    }
+                }
+                const payload = uid
+                    ? await exportFullAccountBackup(uid, currentInputs)
+                    : {
+                        version: 1,
+                        exportedAt: new Date().toISOString(),
+                        profiles: (profiles || []).map((p) => ({
+                            name: p.name,
+                            data: p.data,
+                            aiInsights: p.aiInsights ?? null,
+                        })),
+                        activeInputs: currentInputs || null,
+                    };
+                const encryptedBytes = await encryptBackupPayload(payload, pin);
+                const blob = new Blob([encryptedBytes], { type: 'application/octet-stream' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `retirement-backup-${new Date().toISOString().slice(0, 10)}.rcbak`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+
+                const now = Date.now();
+                setLastBackupAt(now);
+                if (uid) {
+                    await setUserSettings(uid, { lastBackupAt: now }).catch(() => {});
+                }
+                closeBackupPinPrompt();
+                const sizeKb = Math.max(1, Math.round(encryptedBytes.length / 1024));
+                setBackupMsg(language === 'he'
+                    ? `יוצא גיבוי מלא מוצפן ומכווץ (${sizeKb} KB, ${payload.profiles?.length || 0} פרופילים)`
+                    : `Encrypted & compressed backup exported (${sizeKb} KB, ${payload.profiles?.length || 0} profiles)`);
+                setTimeout(() => setBackupMsg(''), 4500);
+            } else if (backupPinMode === 'import' && pendingImportBytes) {
+                let parsed;
+                try {
+                    parsed = await decryptBackupPayload(pendingImportBytes, pin);
+                } catch (err) {
+                    if (err?.code === 'WRONG_PIN') {
+                        setBackupError(language === 'he' ? 'קוד PIN שגוי — לא ניתן לפענח את קובץ הגיבוי' : 'Wrong PIN — unable to decrypt backup file');
+                        return;
+                    }
+                    throw err;
+                }
+                const restored = await runRestoreBackup(parsed);
+                if (restored) closeBackupPinPrompt();
+            }
+        } catch (err) {
+            setBackupError(err?.message || (language === 'he' ? 'פעולת הגיבוי נכשלה' : 'Backup operation failed'));
+        } finally {
+            setBackupBusy(false);
+        }
+    };
+
+    const handleImportBackupFile = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file || !onImportBackup || backupBusy) return;
+        setBackupError('');
+        setBackupMsg('');
+        try {
+            const buf = await file.arrayBuffer();
+            const bytes = new Uint8Array(buf);
+            if (isEncryptedBackupBytes(bytes)) {
+                setPendingImportBytes(bytes);
+                setBackupPin('');
+                setBackupPinMode('import');
+                return;
+            }
+            // Legacy plain JSON backup (v1 / v2)
+            const text = new TextDecoder().decode(bytes);
+            const parsed = JSON.parse(text);
+            setBackupBusy(true);
+            await runRestoreBackup(parsed);
+        } catch (err) {
+            setBackupError(err?.message || (language === 'he' ? 'שגיאה בייבוא הקובץ' : 'Import failed'));
+        } finally {
+            setBackupBusy(false);
+        }
+    };
     const [collapsed, setCollapsed] = useState({});
     const toggleSection = (id) => setCollapsed(prev => ({ ...prev, [id]: !prev[id] }));
     const [selectedModels, setSelectedModels] = useState({});
@@ -35,6 +211,16 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
     const [pinChangeSuccess, setPinChangeSuccess] = useState(false);
     const screenLockMaxMinutes = Math.max(1, idleTimeoutMinutes - 1);
     const screenLockAvailable = idleTimeoutEnabled && idleTimeoutMinutes > 1;
+    const [idleTimeoutDraft, setIdleTimeoutDraft] = useState(String(idleTimeoutMinutes));
+    const [screenLockDraft, setScreenLockDraft] = useState(String(Math.min(screenLockTimeoutMinutes, screenLockMaxMinutes)));
+
+    useEffect(() => {
+        setIdleTimeoutDraft(String(idleTimeoutMinutes));
+    }, [idleTimeoutMinutes]);
+
+    useEffect(() => {
+        setScreenLockDraft(String(Math.min(screenLockTimeoutMinutes, screenLockMaxMinutes)));
+    }, [screenLockTimeoutMinutes, screenLockMaxMinutes]);
 
     const [expandedProvider, setExpandedProvider] = useState(null);
     const abortRef = useRef(null);
@@ -338,18 +524,33 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
                                         {language === 'he' ? 'ניתוק אוטומטי לאחר חוסר פעילות' : 'Auto-logout after inactivity'}
                                     </span>
                                     <button
+                                        type="button"
+                                        dir="ltr"
                                         onClick={() => onIdleTimeoutEnabledChange?.(!idleTimeoutEnabled)}
                                         className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${idleTimeoutEnabled ? 'bg-blue-600' : (isLight ? 'bg-gray-300' : 'bg-gray-600')}`}
                                     >
-                                        <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${idleTimeoutEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                                        <span className={`absolute top-0.5 left-0 w-4 h-4 bg-white rounded-full shadow transition-transform ${idleTimeoutEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
                                     </button>
                                     <input
                                         type="number"
                                         min={1}
                                         max={120}
-                                        value={idleTimeoutMinutes}
+                                        value={idleTimeoutDraft}
                                         disabled={!idleTimeoutEnabled}
-                                        onChange={e => onIdleTimeoutChange?.(Math.max(1, Math.min(120, Number(e.target.value) || 5)))}
+                                        onChange={e => {
+                                            const raw = e.target.value;
+                                            setIdleTimeoutDraft(raw);
+                                            const num = parseInt(raw, 10);
+                                            if (Number.isFinite(num) && num >= 1 && num <= 120) {
+                                                onIdleTimeoutChange?.(num);
+                                            }
+                                        }}
+                                        onBlur={() => {
+                                            const num = parseInt(idleTimeoutDraft, 10);
+                                            const clamped = Number.isFinite(num) ? Math.max(1, Math.min(120, num)) : idleTimeoutMinutes;
+                                            setIdleTimeoutDraft(String(clamped));
+                                            if (clamped !== idleTimeoutMinutes) onIdleTimeoutChange?.(clamped);
+                                        }}
                                         className={`w-14 h-8 text-center rounded-lg px-2 text-sm border transition-opacity ${!idleTimeoutEnabled ? 'opacity-40 cursor-not-allowed' : ''} ${isLight ? 'bg-white border-gray-300 text-gray-900' : 'bg-gray-800 border-gray-600 text-white'}`}
                                     />
                                     <span className={`text-sm w-6 transition-opacity ${!idleTimeoutEnabled ? 'opacity-40' : ''} ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
@@ -362,19 +563,35 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
                                         {t('screenLockAfterInactivity')}
                                     </span>
                                     <button
+                                        type="button"
+                                        dir="ltr"
                                         onClick={() => onScreenLockEnabledChange?.(!screenLockEnabled)}
                                         disabled={!screenLockAvailable}
                                         className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${!screenLockAvailable ? 'opacity-40 cursor-not-allowed' : ''} ${screenLockEnabled && screenLockAvailable ? 'bg-blue-600' : (isLight ? 'bg-gray-300' : 'bg-gray-600')}`}
                                     >
-                                        <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${screenLockEnabled && screenLockAvailable ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                                        <span className={`absolute top-0.5 left-0 w-4 h-4 bg-white rounded-full shadow transition-transform ${screenLockEnabled && screenLockAvailable ? 'translate-x-4' : 'translate-x-0.5'}`} />
                                     </button>
                                     <input
                                         type="number"
                                         min={1}
                                         max={screenLockMaxMinutes}
-                                        value={Math.min(screenLockTimeoutMinutes, screenLockMaxMinutes)}
+                                        value={screenLockDraft}
                                         disabled={!screenLockAvailable || !screenLockEnabled}
-                                        onChange={e => onScreenLockTimeoutChange?.(Math.max(1, Math.min(screenLockMaxMinutes, Number(e.target.value) || 1)))}
+                                        onChange={e => {
+                                            const raw = e.target.value;
+                                            setScreenLockDraft(raw);
+                                            const num = parseInt(raw, 10);
+                                            if (Number.isFinite(num) && num >= 1 && num <= screenLockMaxMinutes) {
+                                                onScreenLockTimeoutChange?.(num);
+                                            }
+                                        }}
+                                        onBlur={() => {
+                                            const num = parseInt(screenLockDraft, 10);
+                                            const fallback = Math.min(screenLockTimeoutMinutes, screenLockMaxMinutes);
+                                            const clamped = Number.isFinite(num) ? Math.max(1, Math.min(screenLockMaxMinutes, num)) : fallback;
+                                            setScreenLockDraft(String(clamped));
+                                            if (clamped !== screenLockTimeoutMinutes) onScreenLockTimeoutChange?.(clamped);
+                                        }}
                                         className={`w-14 h-8 text-center rounded-lg px-2 text-sm border transition-opacity ${!screenLockAvailable || !screenLockEnabled ? 'opacity-40 cursor-not-allowed' : ''} ${isLight ? 'bg-white border-gray-300 text-gray-900' : 'bg-gray-800 border-gray-600 text-white'}`}
                                     />
                                     <span className={`text-sm w-6 transition-opacity ${!screenLockAvailable || !screenLockEnabled ? 'opacity-40' : ''} ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
@@ -442,6 +659,105 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
                                             ? 'אירועים חד-פעמיים (או חוזרים שהסתיימו) שתאריכם עבר נכבים אוטומטית, בהנחה שהסכום שלהם כבר כלול בחסכונות הנוכחיים.'
                                             : 'Past one-time events (or ended recurring events) are automatically disabled, assuming they are already included in current savings.')}
                                     </p>
+                                </div>
+
+                                {/* Data Backup & Restore (Encrypted & Compressed) */}
+                                <div className={`pt-3 border-t space-y-2 ${isLight ? 'border-gray-200' : 'border-white/10'}`}>
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                        <div>
+                                            <h4 className={`text-sm font-medium flex items-center gap-1.5 ${isLight ? 'text-gray-700' : 'text-gray-300'}`}>
+                                                <Lock size={13} className={isLight ? 'text-emerald-600' : 'text-emerald-400'} />
+                                                {language === 'he' ? 'גיבוי ושחזור מוצפן (.rcbak)' : 'Encrypted Backup & Restore (.rcbak)'}
+                                            </h4>
+                                            <p className={`text-[11px] ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
+                                                {language === 'he'
+                                                    ? 'גיבוי מלא מכווץ ומוצפן לפי קוד ה-PIN: פרופילים, ריביות, דליים, אירועים, הכנסות, היסטוריה, הגדרות, פנסיה/מסלקה, תקציב, צ׳קליסט, תזכורות וטיולים (ללא מפתחות API).'
+                                                    : 'Full gzipped & PIN-encrypted backup: profiles, rates, buckets, events, income, history, settings, pension/Masleka, budget, checklist, reminders & trips (excluding API keys).'}
+                                            </p>
+                                            {lastBackupAt && (
+                                                <p className={`text-[11px] mt-1 font-medium ${isLight ? 'text-emerald-700' : 'text-emerald-400/90'}`}>
+                                                    {language === 'he' ? 'גיבוי אחרון: ' : 'Last backup: '}
+                                                    {new Date(lastBackupAt).toLocaleString(language === 'he' ? 'he-IL' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' })}
+                                                </p>
+                                            )}
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                disabled={backupBusy}
+                                                onClick={handleStartExportBackup}
+                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-50 ${isLight
+                                                    ? 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
+                                                    : 'bg-white/10 border-white/20 text-white hover:bg-white/20'}`}
+                                            >
+                                                {backupBusy && backupPinMode === 'export' ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+                                                {language === 'he' ? 'ייצוא גיבוי' : 'Export'}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={backupBusy}
+                                                onClick={() => backupFileInputRef.current?.click()}
+                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-50 ${isLight
+                                                    ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
+                                                    : 'bg-blue-500/15 border-blue-400/30 text-blue-200 hover:bg-blue-500/25'}`}
+                                            >
+                                                {backupBusy && backupPinMode !== 'export' ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+                                                {language === 'he' ? 'ייבוא גיבוי' : 'Import'}
+                                            </button>
+                                            <input
+                                                ref={backupFileInputRef}
+                                                type="file"
+                                                accept=".rcbak,.json,application/json,application/octet-stream"
+                                                onChange={handleImportBackupFile}
+                                                className="hidden"
+                                            />
+                                        </div>
+                                    </div>
+                                    {backupPinMode && (
+                                        <form onSubmit={handleBackupPinSubmit} autoComplete="off" className={`flex items-center gap-2 flex-wrap p-2.5 rounded-lg border ${isLight ? 'bg-slate-100 border-slate-300' : 'bg-black/30 border-white/15'}`}>
+                                            <span className={`text-xs font-medium ${isLight ? 'text-slate-700' : 'text-gray-200'}`}>
+                                                {backupPinMode === 'export'
+                                                    ? (language === 'he' ? 'הזן קוד PIN להצפנת הגיבוי:' : 'Enter PIN to encrypt backup:')
+                                                    : (language === 'he' ? 'הזן קוד PIN לפענוח הגיבוי:' : 'Enter PIN to decrypt backup:')}
+                                            </span>
+                                            <input
+                                                type="password"
+                                                inputMode="numeric"
+                                                pattern="\d*"
+                                                maxLength={8}
+                                                autoFocus
+                                                value={backupPin}
+                                                onChange={(e) => {
+                                                    setBackupPin(e.target.value.replace(/\D/g, '').slice(0, 8));
+                                                    if (backupError) setBackupError('');
+                                                }}
+                                                placeholder="••••"
+                                                disabled={backupBusy}
+                                                className={`w-28 h-8 px-2.5 rounded-lg text-sm text-center tracking-widest border ${isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-gray-900 border-white/20 text-white'}`}
+                                            />
+                                            <button
+                                                type="submit"
+                                                disabled={backupBusy || !isValidPin(backupPin)}
+                                                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-40 transition-colors"
+                                            >
+                                                {backupBusy
+                                                    ? (language === 'he' ? 'מעבד...' : 'Working...')
+                                                    : (backupPinMode === 'export'
+                                                        ? (language === 'he' ? 'הצפן וייצא' : 'Encrypt & Export')
+                                                        : (language === 'he' ? 'פענח וייבא' : 'Decrypt & Import'))}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={backupBusy}
+                                                onClick={closeBackupPinPrompt}
+                                                className={`px-2 py-1.5 rounded-lg text-xs ${isLight ? 'text-slate-600 hover:bg-slate-200' : 'text-gray-400 hover:bg-white/10'}`}
+                                            >
+                                                {language === 'he' ? 'ביטול' : 'Cancel'}
+                                            </button>
+                                        </form>
+                                    )}
+                                    {backupMsg && <p className="text-xs text-emerald-500 font-medium">{backupMsg}</p>}
+                                    {backupError && <p className="text-xs text-rose-400 font-medium">{backupError}</p>}
                                 </div>
 
                                 {/* App PIN */}
@@ -719,8 +1035,8 @@ function ProviderResults({ providerId, data, isLight, t, selectedModels, onToggl
                     <div className="max-h-[40vh] overflow-y-auto custom-scrollbar p-1" dir="ltr">
                         {/* Content Container - Restores correct text direction */}
                         <div dir={language === 'he' ? 'rtl' : 'ltr'} className="space-y-1">
-                            {allModels
-                                // Sort: selected models first, then unselected
+                            {[...allModels]
+                                // Sort: selected models first, then unselected (non-mutating copy)
                                 .sort((a, b) => {
                                     const aSelected = selectedModels[a.id] ? 1 : 0;
                                     const bSelected = selectedModels[b.id] ? 1 : 0;

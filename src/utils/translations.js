@@ -496,6 +496,10 @@ export const translations = {
         unusualValuesWarning: 'Warning: Unusual Values',
         unusualValuesDesc: 'AI returned values significantly different from defaults. Verify before saving.',
         invalidAiResponse: 'Invalid AI response structure',
+        edit: 'Edit',
+        undo: 'Undo',
+        redo: 'Redo',
+        noEventsTimeline: 'No life events to display',
     },
     he: {
         loadingWorkspace: "מכין את סביבת התכנון שלך...",
@@ -995,5 +999,8 @@ export const translations = {
         unusualValuesWarning: 'התראה: ערכים חריגים',
         unusualValuesDesc: 'הערכים שה-AI החזיר שונים משמעותית מברירת המחדל. וודא שהם נכונים לפני שמירה.',
         invalidAiResponse: 'תגובת AI לא תקינה',
+        edit: 'עריכה',
+        undo: 'בטל',
+        redo: 'בצע שוב',
     }
 };

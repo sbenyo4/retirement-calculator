@@ -4,12 +4,12 @@ import { createPortal } from 'react-dom';
 import { Coffee, Car, Plane, Ticket, ShoppingCart, Beer, X, Rocket } from 'lucide-react';
 
 const INFLATION_ITEMS = [
-    { id: 'coffee',   icon: Coffee,       currentPrice: { en: 5,     he: 18     }, color: 'text-amber-600',   bgColor: 'bg-amber-100',   darkColor: 'text-amber-400',   darkBgColor: 'bg-amber-900/30'   },
-    { id: 'bread',    icon: ShoppingCart, currentPrice: { en: 4,     he: 15     }, color: 'text-yellow-600',  bgColor: 'bg-yellow-100',  darkColor: 'text-yellow-400',  darkBgColor: 'bg-yellow-900/30'  },
-    { id: 'movie',    icon: Ticket,       currentPrice: { en: 15,    he: 45     }, color: 'text-purple-600',  bgColor: 'bg-purple-100',  darkColor: 'text-purple-400',  darkBgColor: 'bg-purple-900/30'  },
-    { id: 'beer',     icon: Beer,         currentPrice: { en: 8,     he: 30     }, color: 'text-orange-600',  bgColor: 'bg-orange-100',  darkColor: 'text-orange-400',  darkBgColor: 'bg-orange-900/30'  },
-    { id: 'car',      icon: Car,          currentPrice: { en: 35000, he: 135000 }, color: 'text-blue-600',    bgColor: 'bg-blue-100',    darkColor: 'text-blue-400',    darkBgColor: 'bg-blue-900/30'    },
-    { id: 'vacation', icon: Plane,        currentPrice: { en: 5000,  he: 18000  }, color: 'text-emerald-600', bgColor: 'bg-emerald-100', darkColor: 'text-emerald-400', darkBgColor: 'bg-emerald-900/30' },
+    { id: 'coffee', icon: Coffee, currentPrice: { en: 5, he: 18 }, color: 'text-amber-600', bgColor: 'bg-amber-100', darkColor: 'text-amber-400', darkBgColor: 'bg-amber-900/30' },
+    { id: 'bread', icon: ShoppingCart, currentPrice: { en: 4, he: 15 }, color: 'text-yellow-600', bgColor: 'bg-yellow-100', darkColor: 'text-yellow-400', darkBgColor: 'bg-yellow-900/30' },
+    { id: 'movie', icon: Ticket, currentPrice: { en: 15, he: 45 }, color: 'text-purple-600', bgColor: 'bg-purple-100', darkColor: 'text-purple-400', darkBgColor: 'bg-purple-900/30' },
+    { id: 'beer', icon: Beer, currentPrice: { en: 8, he: 30 }, color: 'text-orange-600', bgColor: 'bg-orange-100', darkColor: 'text-orange-400', darkBgColor: 'bg-orange-900/30' },
+    { id: 'car', icon: Car, currentPrice: { en: 35000, he: 135000 }, color: 'text-blue-600', bgColor: 'bg-blue-100', darkColor: 'text-blue-400', darkBgColor: 'bg-blue-900/30' },
+    { id: 'vacation', icon: Plane, currentPrice: { en: 5000, he: 18000 }, color: 'text-emerald-600', bgColor: 'bg-emerald-100', darkColor: 'text-emerald-400', darkBgColor: 'bg-emerald-900/30' },
 ];
 
 export function InflationButton({ onClick, t }) {
@@ -131,42 +131,42 @@ export function InflationModal({ isOpen, onClose, t, language }) {
                 </div>
 
                 {/* Grid */}
-                <div className="p-6 overflow-y-auto relative z-10">
-                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-                        {projectedItems.map((item) => (
-                            <div
-                                key={item.id}
-                                className={`relative group overflow-hidden rounded-xl border p-4 transition-all hover:scale-105 hover:shadow-xl ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/5'}`}
-                            >
-                                <div className={`absolute top-2 right-2 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isLight ? 'bg-slate-200 text-slate-600' : 'bg-black/30 text-gray-400'}`}>
-                                    x{(item.futurePrice / item.displayPrice).toFixed(1)}
-                                </div>
-
-                                <div className={`mb-3 w-10 h-10 rounded-lg flex items-center justify-center ${isLight ? `${item.bgColor} ${item.color}` : `${item.darkBgColor} ${item.darkColor}`}`}>
-                                    <item.icon size={20} />
-                                </div>
-
-                                <h4 className={`text-sm font-medium mb-1 ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
-                                    {t(`item_${item.id}`)}
-                                </h4>
-
-                                <div className="space-y-1">
-                                    <div className={`text-xs ${isLight ? 'text-slate-400' : 'text-gray-500'} line-through`}>
-                                        {formatPrice(item.displayPrice)}
+                    <div className="p-6 overflow-y-auto custom-scrollbar scrollbar-right relative z-10">
+                        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+                            {projectedItems.map((item) => (
+                                <div
+                                    key={item.id}
+                                    className={`relative group overflow-hidden rounded-xl border p-4 transition-all hover:scale-105 hover:shadow-xl ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/5'}`}
+                                >
+                                    <div className={`absolute top-2 right-2 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isLight ? 'bg-slate-200 text-slate-600' : 'bg-black/30 text-gray-400'}`}>
+                                        x{(item.futurePrice / item.displayPrice).toFixed(1)}
                                     </div>
-                                    <div className={`text-lg font-bold ${isLight ? 'text-slate-800' : 'text-white'}`}>
-                                        {formatPrice(item.futurePrice)}
+
+                                    <div className={`mb-3 w-10 h-10 rounded-lg flex items-center justify-center ${isLight ? `${item.bgColor} ${item.color}` : `${item.darkBgColor} ${item.darkColor}`}`}>
+                                        <item.icon size={20} />
+                                    </div>
+
+                                    <h4 className={`text-sm font-medium mb-1 ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
+                                        {t(`item_${item.id}`)}
+                                    </h4>
+
+                                    <div className="space-y-1">
+                                        <div className={`text-xs ${isLight ? 'text-slate-400' : 'text-gray-500'} line-through`}>
+                                            {formatPrice(item.displayPrice)}
+                                        </div>
+                                        <div className={`text-lg font-bold ${isLight ? 'text-slate-800' : 'text-white'}`}>
+                                            {formatPrice(item.futurePrice)}
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
-                        ))}
-                    </div>
-                    <div className={`mt-6 text-center text-xs italic ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>
-                        {t('inflationDisclaimer')} {rate}%
+                            ))}
+                        </div>
+                        <div className={`mt-6 text-center text-xs italic ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>
+                            {t('inflationDisclaimer')} {rate}%
+                        </div>
                     </div>
                 </div>
-            </div>
-        </div>,
-        document.body
-    );
+            </div>,
+            document.body
+            );
 }

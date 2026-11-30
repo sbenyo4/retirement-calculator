@@ -3,6 +3,7 @@
 @tailwind utilities;
 
 @layer base {
+
   html,
   body,
   #root {
@@ -58,21 +59,25 @@ input[type="number"] {
   text-align: right;
 }
 
-/* Custom Scrollbar */
+/* Global subtle scrollbar style across the entire app */
+*::-webkit-scrollbar,
 .custom-scrollbar::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
+*::-webkit-scrollbar-track,
 .custom-scrollbar::-webkit-scrollbar-track {
   background: transparent;
 }
 
+*::-webkit-scrollbar-thumb,
 .custom-scrollbar::-webkit-scrollbar-thumb {
   @apply bg-slate-600/50 rounded-full hover:bg-slate-500/80 transition-colors;
 }
 
 /* Firefox support */
+*,
 .custom-scrollbar {
   scrollbar-width: thin;
   scrollbar-color: rgba(71, 85, 105, 0.5) transparent;
@@ -87,68 +92,73 @@ input[type="number"] {
   direction: inherit;
 }
 
-[dir="rtl"] .scrollbar-right {
-  direction: ltr;
-}
 
-[dir="rtl"] .scrollbar-right>* {
-  direction: rtl;
-}
-
-/* Hide scrollbar visually but keep scroll functionality */
-.scrollbar-hide::-webkit-scrollbar {
-  display: none;
-}
-.scrollbar-hide {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
-/* Fix Date Picker Icon Color for Dark Backgrounds */
-input[type="date"] {
-  position: relative;
-}
-
-input[type="date"]::-webkit-calendar-picker-indicator {
-  filter: invert(1);
-  cursor: pointer;
-  opacity: 0.8;
-  transition: opacity 0.2s;
-}
-
-input[type="date"]::-webkit-calendar-picker-indicator:hover {
-  opacity: 1;
-}
-
-[dir="rtl"] input[type="date"] {
-  text-align: right;
-  padding-left: 24px !important;
-}
-
-[dir="rtl"] input[type="date"]::-webkit-calendar-picker-indicator {
-  position: absolute;
-  left: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  margin: 0;
-}
-
-/* Optimize spin animations to prevent subpixel wobbling/jumping */
-.animate-spin {
-  will-change: transform;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-
-.rc-stable-spinner {
-  animation: rc-spin 1s linear infinite;
-  transform-origin: center;
-  contain: layout paint;
-  flex: 0 0 auto;
-}
-
-@keyframes rc-spin {
-  to {
-    transform: rotate(360deg);
+  [dir="rtl"] .scrollbar-right,
+  .scrollbar-right[dir="rtl"] {
+    direction: ltr;
   }
-}
+
+
+    [dir="rtl"] .scrollbar-right>*,
+    .scrollbar-right[dir="rtl"]>* {
+      direction: rtl;
+    }
+
+    /* Hide scrollbar visually but keep scroll functionality */
+    .scrollbar-hide::-webkit-scrollbar {
+      display: none;
+    }
+
+    .scrollbar-hide {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Fix Date Picker Icon Color for Dark Backgrounds */
+    input[type="date"] {
+      position: relative;
+    }
+
+    input[type="date"]::-webkit-calendar-picker-indicator {
+      filter: invert(1);
+      cursor: pointer;
+      opacity: 0.8;
+      transition: opacity 0.2s;
+    }
+
+    input[type="date"]::-webkit-calendar-picker-indicator:hover {
+      opacity: 1;
+    }
+
+    [dir="rtl"] input[type="date"] {
+      text-align: right;
+      padding-left: 24px !important;
+    }
+
+    [dir="rtl"] input[type="date"]::-webkit-calendar-picker-indicator {
+      position: absolute;
+      left: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      margin: 0;
+    }
+
+    /* Optimize spin animations to prevent subpixel wobbling/jumping */
+    .animate-spin {
+      will-change: transform;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+
+    .rc-stable-spinner {
+      animation: rc-spin 1s linear infinite;
+      transform-origin: center;
+      contain: layout paint;
+      flex: 0 0 auto;
+    }
+
+    @keyframes rc-spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }

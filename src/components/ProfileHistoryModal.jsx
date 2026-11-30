@@ -545,19 +545,17 @@ export default function ProfileHistoryModal({
 
     if (!isOpen) return null;
 
-    const tabCls = (id) => `px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-        activeTab === id
+    const tabCls = (id) => `px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${activeTab === id
             ? 'bg-purple-600 text-white'
             : (isLight ? 'text-gray-600 hover:bg-gray-200' : 'text-gray-300 hover:bg-white/10')
-    }`;
+        }`;
 
     return (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100000] p-4">
             <div
                 data-draggable-modal
-                className={`relative w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden ${
-                    isLight ? 'bg-white ring-1 ring-gray-300 text-gray-900' : 'ring-1 ring-white/30 text-white'
-                }`}
+                className={`relative w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-gray-300 text-gray-900' : 'ring-1 ring-white/30 text-white'
+                    }`}
                 dir={he ? 'rtl' : 'ltr'}
                 style={dragStyle}
             >
@@ -567,368 +565,366 @@ export default function ProfileHistoryModal({
                         <div className="absolute inset-0 bg-white/10" />
                     </>
                 )}
-                <div className="relative z-10 p-5 max-h-[88vh] overflow-y-auto custom-scrollbar">
-                    {/* Header (drag handle) */}
-                    <div className="flex items-center justify-between mb-3 cursor-grab active:cursor-grabbing" onMouseDown={onDragMouseDown}>
-                        <div className="flex items-center gap-2 min-w-0">
-                            <History size={18} className="text-purple-400 shrink-0" />
-                            <h2 className="text-base font-bold truncate">
-                                {tr('changeHistory', he ? 'היסטוריית שינויים' : 'Change History')}
-                                {profileName ? ` — ${profileName}` : ''}
-                            </h2>
-                        </div>
-                        <button onClick={onClose} className={`transition-colors shrink-0 ${isLight ? 'text-gray-400 hover:text-gray-600' : 'text-gray-400 hover:text-gray-200'}`}>
-                            <X size={18} />
-                        </button>
-                    </div>
-
-                    {!profileId ? (
-                        <div className={`py-12 text-center text-sm ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
-                            {tr('historyNoProfile', he ? 'טען או שמור פרופיל כדי לראות היסטוריית שינויים.' : 'Load or save a profile to see its change history.')}
-                        </div>
-                    ) : (
-                        <>
-                            {/* Tabs + Add button */}
-                            <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
-                                <div className={`flex gap-1 p-1 rounded-xl w-fit ${isLight ? 'bg-gray-100' : 'bg-black/20'}`}>
-                                    <button className={tabCls('timeline')} onClick={() => setActiveTab('timeline')}>
-                                        <span className="inline-flex items-center gap-1.5"><Clock size={14} />{tr('historyTimeline', he ? 'ציר זמן' : 'Timeline')}</span>
-                                    </button>
-                                    <button className={tabCls('trend')} onClick={() => setActiveTab('trend')}>
-                                        <span className="inline-flex items-center gap-1.5"><TrendingUp size={14} />{tr('historyTrend', he ? 'מגמה' : 'Trend')}</span>
-                                    </button>
-                                </div>
-                                {addHistoryEntry && (
-                                    <button
-                                        onClick={startAdd}
-                                        disabled={isAdding}
-                                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                                            isAdding
-                                                ? (isLight ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-white/10 text-gray-500 cursor-not-allowed')
-                                                : 'bg-purple-600 hover:bg-purple-500 text-white'
-                                        }`}
-                                    >
-                                        <Plus size={15} />
-                                        {tr('historyAddEntry', he ? 'הוסף שורה' : 'Add entry')}
-                                    </button>
-                                )}
+                    <div className="relative z-10 p-5 max-h-[88vh] overflow-y-auto custom-scrollbar scrollbar-right">
+                        {/* Header (drag handle) */}
+                        <div className="flex items-center justify-between mb-3 cursor-grab active:cursor-grabbing" onMouseDown={onDragMouseDown}>
+                            <div className="flex items-center gap-2 min-w-0">
+                                <History size={18} className="text-purple-400 shrink-0" />
+                                <h2 className="text-base font-bold truncate">
+                                    {tr('changeHistory', he ? 'היסטוריית שינויים' : 'Change History')}
+                                    {profileName ? ` — ${profileName}` : ''}
+                                </h2>
                             </div>
+                            <button onClick={onClose} className={`transition-colors shrink-0 ${isLight ? 'text-gray-400 hover:text-gray-600' : 'text-gray-400 hover:text-gray-200'}`}>
+                                <X size={18} />
+                            </button>
+                        </div>
 
-                            {loading ? (
-                                <div className="py-12 flex items-center justify-center">
-                                    <Loader2 size={22} className="animate-spin text-purple-400" />
-                                </div>
-                            ) : entries.length === 0 && !(activeTab === 'timeline' && isAdding && addForm) ? (
-                                <div className={`py-12 text-center text-sm ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
-                                    {tr('historyEmpty', he ? 'אין עדיין היסטוריה. שמור או עדכן את הפרופיל כדי לתעד שינויים.' : 'No history yet. Save or update the profile to record changes.')}
-                                </div>
-                            ) : activeTab === 'timeline' ? (
-                                <ul className="space-y-2">
-                                    {isAdding && addForm && (
-                                        <li className={`rounded-xl border-2 ${isLight ? 'border-purple-300 bg-purple-50/60' : 'border-purple-500/40 bg-purple-500/10'} p-3`}>
-                                            <div className="w-full space-y-2" dir={he ? 'rtl' : 'ltr'}>
-                                                <div className="flex items-center justify-between gap-2 flex-wrap">
-                                                    <span className="text-xs font-semibold text-purple-400">
-                                                        {tr('historyAddEntryTitle', he ? 'הוספת שורה להיסטוריה' : 'Add history entry')}
-                                                    </span>
-                                                    <div className="flex items-center gap-2 flex-wrap">
-                                                        <label className={`text-xs ${isLight ? 'text-gray-600' : 'text-gray-300'}`}>
-                                                            {tr('historyDateTime', he ? 'תאריך ושעה' : 'Date & time')}
-                                                        </label>
-                                                        <input
-                                                            type="datetime-local"
-                                                            value={addForm.datetime}
-                                                            onChange={(e) => { setAddError(null); setAddForm(f => ({ ...f, datetime: e.target.value })); }}
-                                                            className={`rounded-lg py-1 px-2 text-xs outline-none ${isLight ? 'bg-white border border-gray-300 text-gray-900' : 'bg-black/30 border border-white/20 text-white'}`}
-                                                        />
-                                                    </div>
-                                                </div>
-                                                <div className="grid grid-cols-2 gap-2">
-                                                    {HISTORY_TRACKED_FIELDS.map((f) => (
-                                                        <label key={f.key} className="flex flex-col gap-0.5 text-[11px]">
-                                                            <span className={`truncate ${isLight ? 'text-gray-600' : 'text-gray-400'}`}>{labelFor(f.key)}</span>
-                                                            <input
-                                                                type="number"
-                                                                step="any"
-                                                                value={addForm.values[f.key] ?? ''}
-                                                                onChange={(e) => { setAddError(null); setAddForm(fm => ({ ...fm, values: { ...fm.values, [f.key]: e.target.value } })); }}
-                                                                className={`rounded py-1 px-2 outline-none ${isLight ? 'bg-white border border-gray-300 text-gray-900' : 'bg-black/30 border border-white/20 text-white'}`}
-                                                            />
-                                                        </label>
-                                                    ))}
-                                                </div>
-                                                {addError && (
-                                                    <div className="text-xs text-red-500">{addError}</div>
-                                                )}
-                                                <div className="flex justify-end gap-1.5 pt-1">
-                                                    <button
-                                                        onClick={saveAdd}
-                                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-green-500/20 text-green-500 hover:bg-green-500/30 transition-colors"
-                                                    >
-                                                        <Check size={14} />
-                                                        {tr('save', he ? 'שמור' : 'Save')}
-                                                    </button>
-                                                    <button
-                                                        onClick={cancelAdd}
-                                                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${isLight ? 'bg-gray-200 text-gray-600 hover:bg-gray-300' : 'bg-white/10 text-gray-300 hover:bg-white/20'}`}
-                                                    >
-                                                        <X size={14} />
-                                                        {tr('cancel', he ? 'ביטול' : 'Cancel')}
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        </li>
+                        {!profileId ? (
+                            <div className={`py-12 text-center text-sm ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
+                                {tr('historyNoProfile', he ? 'טען או שמור פרופיל כדי לראות היסטוריית שינויים.' : 'Load or save a profile to see its change history.')}
+                            </div>
+                        ) : (
+                            <>
+                                {/* Tabs + Add button */}
+                                <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
+                                    <div className={`flex gap-1 p-1 rounded-xl w-fit ${isLight ? 'bg-gray-100' : 'bg-black/20'}`}>
+                                        <button className={tabCls('timeline')} onClick={() => setActiveTab('timeline')}>
+                                            <span className="inline-flex items-center gap-1.5"><Clock size={14} />{tr('historyTimeline', he ? 'ציר זמן' : 'Timeline')}</span>
+                                        </button>
+                                        <button className={tabCls('trend')} onClick={() => setActiveTab('trend')}>
+                                            <span className="inline-flex items-center gap-1.5"><TrendingUp size={14} />{tr('historyTrend', he ? 'מגמה' : 'Trend')}</span>
+                                        </button>
+                                    </div>
+                                    {addHistoryEntry && (
+                                        <button
+                                            onClick={startAdd}
+                                            disabled={isAdding}
+                                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${isAdding
+                                                    ? (isLight ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-white/10 text-gray-500 cursor-not-allowed')
+                                                    : 'bg-purple-600 hover:bg-purple-500 text-white'
+                                                }`}
+                                        >
+                                            <Plus size={15} />
+                                            {tr('historyAddEntry', he ? 'הוסף שורה' : 'Add entry')}
+                                        </button>
                                     )}
-                                    {entries.map((entry) => {
-                                        const summary = summarizeChanges(entry.changes);
-                                        const isManual = entry.source === 'manual';
-                                        const isCreated = entry.source === 'save' || (!isManual && !summary);
-                                        const expanded = expandedId === entry.id;
-                                        return (
-                                            <li key={entry.id} className={`rounded-xl border ${isLight ? 'border-gray-200 bg-gray-50' : 'border-white/10 bg-white/5'} p-3`}>
-                                                {editingId === entry.id && editForm ? (
-                                                    /* Edit mode: timestamp + tracked values */
-                                                    <div className="w-full space-y-2" dir={he ? 'rtl' : 'ltr'}>
+                                </div>
+
+                                {loading ? (
+                                    <div className="py-12 flex items-center justify-center">
+                                        <Loader2 size={22} className="animate-spin text-purple-400" />
+                                    </div>
+                                ) : entries.length === 0 && !(activeTab === 'timeline' && isAdding && addForm) ? (
+                                    <div className={`py-12 text-center text-sm ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
+                                        {tr('historyEmpty', he ? 'אין עדיין היסטוריה. שמור או עדכן את הפרופיל כדי לתעד שינויים.' : 'No history yet. Save or update the profile to record changes.')}
+                                    </div>
+                                ) : activeTab === 'timeline' ? (
+                                    <ul className="space-y-2">
+                                        {isAdding && addForm && (
+                                            <li className={`rounded-xl border-2 ${isLight ? 'border-purple-300 bg-purple-50/60' : 'border-purple-500/40 bg-purple-500/10'} p-3`}>
+                                                <div className="w-full space-y-2" dir={he ? 'rtl' : 'ltr'}>
+                                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                        <span className="text-xs font-semibold text-purple-400">
+                                                            {tr('historyAddEntryTitle', he ? 'הוספת שורה להיסטוריה' : 'Add history entry')}
+                                                        </span>
                                                         <div className="flex items-center gap-2 flex-wrap">
                                                             <label className={`text-xs ${isLight ? 'text-gray-600' : 'text-gray-300'}`}>
                                                                 {tr('historyDateTime', he ? 'תאריך ושעה' : 'Date & time')}
                                                             </label>
                                                             <input
                                                                 type="datetime-local"
-                                                                value={editForm.datetime}
-                                                                onChange={(e) => setEditForm(f => ({ ...f, datetime: e.target.value }))}
+                                                                value={addForm.datetime}
+                                                                onChange={(e) => { setAddError(null); setAddForm(f => ({ ...f, datetime: e.target.value })); }}
                                                                 className={`rounded-lg py-1 px-2 text-xs outline-none ${isLight ? 'bg-white border border-gray-300 text-gray-900' : 'bg-black/30 border border-white/20 text-white'}`}
                                                             />
                                                         </div>
-                                                        <div className="grid grid-cols-2 gap-2">
-                                                            {HISTORY_TRACKED_FIELDS.map((f) => (
-                                                                <label key={f.key} className="flex flex-col gap-0.5 text-[11px]">
-                                                                    <span className={`truncate ${isLight ? 'text-gray-600' : 'text-gray-400'}`}>{labelFor(f.key)}</span>
-                                                                    <input
-                                                                        type="number"
-                                                                        step="any"
-                                                                        value={editForm.values[f.key] ?? ''}
-                                                                        onChange={(e) => setEditForm(fm => ({ ...fm, values: { ...fm.values, [f.key]: e.target.value } }))}
-                                                                        className={`rounded py-1 px-2 outline-none ${isLight ? 'bg-white border border-gray-300 text-gray-900' : 'bg-black/30 border border-white/20 text-white'}`}
-                                                                    />
-                                                                </label>
-                                                            ))}
-                                                        </div>
-                                                        <div className="flex justify-end gap-1">
-                                                            <button
-                                                                onClick={() => saveEdit(entry)}
-                                                                title={tr('save', he ? 'שמור' : 'Save')}
-                                                                className="p-1.5 rounded-lg bg-green-500/20 text-green-500 hover:bg-green-500/30 transition-colors"
-                                                            >
-                                                                <Check size={15} />
-                                                            </button>
-                                                            <button
-                                                                onClick={cancelEdit}
-                                                                title={tr('cancel', he ? 'ביטול' : 'Cancel')}
-                                                                className={`p-1.5 rounded-lg transition-colors ${isLight ? 'bg-gray-200 text-gray-600 hover:bg-gray-300' : 'bg-white/10 text-gray-300 hover:bg-white/20'}`}
-                                                            >
-                                                                <X size={15} />
-                                                            </button>
-                                                        </div>
                                                     </div>
-                                                ) : (
-                                                <div className="flex items-start justify-between gap-3">
-                                                    <div className="min-w-0">
-                                                        <div className="flex items-center gap-2 flex-wrap">
-                                                            <span className="text-sm font-semibold">{fmtDateTime(entry.createdAt)}</span>
-                                                            <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ${
-                                                                isManual
-                                                                    ? 'bg-purple-500/15 text-purple-400'
-                                                                    : isCreated
-                                                                        ? 'bg-blue-500/15 text-blue-400'
-                                                                        : 'bg-green-500/15 text-green-400'
-                                                            }`}>
-                                                                {isManual
-                                                                    ? tr('historyManual', he ? 'ידני' : 'Manual')
-                                                                    : isCreated
-                                                                        ? tr('historyCreated', he ? 'נוצר' : 'Created')
-                                                                        : tr('historyUpdated', he ? 'עודכן' : 'Updated')}
-                                                            </span>
-                                                            {entry.edited && (
-                                                                <span className={`text-[10px] px-1.5 py-0.5 rounded ${isLight ? 'bg-gray-200 text-gray-500' : 'bg-white/10 text-gray-400'}`}>
-                                                                    {tr('historyEdited', he ? 'נערך' : 'edited')}
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                        {summary && (
-                                                            <div className={`mt-1 text-xs ${isLight ? 'text-gray-600' : 'text-gray-400'}`}>
-                                                                {(expanded ? summary : summary.slice(0, 2)).map((line, i) => (
-                                                                    <div key={i} className="truncate">{line}</div>
-                                                                ))}
-                                                                {summary.length > 2 && (
-                                                                    <button
-                                                                        onClick={() => setExpandedId(expanded ? null : entry.id)}
-                                                                        className="text-purple-400 hover:text-purple-300 mt-0.5"
-                                                                    >
-                                                                        {expanded
-                                                                            ? tr('showLess', he ? 'הצג פחות' : 'Show less')
-                                                                            : `+${summary.length - 2} ${tr('historyMore', he ? 'שינויים נוספים' : 'more')}`}
-                                                                    </button>
-                                                                )}
-                                                            </div>
-                                                        )}
+                                                    <div className="grid grid-cols-2 gap-2">
+                                                        {HISTORY_TRACKED_FIELDS.map((f) => (
+                                                            <label key={f.key} className="flex flex-col gap-0.5 text-[11px]">
+                                                                <span className={`truncate ${isLight ? 'text-gray-600' : 'text-gray-400'}`}>{labelFor(f.key)}</span>
+                                                                <input
+                                                                    type="number"
+                                                                    step="any"
+                                                                    value={addForm.values[f.key] ?? ''}
+                                                                    onChange={(e) => { setAddError(null); setAddForm(fm => ({ ...fm, values: { ...fm.values, [f.key]: e.target.value } })); }}
+                                                                    className={`rounded py-1 px-2 outline-none ${isLight ? 'bg-white border border-gray-300 text-gray-900' : 'bg-black/30 border border-white/20 text-white'}`}
+                                                                />
+                                                            </label>
+                                                        ))}
                                                     </div>
-                                                    <div className="flex items-center gap-1 shrink-0">
+                                                    {addError && (
+                                                        <div className="text-xs text-red-500">{addError}</div>
+                                                    )}
+                                                    <div className="flex justify-end gap-1.5 pt-1">
                                                         <button
-                                                            onClick={() => startEdit(entry)}
-                                                            title={tr('historyEdit', he ? 'ערוך גרסה' : 'Edit version')}
-                                                            className="p-1.5 rounded-lg bg-blue-500/15 text-blue-400 hover:bg-blue-500/25 transition-colors"
+                                                            onClick={saveAdd}
+                                                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-green-500/20 text-green-500 hover:bg-green-500/30 transition-colors"
                                                         >
-                                                            <Pencil size={15} />
+                                                            <Check size={14} />
+                                                            {tr('save', he ? 'שמור' : 'Save')}
                                                         </button>
                                                         <button
-                                                            onClick={() => handleRestore(entry)}
-                                                            title={tr('historyRestore', he ? 'שחזר גרסה' : 'Restore version')}
-                                                            className="p-1.5 rounded-lg bg-yellow-500/15 text-yellow-500 hover:bg-yellow-500/25 transition-colors"
+                                                            onClick={cancelAdd}
+                                                            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${isLight ? 'bg-gray-200 text-gray-600 hover:bg-gray-300' : 'bg-white/10 text-gray-300 hover:bg-white/20'}`}
                                                         >
-                                                            <RotateCcw size={15} />
-                                                        </button>
-                                                        <button
-                                                            onClick={() => handleDelete(entry.id)}
-                                                            title={tr('delete', he ? 'מחק' : 'Delete')}
-                                                            className="p-1.5 rounded-lg bg-red-500/15 text-red-500 hover:bg-red-500/25 transition-colors"
-                                                        >
-                                                            <Trash2 size={15} />
+                                                            <X size={14} />
+                                                            {tr('cancel', he ? 'ביטול' : 'Cancel')}
                                                         </button>
                                                     </div>
                                                 </div>
-                                                )}
                                             </li>
-                                        );
-                                    })}
-                                </ul>
-                            ) : (
-                                /* Trend tab */
-                                <div>
-                                    <div className="flex items-center gap-2 mb-3 flex-wrap">
-                                        <label className={`text-sm ${isLight ? 'text-gray-600' : 'text-gray-300'}`}>
-                                            {tr('historyField', he ? 'שדה' : 'Field')}:
-                                        </label>
-                                        <select
-                                            value={field}
-                                            onChange={e => setField(e.target.value)}
-                                            className={`rounded-lg py-1.5 px-3 text-sm outline-none ${isLight ? 'bg-white border border-gray-300 text-gray-900' : 'bg-black/30 border border-white/20 text-white'}`}
-                                        >
-                                            {HISTORY_TRACKED_FIELDS.map(f => (
-                                                <option key={f.key} value={f.key}>{labelFor(f.key)}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-
-                                    {trendPoints.length === 0 ? (
-                                        <div className={`py-10 text-center text-sm ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
-                                            {tr('historyNoTrend', he ? 'אין מספיק נתונים להצגת מגמה עבור שדה זה.' : 'Not enough data to chart this field yet.')}
+                                        )}
+                                        {entries.map((entry) => {
+                                            const summary = summarizeChanges(entry.changes);
+                                            const isManual = entry.source === 'manual';
+                                            const isCreated = entry.source === 'save' || (!isManual && !summary);
+                                            const expanded = expandedId === entry.id;
+                                            return (
+                                                <li key={entry.id} className={`rounded-xl border ${isLight ? 'border-gray-200 bg-gray-50' : 'border-white/10 bg-white/5'} p-3`}>
+                                                    {editingId === entry.id && editForm ? (
+                                                        /* Edit mode: timestamp + tracked values */
+                                                        <div className="w-full space-y-2" dir={he ? 'rtl' : 'ltr'}>
+                                                            <div className="flex items-center gap-2 flex-wrap">
+                                                                <label className={`text-xs ${isLight ? 'text-gray-600' : 'text-gray-300'}`}>
+                                                                    {tr('historyDateTime', he ? 'תאריך ושעה' : 'Date & time')}
+                                                                </label>
+                                                                <input
+                                                                    type="datetime-local"
+                                                                    value={editForm.datetime}
+                                                                    onChange={(e) => setEditForm(f => ({ ...f, datetime: e.target.value }))}
+                                                                    className={`rounded-lg py-1 px-2 text-xs outline-none ${isLight ? 'bg-white border border-gray-300 text-gray-900' : 'bg-black/30 border border-white/20 text-white'}`}
+                                                                />
+                                                            </div>
+                                                            <div className="grid grid-cols-2 gap-2">
+                                                                {HISTORY_TRACKED_FIELDS.map((f) => (
+                                                                    <label key={f.key} className="flex flex-col gap-0.5 text-[11px]">
+                                                                        <span className={`truncate ${isLight ? 'text-gray-600' : 'text-gray-400'}`}>{labelFor(f.key)}</span>
+                                                                        <input
+                                                                            type="number"
+                                                                            step="any"
+                                                                            value={editForm.values[f.key] ?? ''}
+                                                                            onChange={(e) => setEditForm(fm => ({ ...fm, values: { ...fm.values, [f.key]: e.target.value } }))}
+                                                                            className={`rounded py-1 px-2 outline-none ${isLight ? 'bg-white border border-gray-300 text-gray-900' : 'bg-black/30 border border-white/20 text-white'}`}
+                                                                        />
+                                                                    </label>
+                                                                ))}
+                                                            </div>
+                                                            <div className="flex justify-end gap-1">
+                                                                <button
+                                                                    onClick={() => saveEdit(entry)}
+                                                                    title={tr('save', he ? 'שמור' : 'Save')}
+                                                                    className="p-1.5 rounded-lg bg-green-500/20 text-green-500 hover:bg-green-500/30 transition-colors"
+                                                                >
+                                                                    <Check size={15} />
+                                                                </button>
+                                                                <button
+                                                                    onClick={cancelEdit}
+                                                                    title={tr('cancel', he ? 'ביטול' : 'Cancel')}
+                                                                    className={`p-1.5 rounded-lg transition-colors ${isLight ? 'bg-gray-200 text-gray-600 hover:bg-gray-300' : 'bg-white/10 text-gray-300 hover:bg-white/20'}`}
+                                                                >
+                                                                    <X size={15} />
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    ) : (
+                                                        <div className="flex items-start justify-between gap-3">
+                                                            <div className="min-w-0">
+                                                                <div className="flex items-center gap-2 flex-wrap">
+                                                                    <span className="text-sm font-semibold">{fmtDateTime(entry.createdAt)}</span>
+                                                                    <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ${isManual
+                                                                            ? 'bg-purple-500/15 text-purple-400'
+                                                                            : isCreated
+                                                                                ? 'bg-blue-500/15 text-blue-400'
+                                                                                : 'bg-green-500/15 text-green-400'
+                                                                        }`}>
+                                                                        {isManual
+                                                                            ? tr('historyManual', he ? 'ידני' : 'Manual')
+                                                                            : isCreated
+                                                                                ? tr('historyCreated', he ? 'נוצר' : 'Created')
+                                                                                : tr('historyUpdated', he ? 'עודכן' : 'Updated')}
+                                                                    </span>
+                                                                    {entry.edited && (
+                                                                        <span className={`text-[10px] px-1.5 py-0.5 rounded ${isLight ? 'bg-gray-200 text-gray-500' : 'bg-white/10 text-gray-400'}`}>
+                                                                            {tr('historyEdited', he ? 'נערך' : 'edited')}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                {summary && (
+                                                                    <div className={`mt-1 text-xs ${isLight ? 'text-gray-600' : 'text-gray-400'}`}>
+                                                                        {(expanded ? summary : summary.slice(0, 2)).map((line, i) => (
+                                                                            <div key={i} className="truncate">{line}</div>
+                                                                        ))}
+                                                                        {summary.length > 2 && (
+                                                                            <button
+                                                                                onClick={() => setExpandedId(expanded ? null : entry.id)}
+                                                                                className="text-purple-400 hover:text-purple-300 mt-0.5"
+                                                                            >
+                                                                                {expanded
+                                                                                    ? tr('showLess', he ? 'הצג פחות' : 'Show less')
+                                                                                    : `+${summary.length - 2} ${tr('historyMore', he ? 'שינויים נוספים' : 'more')}`}
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                            <div className="flex items-center gap-1 shrink-0">
+                                                                <button
+                                                                    onClick={() => startEdit(entry)}
+                                                                    title={tr('historyEdit', he ? 'ערוך גרסה' : 'Edit version')}
+                                                                    className="p-1.5 rounded-lg bg-blue-500/15 text-blue-400 hover:bg-blue-500/25 transition-colors"
+                                                                >
+                                                                    <Pencil size={15} />
+                                                                </button>
+                                                                <button
+                                                                    onClick={() => handleRestore(entry)}
+                                                                    title={tr('historyRestore', he ? 'שחזר גרסה' : 'Restore version')}
+                                                                    className="p-1.5 rounded-lg bg-yellow-500/15 text-yellow-500 hover:bg-yellow-500/25 transition-colors"
+                                                                >
+                                                                    <RotateCcw size={15} />
+                                                                </button>
+                                                                <button
+                                                                    onClick={() => handleDelete(entry.id)}
+                                                                    title={tr('delete', he ? 'מחק' : 'Delete')}
+                                                                    className="p-1.5 rounded-lg bg-red-500/15 text-red-500 hover:bg-red-500/25 transition-colors"
+                                                                >
+                                                                    <Trash2 size={15} />
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </li>
+                                            );
+                                        })}
+                                    </ul>
+                                ) : (
+                                    /* Trend tab */
+                                    <div>
+                                        <div className="flex items-center gap-2 mb-3 flex-wrap">
+                                            <label className={`text-sm ${isLight ? 'text-gray-600' : 'text-gray-300'}`}>
+                                                {tr('historyField', he ? 'שדה' : 'Field')}:
+                                            </label>
+                                            <select
+                                                value={field}
+                                                onChange={e => setField(e.target.value)}
+                                                className={`rounded-lg py-1.5 px-3 text-sm outline-none ${isLight ? 'bg-white border border-gray-300 text-gray-900' : 'bg-black/30 border border-white/20 text-white'}`}
+                                            >
+                                                {HISTORY_TRACKED_FIELDS.map(f => (
+                                                    <option key={f.key} value={f.key}>{labelFor(f.key)}</option>
+                                                ))}
+                                            </select>
                                         </div>
-                                    ) : (
-                                        <>
-                                            <div className="h-56">
-                                                <Line data={chartData} options={chartOptions} />
+
+                                        {trendPoints.length === 0 ? (
+                                            <div className={`py-10 text-center text-sm ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
+                                                {tr('historyNoTrend', he ? 'אין מספיק נתונים להצגת מגמה עבור שדה זה.' : 'Not enough data to chart this field yet.')}
                                             </div>
-                                            {field === 'currentSavings' && savingsBreakdown ? (
-                                                <>
-                                                    <p className={`mt-3 mb-1.5 text-xs ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
-                                                        {tr('historySavingsBreakdownDesc', he
-                                                            ? 'פירוק עליית החיסכון בין שמירות: כמה מהעלייה מקורו בהפקדות וכמה בתשואה בפועל — והתשואה שהושגה בפועל באותו פרק זמן מול מה שהתוכנית מבטיחה לאותו פרק זמן.'
-                                                            : 'Breakdown of savings growth between saves: how much came from contributions vs. actual return — and the return actually earned over that span against what the plan implies for the same span.')}
-                                                    </p>
-                                                    <div className={`rounded-lg overflow-x-auto border ${isLight ? 'border-gray-200' : 'border-white/10'}`}>
-                                                        <table className="w-full text-[11px] whitespace-nowrap">
+                                        ) : (
+                                            <>
+                                                <div className="h-56">
+                                                    <Line data={chartData} options={chartOptions} />
+                                                </div>
+                                                {field === 'currentSavings' && savingsBreakdown ? (
+                                                    <>
+                                                        <p className={`mt-3 mb-1.5 text-xs ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>
+                                                            {tr('historySavingsBreakdownDesc', he
+                                                                ? 'פירוק עליית החיסכון בין שמירות: כמה מהעלייה מקורו בהפקדות וכמה בתשואה בפועל — והתשואה שהושגה בפועל באותו פרק זמן מול מה שהתוכנית מבטיחה לאותו פרק זמן.'
+                                                                : 'Breakdown of savings growth between saves: how much came from contributions vs. actual return — and the return actually earned over that span against what the plan implies for the same span.')}
+                                                        </p>
+                                                        <div className={`rounded-lg overflow-x-auto border ${isLight ? 'border-gray-200' : 'border-white/10'}`}>
+                                                            <table className="w-full text-[11px] whitespace-nowrap">
+                                                                <thead className={isLight ? 'bg-gray-100 text-gray-600' : 'bg-white/5 text-gray-400'}>
+                                                                    <tr>
+                                                                        <th className="text-start px-2 py-1.5">{tr('historyPeriodEnd', he ? 'עד תאריך' : 'Up to')}</th>
+                                                                        <th className="text-end px-2 py-1.5">{tr('historyMonths', he ? 'חודשים' : 'Months')}</th>
+                                                                        <th className="text-end px-2 py-1.5">{tr('historyDeltaSavings', he ? 'Δ חיסכון' : 'Δ Savings')}</th>
+                                                                        <th className="text-end px-2 py-1.5">{tr('monthlyContribution', he ? 'הפקדות' : 'Contributions')}</th>
+                                                                        <th className="text-end px-2 py-1.5">{tr('historyReturnAmount', he ? 'תשואה ₪' : 'Return ₪')}</th>
+                                                                        <th className="text-end px-2 py-1.5">{tr('historyActualForPeriod', he ? 'בפועל לתקופה' : 'Actual, this span')}</th>
+                                                                        <th className="text-end px-2 py-1.5">{tr('historyExpectedForPeriod', he ? 'צפוי לתקופה' : 'Expected, same span')}</th>
+                                                                        <th className="text-end px-2 py-1.5">{tr('historyGap', he ? 'פער' : 'Gap')}</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody>
+                                                                    {savingsBreakdown.rows.map((r, i) => (
+                                                                        <BreakdownRow
+                                                                            key={i} r={r} isLight={isLight} he={he}
+                                                                            fmtValue={fmtValue} fmtPct={fmtPct} fmtMonths={fmtMonths} tr={tr}
+                                                                            className={isLight ? 'border-t border-gray-100' : 'border-t border-white/5'}
+                                                                        />
+                                                                    ))}
+                                                                </tbody>
+                                                                {savingsBreakdown.rows.length > 1 && (
+                                                                    <tfoot>
+                                                                        <BreakdownRow
+                                                                            r={savingsBreakdown.total} isLight={isLight} he={he}
+                                                                            fmtValue={fmtValue} fmtPct={fmtPct} fmtMonths={fmtMonths} tr={tr}
+                                                                            label={tr('historyTotalSinceStart', he ? 'סה״כ' : 'Overall')}
+                                                                            className={`font-semibold border-t-2 ${isLight ? 'border-gray-300 bg-gray-50' : 'border-white/20 bg-white/5'}`}
+                                                                        />
+                                                                    </tfoot>
+                                                                )}
+                                                            </table>
+                                                        </div>
+                                                    </>
+                                                ) : (
+                                                    <div className={`mt-3 rounded-lg overflow-hidden border ${isLight ? 'border-gray-200' : 'border-white/10'}`}>
+                                                        <table className="w-full text-xs">
                                                             <thead className={isLight ? 'bg-gray-100 text-gray-600' : 'bg-white/5 text-gray-400'}>
                                                                 <tr>
-                                                                    <th className="text-start px-2 py-1.5">{tr('historyPeriodEnd', he ? 'עד תאריך' : 'Up to')}</th>
-                                                                    <th className="text-end px-2 py-1.5">{tr('historyMonths', he ? 'חודשים' : 'Months')}</th>
-                                                                    <th className="text-end px-2 py-1.5">{tr('historyDeltaSavings', he ? 'Δ חיסכון' : 'Δ Savings')}</th>
-                                                                    <th className="text-end px-2 py-1.5">{tr('monthlyContribution', he ? 'הפקדות' : 'Contributions')}</th>
-                                                                    <th className="text-end px-2 py-1.5">{tr('historyReturnAmount', he ? 'תשואה ₪' : 'Return ₪')}</th>
-                                                                    <th className="text-end px-2 py-1.5">{tr('historyActualForPeriod', he ? 'בפועל לתקופה' : 'Actual, this span')}</th>
-                                                                    <th className="text-end px-2 py-1.5">{tr('historyExpectedForPeriod', he ? 'צפוי לתקופה' : 'Expected, same span')}</th>
-                                                                    <th className="text-end px-2 py-1.5">{tr('historyGap', he ? 'פער' : 'Gap')}</th>
+                                                                    <th className="text-start px-3 py-1.5">{tr('historyDate', he ? 'תאריך' : 'Date')}</th>
+                                                                    <th className="text-end px-3 py-1.5">{labelFor(field)}</th>
                                                                 </tr>
                                                             </thead>
                                                             <tbody>
-                                                                {savingsBreakdown.rows.map((r, i) => (
-                                                                    <BreakdownRow
-                                                                        key={i} r={r} isLight={isLight} he={he}
-                                                                        fmtValue={fmtValue} fmtPct={fmtPct} fmtMonths={fmtMonths} tr={tr}
-                                                                        className={isLight ? 'border-t border-gray-100' : 'border-t border-white/5'}
-                                                                    />
+                                                                {[...trendPoints].reverse().map((p, i) => (
+                                                                    <tr key={i} className={isLight ? 'border-t border-gray-100' : 'border-t border-white/5'}>
+                                                                        <td className="px-3 py-1.5">{fmtDateTime(p.t)}</td>
+                                                                        <td className="px-3 py-1.5 text-end font-medium">{fmtValue(p.v)}</td>
+                                                                    </tr>
                                                                 ))}
                                                             </tbody>
-                                                            {savingsBreakdown.rows.length > 1 && (
-                                                                <tfoot>
-                                                                    <BreakdownRow
-                                                                        r={savingsBreakdown.total} isLight={isLight} he={he}
-                                                                        fmtValue={fmtValue} fmtPct={fmtPct} fmtMonths={fmtMonths} tr={tr}
-                                                                        label={tr('historyTotalSinceStart', he ? 'סה״כ' : 'Overall')}
-                                                                        className={`font-semibold border-t-2 ${isLight ? 'border-gray-300 bg-gray-50' : 'border-white/20 bg-white/5'}`}
-                                                                    />
-                                                                </tfoot>
-                                                            )}
                                                         </table>
                                                     </div>
-                                                </>
-                                            ) : (
-                                                <div className={`mt-3 rounded-lg overflow-hidden border ${isLight ? 'border-gray-200' : 'border-white/10'}`}>
-                                                    <table className="w-full text-xs">
-                                                        <thead className={isLight ? 'bg-gray-100 text-gray-600' : 'bg-white/5 text-gray-400'}>
-                                                            <tr>
-                                                                <th className="text-start px-3 py-1.5">{tr('historyDate', he ? 'תאריך' : 'Date')}</th>
-                                                                <th className="text-end px-3 py-1.5">{labelFor(field)}</th>
-                                                            </tr>
-                                                        </thead>
-                                                        <tbody>
-                                                            {[...trendPoints].reverse().map((p, i) => (
-                                                                <tr key={i} className={isLight ? 'border-t border-gray-100' : 'border-t border-white/5'}>
-                                                                    <td className="px-3 py-1.5">{fmtDateTime(p.t)}</td>
-                                                                    <td className="px-3 py-1.5 text-end font-medium">{fmtValue(p.v)}</td>
-                                                                </tr>
-                                                            ))}
-                                                        </tbody>
-                                                    </table>
-                                                </div>
-                                            )}
-                                        </>
+                                                )}
+                                            </>
+                                        )}
+                                    </div>
+                                )}
+
+                                {/* Retention control */}
+                                <div className={`mt-4 pt-3 border-t ${isLight ? 'border-gray-200' : 'border-white/10'} flex items-center gap-3 flex-wrap text-sm`}>
+                                    <span className={isLight ? 'text-gray-600' : 'text-gray-400'}>
+                                        {tr('historyRetention', he ? 'שמירת גרסאות:' : 'Keep versions:')}
+                                    </span>
+                                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={!limitEnabled}
+                                            onChange={(e) => {
+                                                const unlimited = e.target.checked;
+                                                setLimitEnabled(!unlimited);
+                                                persistLimit(!unlimited, limitValue);
+                                            }}
+                                        />
+                                        <span>{tr('historyUnlimited', he ? 'ללא הגבלה' : 'Unlimited')}</span>
+                                    </label>
+                                    {limitEnabled && (
+                                        <input
+                                            type="number"
+                                            min="1"
+                                            value={limitValue}
+                                            onChange={(e) => setLimitValue(Math.max(1, parseInt(e.target.value) || 1))}
+                                            onBlur={() => persistLimit(true, limitValue)}
+                                            className={`w-20 rounded-lg py-1 px-2 text-sm outline-none ${isLight ? 'bg-white border border-gray-300' : 'bg-black/30 border border-white/20 text-white'}`}
+                                        />
                                     )}
                                 </div>
-                            )}
-
-                            {/* Retention control */}
-                            <div className={`mt-4 pt-3 border-t ${isLight ? 'border-gray-200' : 'border-white/10'} flex items-center gap-3 flex-wrap text-sm`}>
-                                <span className={isLight ? 'text-gray-600' : 'text-gray-400'}>
-                                    {tr('historyRetention', he ? 'שמירת גרסאות:' : 'Keep versions:')}
-                                </span>
-                                <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                                    <input
-                                        type="checkbox"
-                                        checked={!limitEnabled}
-                                        onChange={(e) => {
-                                            const unlimited = e.target.checked;
-                                            setLimitEnabled(!unlimited);
-                                            persistLimit(!unlimited, limitValue);
-                                        }}
-                                    />
-                                    <span>{tr('historyUnlimited', he ? 'ללא הגבלה' : 'Unlimited')}</span>
-                                </label>
-                                {limitEnabled && (
-                                    <input
-                                        type="number"
-                                        min="1"
-                                        value={limitValue}
-                                        onChange={(e) => setLimitValue(Math.max(1, parseInt(e.target.value) || 1))}
-                                        onBlur={() => persistLimit(true, limitValue)}
-                                        className={`w-20 rounded-lg py-1 px-2 text-sm outline-none ${isLight ? 'bg-white border border-gray-300' : 'bg-black/30 border border-white/20 text-white'}`}
-                                    />
-                                )}
-                            </div>
-                        </>
-                    )}
+                            </>
+                        )}
+                    </div>
                 </div>
             </div>
-        </div>
-    );
+            );
 }

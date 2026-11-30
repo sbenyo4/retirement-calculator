@@ -8,19 +8,19 @@ import { getChatResponse } from '../utils/ai-chat';
 
 // Maps Hebrew section keywords → lucide icon + accent color class
 const SECTION_ICONS = [
-    { pattern: /אינסטלציה|צנרת|שרברב/,        Icon: Droplets,           color: 'text-blue-500'   },
-    { pattern: /חשמל/,                          Icon: Zap,                color: 'text-yellow-500' },
-    { pattern: /צביע|טיח|גבס/,                 Icon: PaintbrushVertical, color: 'text-orange-400' },
-    { pattern: /נגרות|דלת|ארון|ריהוט/,         Icon: Hammer,             color: 'text-amber-600'  },
-    { pattern: /מזגן|קירור|חימום/,             Icon: Thermometer,        color: 'text-cyan-500'   },
-    { pattern: /מכשיר|מקרר|כביס|מדיח|תנור/,   Icon: Home,               color: 'text-purple-500' },
-    { pattern: /גינ|גנ|מרפסת/,                 Icon: Trees,              color: 'text-green-500'  },
-    { pattern: /בריכ/,                          Icon: Waves,              color: 'text-sky-500'    },
-    { pattern: /ביטח|שמירה|אבטח/,              Icon: ShieldCheck,        color: 'text-emerald-500'},
-    { pattern: /גישה|הערכה|מתודולוגי|הסבר|גישת/,Icon: BookOpen,          color: 'text-indigo-400' },
-    { pattern: /פירוט|קטגורי|רשימ/,            Icon: LayoutList,         color: 'text-indigo-500' },
-    { pattern: /המלצ|עצה|טיפ/,                 Icon: Lightbulb,          color: 'text-yellow-400' },
-    { pattern: /תיקו|תחזוק|כללי/,              Icon: Wrench,             color: 'text-teal-500'   },
+    { pattern: /אינסטלציה|צנרת|שרברב/, Icon: Droplets, color: 'text-blue-500' },
+    { pattern: /חשמל/, Icon: Zap, color: 'text-yellow-500' },
+    { pattern: /צביע|טיח|גבס/, Icon: PaintbrushVertical, color: 'text-orange-400' },
+    { pattern: /נגרות|דלת|ארון|ריהוט/, Icon: Hammer, color: 'text-amber-600' },
+    { pattern: /מזגן|קירור|חימום/, Icon: Thermometer, color: 'text-cyan-500' },
+    { pattern: /מכשיר|מקרר|כביס|מדיח|תנור/, Icon: Home, color: 'text-purple-500' },
+    { pattern: /גינ|גנ|מרפסת/, Icon: Trees, color: 'text-green-500' },
+    { pattern: /בריכ/, Icon: Waves, color: 'text-sky-500' },
+    { pattern: /ביטח|שמירה|אבטח/, Icon: ShieldCheck, color: 'text-emerald-500' },
+    { pattern: /גישה|הערכה|מתודולוגי|הסבר|גישת/, Icon: BookOpen, color: 'text-indigo-400' },
+    { pattern: /פירוט|קטגורי|רשימ/, Icon: LayoutList, color: 'text-indigo-500' },
+    { pattern: /המלצ|עצה|טיפ/, Icon: Lightbulb, color: 'text-yellow-400' },
+    { pattern: /תיקו|תחזוק|כללי/, Icon: Wrench, color: 'text-teal-500' },
 ];
 
 function getSectionIcon(title) {
@@ -33,7 +33,7 @@ function renderInline(str) {
     const parts = str.split(/(\*{1,2}[^*\n]+\*{1,2})/g);
     return parts.map((p, i) => {
         if (p.startsWith('**') && p.endsWith('**')) return <strong key={i} className="font-semibold">{p.slice(2, -2)}</strong>;
-        if (p.startsWith('*')  && p.endsWith('*'))  return <em key={i}>{p.slice(1, -1)}</em>;
+        if (p.startsWith('*') && p.endsWith('*')) return <em key={i}>{p.slice(1, -1)}</em>;
         return p;
     });
 }
@@ -161,17 +161,17 @@ const CURRENT_YEAR = new Date().getFullYear();
 // repair/replacement (amortized), boiler/water heater, carpentry, general contractor.
 // Excludes: ועד בית, ביטוח דירה, utilities — those are budgeted separately.
 const PROPERTY_TYPES = [
-    { id: 'apartment',  labelHe: 'דירה רגילה',    labelEn: 'Apartment',      baseRate: 55  },
-    { id: 'garden',     labelHe: 'דירת גן',        labelEn: 'Garden Apt',     baseRate: 68  },
-    { id: 'penthouse',  labelHe: 'פנטהאוז',        labelEn: 'Penthouse',      baseRate: 82  },
-    { id: 'cottage',    labelHe: "קוטג' / דופלקס", labelEn: 'Cottage/Duplex', baseRate: 105 },
-    { id: 'house',      labelHe: 'בית פרטי',       labelEn: 'Private House',  baseRate: 130 },
+    { id: 'apartment', labelHe: 'דירה רגילה', labelEn: 'Apartment', baseRate: 55 },
+    { id: 'garden', labelHe: 'דירת גן', labelEn: 'Garden Apt', baseRate: 68 },
+    { id: 'penthouse', labelHe: 'פנטהאוז', labelEn: 'Penthouse', baseRate: 82 },
+    { id: 'cottage', labelHe: "קוטג' / דופלקס", labelEn: 'Cottage/Duplex', baseRate: 105 },
+    { id: 'house', labelHe: 'בית פרטי', labelEn: 'Private House', baseRate: 130 },
 ];
 
 const CONDITIONS = [
-    { id: 'excellent', labelHe: 'מצוין',      labelEn: 'Excellent',  factor: 0.65 },
-    { id: 'good',      labelHe: 'טוב',         labelEn: 'Good',       factor: 1.00 },
-    { id: 'average',   labelHe: 'בינוני',      labelEn: 'Average',    factor: 1.35 },
+    { id: 'excellent', labelHe: 'מצוין', labelEn: 'Excellent', factor: 0.65 },
+    { id: 'good', labelHe: 'טוב', labelEn: 'Good', factor: 1.00 },
+    { id: 'average', labelHe: 'בינוני', labelEn: 'Average', factor: 1.35 },
     { id: 'needsWork', labelHe: 'דרוש שיפוץ', labelEn: 'Needs Work', factor: 1.80 },
 ];
 
@@ -179,14 +179,14 @@ const CONDITIONS = [
 // Baseline (1.00) = 3-4 people. Scale is sub-linear — fixed costs (structure, roof, aging)
 // don't depend on occupancy; only usage-driven wear does (~60% of total).
 const OCCUPANCY_OPTIONS = [
-    { id: '1',  labelHe: '1 (לבד)',       labelEn: '1 (alone)',   factor: 0.72 },
-    { id: '2',  labelHe: '2 נפשות',       labelEn: '2 people',    factor: 0.86 },
-    { id: '3',  labelHe: '3–4 נפשות',     labelEn: '3–4 people',  factor: 1.00 },
-    { id: '5',  labelHe: '5+ נפשות',      labelEn: '5+ people',   factor: 1.15 },
+    { id: '1', labelHe: '1 (לבד)', labelEn: '1 (alone)', factor: 0.72 },
+    { id: '2', labelHe: '2 נפשות', labelEn: '2 people', factor: 0.86 },
+    { id: '3', labelHe: '3–4 נפשות', labelEn: '3–4 people', factor: 1.00 },
+    { id: '5', labelHe: '5+ נפשות', labelEn: '5+ people', factor: 1.15 },
 ];
 
 function getAgeFactor(years) {
-    if (years <= 5)  return 0.60;
+    if (years <= 5) return 0.60;
     if (years <= 10) return 0.80;
     if (years <= 20) return 1.00;
     if (years <= 30) return 1.25;
@@ -194,7 +194,7 @@ function getAgeFactor(years) {
 }
 
 function getAgeLabel(years, isHe) {
-    if (years <= 5)  return isHe ? 'חדש מאוד (עד 5 שנים)' : 'Very new (≤5 yrs)';
+    if (years <= 5) return isHe ? 'חדש מאוד (עד 5 שנים)' : 'Very new (≤5 yrs)';
     if (years <= 10) return isHe ? 'חדש (6–10 שנים)' : 'New (6–10 yrs)';
     if (years <= 20) return isHe ? 'בינוני (11–20 שנים)' : 'Mid-age (11–20 yrs)';
     if (years <= 30) return isHe ? 'מבוגר (21–30 שנים)' : 'Older (21–30 yrs)';
@@ -273,23 +273,23 @@ function householdSizeToOccupancyId(n) {
 export function MaintenanceCalcPanel({ item, isHe, isLight, currency, onApply, householdSize, aiProvider, aiModel, apiKeyOverride }) {
     const saved = item.calcInputs || {};
     const [propertyType, setPropertyType] = useState(saved.propertyType || 'apartment');
-    const [sqm, setSqm]         = useState(saved.sqm    != null ? String(saved.sqm)     : '');
-    const [age, setAge]         = useState(saved.age    != null ? String(saved.age)     : '');
+    const [sqm, setSqm] = useState(saved.sqm != null ? String(saved.sqm) : '');
+    const [age, setAge] = useState(saved.age != null ? String(saved.age) : '');
     const [acUnits, setAcUnits] = useState(saved.acUnits != null ? String(saved.acUnits) : '');
     const [condition, setCondition] = useState(saved.condition || 'good');
     const [hasGarden, setHasGarden] = useState(saved.hasGarden || false);
-    const [hasPool,   setHasPool]   = useState(saved.hasPool   || false);
-    const [hasTama,   setHasTama]   = useState(saved.hasTama   || false);
-    const [tamaType,  setTamaType]  = useState(saved.tamaType  || '1');
-    const [tamaYear,  setTamaYear]  = useState(saved.tamaYear  != null ? String(saved.tamaYear) : '');
+    const [hasPool, setHasPool] = useState(saved.hasPool || false);
+    const [hasTama, setHasTama] = useState(saved.hasTama || false);
+    const [tamaType, setTamaType] = useState(saved.tamaType || '1');
+    const [tamaYear, setTamaYear] = useState(saved.tamaYear != null ? String(saved.tamaYear) : '');
     const [showBreakdown, setShowBreakdown] = useState(false);
 
     // AI state
-    const [aiLoading, setAiLoading]   = useState(false);
-    const [aiResult, setAiResult]     = useState(null);   // { text, total }
-    const [aiError, setAiError]       = useState(null);
-    const [aiOpen, setAiOpen]         = useState(true);
-    const [aiLastKey, setAiLastKey]   = useState(null);   // JSON snapshot of inputs when last asked
+    const [aiLoading, setAiLoading] = useState(false);
+    const [aiResult, setAiResult] = useState(null);   // { text, total }
+    const [aiError, setAiError] = useState(null);
+    const [aiOpen, setAiOpen] = useState(true);
+    const [aiLastKey, setAiLastKey] = useState(null);   // JSON snapshot of inputs when last asked
 
     const isHouseType = propertyType === 'house' || propertyType === 'penthouse' || propertyType === 'cottage';
 
@@ -297,23 +297,23 @@ export function MaintenanceCalcPanel({ item, isHe, isLight, currency, onApply, h
         const s = parseFloat(sqm) || 0;
         if (!s) return null;
         const origAge = parseFloat(age) || 0;
-        const ac  = parseFloat(acUnits) || 0;
-        const pt   = PROPERTY_TYPES.find(p => p.id === propertyType) || PROPERTY_TYPES[0];
-        const cond = CONDITIONS.find(c => c.id === condition)        || CONDITIONS[1];
+        const ac = parseFloat(acUnits) || 0;
+        const pt = PROPERTY_TYPES.find(p => p.id === propertyType) || PROPERTY_TYPES[0];
+        const cond = CONDITIONS.find(c => c.id === condition) || CONDITIONS[1];
         const occId = householdSizeToOccupancyId(householdSize);
-        const occ  = OCCUPANCY_OPTIONS.find(o => o.id === occId) || OCCUPANCY_OPTIONS[2];
+        const occ = OCCUPANCY_OPTIONS.find(o => o.id === occId) || OCCUPANCY_OPTIONS[2];
         const { effectiveAge, tamaNote } = resolveEffectiveAge(origAge, hasTama, tamaType, tamaYear);
         const ageFactor = getAgeFactor(effectiveAge);
         // Split core into structural (age-driven, ~40%) and usage-driven (~60%).
         // Only the usage-driven portion scales with occupancy.
-        const coreRaw    = s * pt.baseRate * ageFactor * cond.factor;
+        const coreRaw = s * pt.baseRate * ageFactor * cond.factor;
         const structural = coreRaw * 0.40;
         const usageDriven = coreRaw * 0.60 * occ.factor;
-        const core       = Math.round(structural + usageDriven);
-        const acCost     = Math.round(ac * 600 * occ.factor);   // AC service also scales with use
+        const core = Math.round(structural + usageDriven);
+        const acCost = Math.round(ac * 600 * occ.factor);   // AC service also scales with use
         const gardenCost = hasGarden ? 2500 : 0;
-        const poolCost   = (hasPool && isHouseType) ? 8000 : 0;
-        const total      = core + acCost + gardenCost + poolCost;
+        const poolCost = (hasPool && isHouseType) ? 8000 : 0;
+        const total = core + acCost + gardenCost + poolCost;
         return { core, acCost, gardenCost, poolCost, total, ageFactor, cond, occ, pt, s, origAge, effectiveAge, ac, tamaNote };
     }, [sqm, age, acUnits, propertyType, condition, householdSize, hasGarden, hasPool, isHouseType, hasTama, tamaType, tamaYear]);
 
@@ -322,8 +322,8 @@ export function MaintenanceCalcPanel({ item, isHe, isLight, currency, onApply, h
 
     const currentCalcInputs = () => ({
         propertyType,
-        sqm:     parseFloat(sqm)     || 0,
-        age:     parseFloat(age)     || 0,
+        sqm: parseFloat(sqm) || 0,
+        age: parseFloat(age) || 0,
         acUnits: parseFloat(acUnits) || 0,
         condition, hasGarden, hasPool,
         hasTama, tamaType,
@@ -369,11 +369,10 @@ export function MaintenanceCalcPanel({ item, isHe, isLight, currency, onApply, h
         }
     };
 
-    const fieldClass = `w-full text-xs px-2 py-1.5 rounded-lg border outline-none ${
-        isLight
+    const fieldClass = `w-full text-xs px-2 py-1.5 rounded-lg border outline-none ${isLight
             ? 'bg-white border-teal-200 text-slate-800 placeholder-slate-300 focus:border-teal-400'
             : 'bg-teal-900/30 border-teal-500/30 text-white placeholder-gray-500 focus:border-teal-400'
-    }`;
+        }`;
 
     return (
         <div className={`mx-2 mb-1.5 rounded-xl border overflow-hidden ${isLight ? 'bg-teal-50 border-teal-200' : 'bg-teal-900/20 border-teal-500/30'}`} dir={isHe ? 'rtl' : 'ltr'}>
@@ -397,7 +396,7 @@ export function MaintenanceCalcPanel({ item, isHe, isLight, currency, onApply, h
                     <div className="flex flex-wrap gap-1">
                         {PROPERTY_TYPES.map(pt => (
                             <button key={pt.id}
-                                onClick={() => { setPropertyType(pt.id); if (!['house','penthouse','cottage'].includes(pt.id)) setHasPool(false); }}
+                                onClick={() => { setPropertyType(pt.id); if (!['house', 'penthouse', 'cottage'].includes(pt.id)) setHasPool(false); }}
                                 className={`px-2.5 py-1 rounded-lg text-xs transition-colors ${propertyType === pt.id
                                     ? (isLight ? 'bg-teal-600 text-white font-semibold' : 'bg-teal-500 text-white font-semibold')
                                     : (isLight ? 'bg-white text-teal-700 border border-teal-200 hover:bg-teal-100' : 'bg-teal-900/30 text-teal-300 border border-teal-500/30 hover:bg-teal-500/20')}`}
@@ -458,7 +457,7 @@ export function MaintenanceCalcPanel({ item, isHe, isLight, currency, onApply, h
                                 <div className="flex gap-1.5">
                                     {[
                                         { id: '1', labelHe: '38/1 — חיזוק ושיפוץ', labelEn: 'TAMA 38/1 — Renovation' },
-                                        { id: '2', labelHe: '38/2 — פינוי-בינוי',   labelEn: 'TAMA 38/2 — Rebuild' },
+                                        { id: '2', labelHe: '38/2 — פינוי-בינוי', labelEn: 'TAMA 38/2 — Rebuild' },
                                     ].map(opt => (
                                         <button key={opt.id} onClick={() => setTamaType(opt.id)}
                                             className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] leading-tight transition-colors ${tamaType === opt.id
@@ -644,23 +643,23 @@ export function MaintenanceCalcPanel({ item, isHe, isLight, currency, onApply, h
                                                 <span className={`text-xs ${isLight ? 'text-indigo-400' : 'text-indigo-500'}`}>≈ {fmt(aiResult.total / 12)} / {txt('month', 'חודש')}</span>
                                             </div>
                                         )}
-                                        <div className="max-h-56 overflow-y-auto custom-scrollbar scrollbar-right" dir="rtl">
-                                            <MarkdownBlock text={aiResult.text} isLight={isLight} />
+                                            <div className="max-h-56 overflow-y-auto custom-scrollbar scrollbar-right">
+                                                <MarkdownBlock text={aiResult.text} isLight={isLight} />
+                                            </div>
+                                            {aiResult.total && (
+                                                <button onClick={() => onApply({ amount: aiResult.total, calcInputs: currentCalcInputs() })}
+                                                    className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-bold transition-all active:scale-95 ${isLight ? 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm' : 'bg-indigo-500 text-white hover:bg-indigo-400'}`}>
+                                                    <CheckCircle size={13} />
+                                                    {txt('Apply AI estimate', 'החל הערכת AI')} — {fmt(aiResult.total)} / {txt('yr', 'שנה')}
+                                                </button>
+                                            )}
                                         </div>
-                                        {aiResult.total && (
-                                            <button onClick={() => onApply({ amount: aiResult.total, calcInputs: currentCalcInputs() })}
-                                                className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-bold transition-all active:scale-95 ${isLight ? 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm' : 'bg-indigo-500 text-white hover:bg-indigo-400'}`}>
-                                                <CheckCircle size={13} />
-                                                {txt('Apply AI estimate', 'החל הערכת AI')} — {fmt(aiResult.total)} / {txt('yr', 'שנה')}
-                                            </button>
-                                        )}
+                                )}
                                     </div>
                                 )}
                             </div>
                         )}
                     </div>
-                )}
-            </div>
         </div>
-    );
+            );
 }
