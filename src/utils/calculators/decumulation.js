@@ -2,7 +2,7 @@
 import { WITHDRAWAL_STRATEGIES, EVENT_TYPES } from '../../constants.js';
 import { getCalendarYearForMonth, getMonthFromDate, getMonthlyAmount, getMonthlyRateForMonth } from './helpers.js';
 import { calculatePrePassRequiredCapital } from './buckets.js';
-import { buildProjectedPensionByYear } from '../pensionCalculator.js';
+import { buildProjectedPensionSchedule } from '../pensionCalculator.js';
 
 /**
  * Calculates the decumulation phase (Retirement Start -> End).
@@ -67,17 +67,20 @@ export function calculateDecumulation({
             }
         }
     });
-    // Optionally merge projected net pension + National Insurance income by calendar year
+    // Optionally compute month-level net pension + NI schedule (and year-averaged map for pre-pass)
+    let pensionByMonth = null;
+    const prePassAdditionalIncomeByYear = { ...additionalIncomeByYear };
     if (inputs.includePensionInProjection) {
-        const pensionByYear = buildProjectedPensionByYear(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement);
-        Object.entries(pensionByYear).forEach(([yr, amt]) => {
+        const schedule = buildProjectedPensionSchedule(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement);
+        pensionByMonth = schedule.byMonth;
+        Object.entries(schedule.byYear).forEach(([yr, amt]) => {
             const y = parseInt(yr, 10);
             if (y > 0 && amt > 0) {
-                additionalIncomeByYear[y] = (additionalIncomeByYear[y] || 0) + amt;
+                prePassAdditionalIncomeByYear[y] = (prePassAdditionalIncomeByYear[y] || 0) + amt;
             }
         });
     }
-    const hasAdditionalIncome = Object.keys(additionalIncomeByYear).length > 0;
+    const hasAdditionalIncome = Object.keys(additionalIncomeByYear).length > 0 || (pensionByMonth !== null && pensionByMonth.length > 0);
 
     let history = [];
     let currentMonth = startMonthIndex;
@@ -105,8 +108,6 @@ export function calculateDecumulation({
     const guardrailsInitialRate = balanceAtRetirement > 0
         ? (monthlyNetIncomeDesired * 12) / balanceAtRetirement
         : 0;
-    const guardrailsFloor = monthlyNetIncomeDesired * 0.8;
-    const guardrailsCeiling = monthlyNetIncomeDesired * 1.5;
 
     // Required Capital PV Accumulator
     let requiredCapitalPV = 0;
@@ -144,7 +145,7 @@ export function calculateDecumulation({
             lifeEvents,
             monthlyNetIncomeDesired,
             yearlyIncomeOverrides: incomeOverrideByYear,
-            additionalIncomeByYear,
+            additionalIncomeByYear: prePassAdditionalIncomeByYear,
             bucketSafeRate,
             taxRateDecimal,
             profitRatioAtRetirement,
@@ -363,8 +364,8 @@ export function calculateDecumulation({
             const surplusAnnualRate = !isNaN(parsedSurplusRate) ? parsedSurplusRate : bucketSurplusRate;
             pvSurplusAnnualRate = surplusAnnualRate;
 
-            const safeMonthlyRate = Math.pow(1 + safeAnnualRate / 100, 1 / 12) - 1;
-            const surplusMonthlyRate = Math.pow(1 + surplusAnnualRate / 100, 1 / 12) - 1;
+            const safeMonthlyRate = Math.pow(1 + Math.max(-99.99, safeAnnualRate) / 100, 1 / 12) - 1;
+            const surplusMonthlyRate = Math.pow(1 + Math.max(-99.99, surplusAnnualRate) / 100, 1 / 12) - 1;
             surplusMarketIndex *= (1 + surplusMonthlyRate);
             if (surplusMarketIndex > surplusMarketPeak) surplusMarketPeak = surplusMarketIndex;
 
@@ -462,14 +463,16 @@ export function calculateDecumulation({
                 break;
             }
             case WITHDRAWAL_STRATEGIES.GUARDRAILS: {
+                const dynGuardrailsFloor = targetMonthlyIncome * 0.8;
+                const dynGuardrailsCeiling = targetMonthlyIncome * 1.5;
                 if (i % 12 === 0 && guardrailsInitialRate > 0) {
                     const currentRate = (guardrailsBaseWithdrawal * 12) / Math.max(1, currentBalance);
                     if (currentRate < guardrailsInitialRate * 0.8) {
                         // Portfolio grew — spending rate is too low → increase withdrawal 10%
-                        guardrailsBaseWithdrawal = Math.min(guardrailsBaseWithdrawal * 1.1, guardrailsCeiling);
+                        guardrailsBaseWithdrawal = Math.min(guardrailsBaseWithdrawal * 1.1, dynGuardrailsCeiling);
                     } else if (currentRate > guardrailsInitialRate * 1.2) {
                         // Portfolio shrank — spending rate too high → decrease withdrawal 10%
-                        guardrailsBaseWithdrawal = Math.max(guardrailsBaseWithdrawal * 0.9, guardrailsFloor);
+                        guardrailsBaseWithdrawal = Math.max(guardrailsBaseWithdrawal * 0.9, dynGuardrailsFloor);
                     }
                 }
                 netWithdrawal = guardrailsBaseWithdrawal;
@@ -511,8 +514,9 @@ export function calculateDecumulation({
         netWithdrawal += activeExpenseAdjustment;
         netWithdrawal -= activeIncomeAdjustment;
 
+        const monthAdditionalIncome = (additionalIncomeByYear[calYear] || 0) + (pensionByMonth ? (pensionByMonth[i] || 0) : 0);
         if (hasAdditionalIncome) {
-            netWithdrawal -= (additionalIncomeByYear[calYear] || 0);
+            netWithdrawal -= monthAdditionalIncome;
         }
 
         if (netWithdrawal < 0) {
@@ -563,10 +567,23 @@ export function calculateDecumulation({
         }
 
         let grossWithdrawal;
+        const hasAdjustments = activeExpenseAdjustment !== 0 || activeIncomeAdjustment !== 0 || monthAdditionalIncome > 0;
 
-        if (withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY && enableBuckets) {
-            // Interest-only in bucket mode: draw exactly the positive interest earned in each bucket.
+        if (withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY && enableBuckets && !hasAdjustments) {
+            // Interest-only in bucket mode with no external adjustments: draw exactly positive interest earned.
             grossWithdrawal = Math.max(0, effectiveInterest);
+        } else if (withdrawalStrategy === WITHDRAWAL_STRATEGIES.FOUR_PERCENT && fourPercentMode === 'gross' && enableBuckets && !hasAdjustments) {
+            // Gross 4% rule in bucket mode: withdraw exactly fourPercentMonthly gross and derive exact net from the drawn bucket(s).
+            grossWithdrawal = fourPercentMonthly;
+            if (drawSafeFirst) {
+                const fromSafe = Math.min(safeBalance, grossWithdrawal);
+                const fromSurplus = Math.max(0, grossWithdrawal - fromSafe);
+                netWithdrawal = fromSafe * (1 - safeEffTaxRate) + fromSurplus * (1 - surplusEffTaxRate);
+            } else {
+                const fromSurplus = Math.min(surplusBalance, grossWithdrawal);
+                const fromSafe = Math.max(0, grossWithdrawal - fromSurplus);
+                netWithdrawal = fromSurplus * (1 - surplusEffTaxRate) + fromSafe * (1 - safeEffTaxRate);
+            }
         } else if (enableBuckets) {
             if (drawSafeFirst) {
                 // Gross-up drawing from safe first, then surplus
@@ -703,7 +720,7 @@ export function calculateDecumulation({
         // Required Capital PV Calculation
         let monthlyNeed = targetMonthlyIncome + activeExpenseAdjustment - activeIncomeAdjustment;
         if (hasAdditionalIncome) {
-            monthlyNeed -= (additionalIncomeByYear[calYear] || 0);
+            monthlyNeed -= monthAdditionalIncome;
         }
 
         lifeEvents.forEach((e, idx) => {
@@ -754,14 +771,15 @@ export function calculateDecumulation({
             surplusBalance > 0
         ) {
             const monthsRemainingAfter = monthsInRetirement - i;
-            const safeMonthlyEst = Math.pow(1 + pvSafeAnnualRate / 100, 1 / 12) - 1;
+            const safeMonthlyEst = Math.pow(1 + Math.max(-99.99, pvSafeAnnualRate) / 100, 1 / 12) - 1;
             const pvFactorAfter = Math.abs(safeMonthlyEst) < 1e-9
                 ? monthsRemainingAfter
                 : (1 - Math.pow(1 + safeMonthlyEst, -monthsRemainingAfter)) / safeMonthlyEst;
+            // Base refill need on positive net withdrawal; if external/pension income covers 100% of need, remainingNeededPV is 0 (no needless taxable sell)
             const estMonthlyGrossForRefill = safeEffTaxRate < 1 ? netWithdrawal / (1 - safeEffTaxRate) : netWithdrawal;
             const remainingNeededPV = estMonthlyGrossForRefill > 0
                 ? estMonthlyGrossForRefill * pvFactorAfter
-                : initialSafeTarget;
+                : 0;
             const effectiveTarget = Math.min(initialSafeTarget, remainingNeededPV);
             const currentDrawdown = surplusMarketPeak > 0
                 ? (surplusMarketPeak - surplusMarketIndex) / surplusMarketPeak

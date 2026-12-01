@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { calculateRetirementProjection } from '../utils/calculator';
@@ -12,13 +12,13 @@ import { SensitivityHeatmapButton, SensitivityHeatmapModal } from './Sensitivity
 import { InflationButton, InflationModal } from './InflationRealityCheck';
 import { PensionIncomeButton, PensionIncomeModal } from './PensionIncomeModal';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
-import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText } from 'lucide-react';
-import TaxEfficiencyModal from './TaxEfficiencyModal';
+import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity } from 'lucide-react';
 import { useDraggable } from '../hooks/useDraggable';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
-import AIInsightsView from './AIInsightsView';
-import BudgetPlanner from './BudgetPlanner';
+const AIInsightsView = React.lazy(() => import('./AIInsightsView'));
+const BudgetPlanner = React.lazy(() => import('./BudgetPlanner'));
+const TaxEfficiencyModal = React.lazy(() => import('./TaxEfficiencyModal'));
 import { Line } from 'react-chartjs-2';
 import {
     Chart as ChartJS,
@@ -72,6 +72,24 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
         const handler = () => setActiveTab('budget');
         window.addEventListener('rc-open-budget-tab', handler);
         return () => window.removeEventListener('rc-open-budget-tab', handler);
+    }, []);
+
+    // Persisted toggle for End-Balance Range display:
+    // 'custom' = reordered user variable rates | 'market' = realistic market volatility at same avg rate
+    const [endBalanceRangeMode, setEndBalanceRangeMode] = useState(() => {
+        try {
+            const saved = localStorage.getItem('rc_endBalanceRangeMode');
+            return saved === 'market' ? 'market' : 'custom';
+        } catch {
+            return 'custom';
+        }
+    });
+    const toggleEndBalanceRangeMode = useCallback(() => {
+        setEndBalanceRangeMode((prev) => {
+            const next = prev === 'custom' ? 'market' : 'custom';
+            try { localStorage.setItem('rc_endBalanceRangeMode', next); } catch { /* ignore */ }
+            return next;
+        });
     }, []);
 
     useEffect(() => {
@@ -468,14 +486,18 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
         return inputs;
     }, [isCompareMode, inputs, orderedColumns]);
 
+    const hasCustomVariableRates = Boolean(inputs?.variableRatesEnabled);
+    const effectiveRangeMode = hasCustomVariableRates ? endBalanceRangeMode : 'market';
+
     const variableRatesBounds = useMemo(() => {
-        if (!inputs?.variableRatesEnabled || activeTab !== 'numerical' || isCompareMode || activeResults?.simulationRange) return null;
+        if (activeTab !== 'numerical' || isCompareMode || activeResults?.simulationRange) return null;
 
         const now = new Date();
         const startYear = now.getFullYear();
         const startMonth = now.getMonth() + 1;
         const monthsToRetirement = Math.max(0, getMonthsBetweenAges(inputs.currentAge, inputs.retirementStartAge) || 0);
         const monthsInRetirement = Math.max(0, getMonthsBetweenAges(inputs.retirementStartAge, inputs.retirementEndAge) || 0);
+        if (monthsInRetirement <= 0) return null;
 
         const getYearMonthCounts = (fromIdx, toIdx) => {
             const counts = new Map();
@@ -484,6 +506,18 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 counts.set(y, (counts.get(y) || 0) + 1);
             }
             return counts;
+        };
+
+        const computeWeightedAvg = (vrMap, yearCounts, fallbackRate) => {
+            const years = Array.from(yearCounts.keys());
+            const weights = years.map(y => yearCounts.get(y));
+            const totalMonths = weights.reduce((s, w) => s + w, 0);
+            if (totalMonths === 0) return parseFloat(fallbackRate) || 0;
+            const rates = years.map(y => {
+                const v = vrMap ? parseFloat(vrMap[y]) : NaN;
+                return !isNaN(v) ? v : (parseFloat(fallbackRate) || 0);
+            });
+            return rates.reduce((s, r, i) => s + r * weights[i], 0) / totalMonths;
         };
 
         // Sort the exact simulated years' rates best-first or worst-first AND rebalance back
@@ -508,25 +542,78 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             return rebalanceRatesToTarget(years, rawMap, weightedAvg, weights);
         };
 
+        // Build a realistic market-volatility ramp (±18% around target avg, clamped [-30%, +35%])
+        // rebalanced to the EXACT same time-weighted average (e.g., bad 6% vs ideal 6%).
+        const buildMarketRampMap = (yearCounts, targetAvg, isBest) => {
+            if (yearCounts.size === 0) return null;
+            const years = Array.from(yearCounts.keys());
+            const weights = years.map(y => yearCounts.get(y));
+            const n = years.length;
+            const spread = 18;
+            const rawMap = {};
+            years.forEach((y, i) => {
+                const tPos = n > 1 ? (i / (n - 1)) : 0.5; // 0 (start) -> 1 (end)
+                const offset = isBest ? spread * (1 - 2 * tPos) : spread * (2 * tPos - 1);
+                rawMap[y] = Math.max(-30, Math.min(35, targetAvg + offset));
+            });
+            return rebalanceRatesToTarget(years, rawMap, targetAvg, weights);
+        };
+
         try {
             const accumCounts = getYearMonthCounts(1, monthsToRetirement);
             const retCounts = getYearMonthCounts(monthsToRetirement + 1, monthsToRetirement + monthsInRetirement);
             const allCounts = getYearMonthCounts(1, monthsToRetirement + monthsInRetirement);
 
-            const buildScenario = (isBest) => {
+            if (effectiveRangeMode === 'market') {
+                // Pure market-sequence benchmark at the user's target base rate (e.g. 6%):
+                // Uses flat base rates for accumulation & safe bucket so re-rolling random
+                // variableRates for the same 6% target NEVER jitters the market range.
+                const targetRetRate = inputs.enableBuckets
+                    ? (parseFloat(inputs.bucketSurplusRate) || 0)
+                    : (parseFloat(inputs.annualReturnRate) || 0);
+
+                const buildMarketScenario = (isBest) => {
+                    const ramp = buildMarketRampMap(retCounts, targetRetRate, isBest);
+                    if (!ramp) return null;
+                    if (inputs.enableBuckets) {
+                        return calculateRetirementProjection({
+                            ...inputs,
+                            variableRatesEnabled: true,
+                            variableRates: {},
+                            safeVariableRates: {},
+                            surplusVariableRates: ramp,
+                        }).balanceAtEnd || 0;
+                    }
+                    return calculateRetirementProjection({
+                        ...inputs,
+                        variableRatesEnabled: true,
+                        variableRates: ramp,
+                    }).balanceAtEnd || 0;
+                };
+
+                const rawMax = buildMarketScenario(true);
+                const rawMin = buildMarketScenario(false);
+                if (rawMax === null || rawMin === null) return null;
+                return {
+                    mode: 'market',
+                    minBal: Math.min(rawMin, rawMax),
+                    maxBal: Math.max(rawMin, rawMax),
+                    avgRate: targetRetRate,
+                };
+            }
+
+            // Mode 'custom': reorder the user's own variable rates
+            const buildCustomScenario = (isBest) => {
                 const overrides = {};
                 if (inputs.enableBuckets) {
-                    // Accumulation phase (before retirement)
                     if (inputs.variableRates && Object.keys(inputs.variableRates).length > 0 && accumCounts.size > 0) {
                         const m = buildSortedMap(inputs.variableRates, accumCounts, inputs.annualReturnRate, isBest);
                         if (m) overrides.variableRates = m;
                     }
-                    // Safe bucket (retirement phase)
                     if (inputs.safeVariableRates && Object.keys(inputs.safeVariableRates).length > 0 && retCounts.size > 0) {
                         const m = buildSortedMap(inputs.safeVariableRates, retCounts, inputs.bucketSafeRate, isBest);
                         if (m) overrides.safeVariableRates = m;
                     }
-                    // Surplus bucket (retirement phase)
                     if (inputs.surplusVariableRates && Object.keys(inputs.surplusVariableRates).length > 0 && retCounts.size > 0) {
                         const m = buildSortedMap(inputs.surplusVariableRates, retCounts, inputs.bucketSurplusRate, isBest);
                         if (m) overrides.surplusVariableRates = m;
@@ -541,17 +628,20 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 return calculateRetirementProjection({ ...inputs, ...overrides }).balanceAtEnd || 0;
             };
 
-            const rawMax = buildScenario(true);
-            const rawMin = buildScenario(false);
+            const rawMax = buildCustomScenario(true);
+            const rawMin = buildCustomScenario(false);
             if (rawMax === null || rawMin === null) return null;
-            const actualEnd = activeResults?.balanceAtEnd;
-            const candidates = actualEnd != null ? [rawMin, rawMax, actualEnd] : [rawMin, rawMax];
+            const avgRate = inputs.enableBuckets
+                ? computeWeightedAvg(inputs.surplusVariableRates, retCounts, inputs.bucketSurplusRate)
+                : computeWeightedAvg(inputs.variableRates, retCounts, inputs.annualReturnRate);
             return {
-                minBal: Math.min(...candidates),
-                maxBal: Math.max(...candidates),
+                mode: 'custom',
+                minBal: Math.min(rawMin, rawMax),
+                maxBal: Math.max(rawMin, rawMax),
+                avgRate,
             };
         } catch { return null; }
-    }, [inputs, activeTab, isCompareMode, activeResults?.simulationRange, activeResults?.balanceAtEnd]);
+    }, [inputs, activeTab, isCompareMode, activeResults?.simulationRange, effectiveRangeMode]);
 
     const sensitivitySourceName = useMemo(() => {
         if (!isCompareMode) return t('currentInputs') || 'Current Inputs';
@@ -704,34 +794,38 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             </div>
 
             {activeTab === 'insights' ? (
-                <div>
-                    <AIInsightsView
+                <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-7 w-7 border-b-2 border-purple-400" /></div>}>
+                    <div>
+                        <AIInsightsView
+                            inputs={inputs}
+                            results={results}
+                            aiProvider={aiProvider}
+                            aiModel={aiModel}
+                            apiKeyOverride={apiKeyOverride}
+                            fiscalParameters={fiscalParameters}
+                            familyStatus={familyStatus}
+                            onUpdateFiscalData={onUpdateFiscalData}
+                            language={language}
+                            t={t}
+                            insightsData={aiInsightsData}
+                            onInsightsChange={setAiInsightsData}
+                        />
+                    </div>
+                </Suspense>
+            ) : activeTab === 'budget' ? (
+                <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-7 w-7 border-b-2 border-emerald-400" /></div>}>
+                    <BudgetPlanner
                         inputs={inputs}
+                        setInputs={setInputs}
                         results={results}
+                        t={t}
+                        language={language}
+                        isLight={isLight}
                         aiProvider={aiProvider}
                         aiModel={aiModel}
                         apiKeyOverride={apiKeyOverride}
-                        fiscalParameters={fiscalParameters}
-                        familyStatus={familyStatus}
-                        onUpdateFiscalData={onUpdateFiscalData}
-                        language={language}
-                        t={t}
-                        insightsData={aiInsightsData}
-                        onInsightsChange={setAiInsightsData}
                     />
-                </div>
-            ) : activeTab === 'budget' ? (
-                <BudgetPlanner
-                    inputs={inputs}
-                    setInputs={setInputs}
-                    results={results}
-                    t={t}
-                    language={language}
-                    isLight={isLight}
-                    aiProvider={aiProvider}
-                    aiModel={aiModel}
-                    apiKeyOverride={apiKeyOverride}
-                />
+                </Suspense>
             ) : (
                 <div className="space-y-3">
                     {/* Status Message - Hero Card - Fixed height for consistent UI */}
@@ -764,13 +858,64 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                             {formatCurrency(balanceAtEnd)}
                                         </span>
                                     </div>
-                                    {!simulationRange && variableRatesBounds ? (
-                                        <div className="text-[10px] font-mono mt-0.5 flex items-center gap-1" dir="ltr">
-                                            <bdi className="text-red-400">{formatCurrency(variableRatesBounds.minBal)}</bdi>
-                                            <span className="opacity-40">–</span>
-                                            <bdi className="text-green-400">{formatCurrency(variableRatesBounds.maxBal)}</bdi>
-                                        </div>
-                                    ) : (
+                                    {!simulationRange && variableRatesBounds ? (() => {
+                                        const isMarketMode = variableRatesBounds.mode === 'market';
+                                        const dispMin = isMarketMode
+                                            ? variableRatesBounds.minBal
+                                            : Math.min(variableRatesBounds.minBal, balanceAtEnd ?? variableRatesBounds.minBal);
+                                        const dispMax = isMarketMode
+                                            ? variableRatesBounds.maxBal
+                                            : Math.max(variableRatesBounds.maxBal, balanceAtEnd ?? variableRatesBounds.maxBal);
+                                        const avgLabel = `${(variableRatesBounds.avgRate ?? 0).toFixed(1)}%`;
+                                        const rangeTooltip = isMarketMode
+                                            ? (language === 'he'
+                                                ? `טווח שוק בתנודתיות מלאה בממוצע ${avgLabel}: כתום = רצף שוק רע בתחילת הפרישה ותיקון בסוף, תכלת = רצף אידיאלי בתחילת הפרישה וירידות בסוף${inputs.enableBuckets ? ' (הדלי הבטוח ללא שינוי)' : ''}`
+                                                : `Full market-volatility sequence range at ${avgLabel} avg: amber = bad early years + late rally, cyan = ideal early rally + late drop${inputs.enableBuckets ? ' (safe bucket unchanged)' : ''}`)
+                                            : (language === 'he'
+                                                ? `טווח סדר הריביות שלך (ממוצע ${avgLabel}): אדום = הריביות הנמוכות שלך בהתחלה, ירוק = הריביות הגבוהות שלך בהתחלה`
+                                                : `Your variable rates order range (${avgLabel} avg): red = your lowest rates first, green = your highest rates first`);
+                                        const toggleTooltip = hasCustomVariableRates
+                                            ? (isMarketMode
+                                                ? (language === 'he' ? 'מוצג: טווח שוק מלא (רע מול אידיאלי) · לחץ להחלפה לטווח סדר הריביות שלך' : 'Showing: Market volatility range · Click to switch to your rates order range')
+                                                : (language === 'he' ? 'מוצג: טווח סדר הריביות שלך · לחץ להחלפה לטווח שוק מלא (רע מול אידיאלי באותו ממוצע)' : 'Showing: Your rates order range · Click to switch to market volatility range at same avg'))
+                                            : (language === 'he' ? `טווח שוק מלא בממוצע ${avgLabel} (מצב רע מול אידיאלי)` : `Full market volatility range at ${avgLabel} avg`);
+                                        const minColorCls = isMarketMode
+                                            ? (isLight ? 'text-amber-600' : 'text-amber-400')
+                                            : (isLight ? 'text-red-600' : 'text-red-400');
+                                        const maxColorCls = isMarketMode
+                                            ? (isLight ? 'text-cyan-600' : 'text-cyan-400')
+                                            : (isLight ? 'text-emerald-600' : 'text-green-400');
+
+                                        return (
+                                            <div className="text-[10px] font-mono mt-0.5 flex items-center gap-1" dir="ltr">
+                                                {hasCustomVariableRates ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={toggleEndBalanceRangeMode}
+                                                        title={toggleTooltip}
+                                                        aria-label={toggleTooltip}
+                                                        className={`p-0.5 rounded transition-colors ${isMarketMode
+                                                            ? (isLight ? 'text-cyan-600 hover:bg-cyan-100' : 'text-cyan-400 hover:bg-cyan-500/20')
+                                                            : (isLight ? 'text-slate-500 hover:bg-slate-200' : 'text-gray-400 hover:bg-white/10')}`}
+                                                    >
+                                                        {isMarketMode ? <Activity size={11} /> : <ArrowUpDown size={11} />}
+                                                    </button>
+                                                ) : (
+                                                    <span
+                                                        title={toggleTooltip}
+                                                        className={`p-0.5 ${isLight ? 'text-cyan-600/80' : 'text-cyan-400/80'}`}
+                                                    >
+                                                        <Activity size={11} />
+                                                    </span>
+                                                )}
+                                                <span title={rangeTooltip} className="inline-flex items-center gap-1 cursor-help">
+                                                    <bdi className={minColorCls}>{formatCurrency(dispMin)}</bdi>
+                                                    <span className="opacity-40">–</span>
+                                                    <bdi className={maxColorCls}>{formatCurrency(dispMax)}</bdi>
+                                                </span>
+                                            </div>
+                                        );
+                                    })() : (
                                         <div className={`text-[10px] text-gray-400 mt-0.5 ${!simulationRange ? 'invisible' : ''}`}>
                                             {simulationRange
                                                 ? `${t('range')}: ${formatCurrency(simulationRange.p25Balance)} - ${formatCurrency(simulationRange.p75Balance)}`
@@ -1352,13 +1497,17 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 language={language}
                 formatCurrency={formatCurrency}
             />
-            <TaxEfficiencyModal
-                isOpen={showTaxEfficiencyModal}
-                onClose={() => setShowTaxEfficiencyModal(false)}
-                inputs={inputs}
-                results={activeResults}
-                language={language}
-            />
+            {showTaxEfficiencyModal && (
+                <Suspense fallback={null}>
+                    <TaxEfficiencyModal
+                        isOpen={showTaxEfficiencyModal}
+                        onClose={() => setShowTaxEfficiencyModal(false)}
+                        inputs={inputs}
+                        results={activeResults}
+                        language={language}
+                    />
+                </Suspense>
+            )}
         </div>
     );
 });

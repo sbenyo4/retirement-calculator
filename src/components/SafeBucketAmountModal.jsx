@@ -114,8 +114,12 @@ export default function SafeBucketAmountModal({
     // Exact PV-consistent mapping between Safe Bucket years and Safe Bucket amount
     // (normalized to autoCapped at totalRetYears so presets, chart X-axis, and "~X yrs" match 100%).
     const { amountForYears, yearsForAmount } = useMemo(() => {
-        const safeAnnualPct = parseFloat(inputs?.bucketSafeRate) || 0;
-        const safeM = Math.pow(1 + safeAnnualPct / 100, 1 / 12) - 1;
+        const nominalSafePct = parseFloat(inputs?.bucketSafeRate) || 0;
+        const infPct = parseFloat(inputs?.inflationRate) || 0;
+        const safeAnnualPct = infPct !== 0
+            ? (((1 + nominalSafePct / 100) / (1 + infPct / 100)) - 1) * 100
+            : nominalSafePct;
+        const safeM = Math.pow(1 + Math.max(-99.99, safeAnnualPct) / 100, 1 / 12) - 1;
         const pvAnnuity = (yrs) => {
             const m = Math.max(0, yrs * 12);
             if (m === 0) return 0;
@@ -137,7 +141,7 @@ export default function SafeBucketAmountModal({
             return inner > 0 ? (-Math.log(inner) / Math.log(1 + safeM)) / 12 : totalRetYears;
         };
         return { amountForYears: toAmt, yearsForAmount: toYrs };
-    }, [inputs?.bucketSafeRate, totalRetYears, autoCapped]);
+    }, [inputs?.bucketSafeRate, inputs?.inflationRate, totalRetYears, autoCapped]);
 
     // Initialize state on open (strictly read-only — never triggers onPreview until user edits)
     useEffect(() => {

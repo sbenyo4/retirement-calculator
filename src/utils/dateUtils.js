@@ -3,9 +3,21 @@
  * @param {string} dateString - The birth date string (YYYY-MM-DD).
  * @returns {number|null} The calculated age in years (float), or null if input is invalid.
  */
+const parseLocalISODate = (dateString) => {
+    if (!dateString) return null;
+    const str = String(dateString).trim();
+    const m = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) {
+        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    }
+    const fallback = new Date(str);
+    return isNaN(fallback.getTime()) ? null : fallback;
+};
+
 export const calculateAgeFromDate = (dateString) => {
     if (!dateString) return null;
-    const birthDateObj = new Date(dateString);
+    const birthDateObj = parseLocalISODate(dateString);
+    if (!birthDateObj) return null;
     const today = new Date();
     // 365.25 accounts for leap years on average
     const age = (today - birthDateObj) / (1000 * 60 * 60 * 24 * 365.25);
@@ -37,9 +49,9 @@ export const getProjectedAgeDate = (targetAge, currentAge, birthdate, isAgeManua
     if (targetAge == null || targetAge === '') return null;
 
     if (birthdate && !isAgeManual) {
-        const birthDateObj = new Date(birthdate);
+        const birthDateObj = parseLocalISODate(birthdate);
         const targetAgeMonths = ageToWholeMonths(targetAge);
-        if (isNaN(birthDateObj.getTime()) || targetAgeMonths === null) return null;
+        if (!birthDateObj || isNaN(birthDateObj.getTime()) || targetAgeMonths === null) return null;
 
         return new Date(
             birthDateObj.getFullYear(),

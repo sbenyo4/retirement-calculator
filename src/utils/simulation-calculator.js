@@ -189,15 +189,20 @@ export function calculateSimulation(inputs, type) {
         // Also run the standard calculation to get full result structure
         const baseResult = calculateRetirementProjection(baseInputs);
 
-        // Merge median simulation results with base calculation structure
+        // Merge median simulation results consistently (history, surplus, withdrawals, tax)
         const sanitizedMedian = {
             ...baseResult,
+            history: Array.isArray(median.history) && median.history.length > 0 ? median.history : baseResult.history,
             balanceAtEnd: median.balanceAtEnd,
             balanceAtRetirement: median.balanceAtRetirement,
             ranOutAtAge: median.ranOutAtAge,
+            surplus: median.surplus ?? baseResult.surplus,
             initialGrossWithdrawal: median.initialGrossWithdrawal,
             initialNetWithdrawal: median.initialNetWithdrawal,
-            pvOfDeficit: Math.max(0, baseResult.pvOfDeficit),
+            averageGrossWithdrawal: median.averageGrossWithdrawal ?? baseResult.averageGrossWithdrawal,
+            averageNetWithdrawal: median.averageNetWithdrawal ?? baseResult.averageNetWithdrawal,
+            totalTaxPaid: median.totalTaxPaid ?? baseResult.totalTaxPaid,
+            pvOfDeficit: Math.max(0, median.pvOfDeficit ?? baseResult.pvOfDeficit),
             simulationRange: {
                 p25Balance: p25.balanceAtEnd,
                 p75Balance: p75.balanceAtEnd,

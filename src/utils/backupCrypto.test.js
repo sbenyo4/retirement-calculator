@@ -53,4 +53,11 @@ describe('backupCrypto', () => {
         const plainJson = new TextEncoder().encode(JSON.stringify(samplePayload));
         expect(isEncryptedBackupBytes(plainJson)).toBe(false);
     });
+
+    it('rejects corrupt header with out-of-bounds KDF iterations', async () => {
+        const encrypted = await encryptBackupPayload(samplePayload, '1234', { iterations: 10_000 });
+        const corrupt = new Uint8Array(encrypted);
+        new DataView(corrupt.buffer).setUint32(6, 50_000_000, false);
+        await expect(decryptBackupPayload(corrupt, '1234')).rejects.toThrow(/invalid KDF iterations/i);
+    });
 });

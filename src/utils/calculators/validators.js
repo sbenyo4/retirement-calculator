@@ -62,6 +62,12 @@ export function validateInputs(inputs, t = null) {
     if (isNaN(taxRate) || taxRate < 0 || taxRate > 100) {
         errors.push(getText('validationTaxRateBetween', 'Tax rate must be between 0% and 100%'));
     }
+    const inflationRate = inputs.inflationRate !== undefined && inputs.inflationRate !== ''
+        ? parseFloat(inputs.inflationRate)
+        : 0;
+    if (isNaN(inflationRate) || inflationRate <= -100 || inflationRate > 100) {
+        errors.push(getText('validationInflationRateBetween', 'Inflation rate must be between -99% and 100%'));
+    }
 
     return errors;
 }

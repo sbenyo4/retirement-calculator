@@ -71,8 +71,16 @@ export function useSimulationWorker() {
         };
     }, []);
 
+    const stripNonCalcFields = (inputs) => {
+        if (!inputs || typeof inputs !== 'object') return inputs;
+        if (!('pensionMaslekaSummary' in inputs) && !('pensionAIInsight' in inputs)) return inputs;
+        const { pensionMaslekaSummary: _m, pensionAIInsight: _ai, ...calcInputs } = inputs;
+        return calcInputs;
+    };
+
     const runSimulation = useCallback((inputs, simulationType, onResult, onError) => {
-        const cacheKey = simulationType + '|' + JSON.stringify(inputs);
+        const calcInputs = stripNonCalcFields(inputs);
+        const cacheKey = simulationType + '|' + JSON.stringify(calcInputs);
         if (cacheRef.current.key === cacheKey && cacheRef.current.result !== null) {
             onResult(cacheRef.current.result);
             return;
@@ -87,10 +95,10 @@ export function useSimulationWorker() {
 
         if (workerRef.current) {
             simCallbackRef.current = { requestId: currentRequestId, onResult: handleResult, onError };
-            workerRef.current.postMessage({ requestId: currentRequestId, inputs, simulationType });
+            workerRef.current.postMessage({ requestId: currentRequestId, inputs: calcInputs, simulationType });
         } else {
             try {
-                const result = calculateSimulation(inputs, simulationType);
+                const result = calculateSimulation(calcInputs, simulationType);
                 handleResult(result);
             } catch (err) {
                 onError(err.message);
@@ -99,14 +107,15 @@ export function useSimulationWorker() {
     }, []);
 
     const runProjection = useCallback((inputs, onResult, onError) => {
+        const calcInputs = stripNonCalcFields(inputs);
         const currentRequestId = ++requestIdRef.current;
 
         if (workerRef.current) {
             projCallbackRef.current = { requestId: currentRequestId, onResult, onError };
-            workerRef.current.postMessage({ requestId: currentRequestId, type: 'projection', inputs });
+            workerRef.current.postMessage({ requestId: currentRequestId, type: 'projection', inputs: calcInputs });
         } else {
             try {
-                const result = runProjectionWithGoalSeek(inputs);
+                const result = runProjectionWithGoalSeek(calcInputs);
                 onResult(result);
             } catch (err) {
                 onError(err.message);

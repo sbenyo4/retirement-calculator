@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { calculateCapitalDuration, calculateIncomeAtAge, calculatePensionTax, calculateRetirementIncomeSummary, projectCurrentPensionSource } from './pensionCalculator';
+import { calculateCapitalDuration, calculateIncomeAtAge, calculateNationalInsurance, calculatePensionTax, calculateRetirementIncomeSummary, projectCurrentPensionSource, buildProjectedPensionSchedule } from './pensionCalculator';
 import { calculateRetirementProjection } from './calculator';
+import { findMonthlyWithdrawalForTargetEndBalance } from './calculators/goalSeek';
 
 describe('calculateCapitalDuration', () => {
     it('returns Infinity when return rate sustains the withdrawal (capital never depletes)', () => {
@@ -340,5 +341,96 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
 
         expect(withPension.balanceAtEnd).toBeGreaterThan(withoutPension.balanceAtEnd);
         expect(withPension.requiredCapitalAtRetirement).toBeLessThan(withoutPension.requiredCapitalAtRetirement);
+    });
+
+    it('keeps NI deferral bonus fixed at claim startAge (no phantom aging bonus) and applies 60% income-test taper', () => {
+        const at67 = calculateNationalInsurance(67, 35, { niStartAge: 67 }, 'single', 0);
+        const at72Claimed67 = calculateNationalInsurance(72, 35, { niStartAge: 67 }, 'single', 0);
+        const at72Claimed70 = calculateNationalInsurance(72, 35, { niStartAge: 70 }, 'single', 0);
+
+        expect(at67.deferralBonusPercent).toBe(0);
+        expect(at72Claimed67.deferralBonusPercent).toBe(0);
+        expect(at72Claimed67.totalMonthly).toBe(at67.totalMonthly);
+        expect(at72Claimed70.deferralBonusPercent).toBe(15);
+        expect(at72Claimed70.totalMonthly).toBeGreaterThan(at67.totalMonthly);
+
+        // Gradual 60% income test taper between workEarningsLimit (10,113) and single threshold (14,402)
+        const tapered = calculateNationalInsurance(68, 35, { niStartAge: 67 }, 'single', 11_113);
+        expect(tapered.incomeTest.applied).toBe(true);
+        expect(tapered.incomeTest.reductionAmount).toBe(600);
+        expect(tapered.totalMonthly).toBe(at67.totalMonthly - 600);
+    });
+
+    it('deflates currentAsset pension returns by inflationRate in buildProjectedPensionSchedule', () => {
+        const common = {
+            currentAge: 45,
+            retirementStartAge: 60,
+            retirementEndAge: 75,
+            includePensionInProjection: true,
+            pensionOfficialRetirementAge: 67,
+            pensionInterestRate: 6,
+            pensionIncomeSources: [
+                {
+                    id: 'p-asset',
+                    type: 'pension',
+                    name: 'קרן פנסיה',
+                    amount: 0,
+                    startAge: 67,
+                    endAge: null,
+                    isTaxable: true,
+                    enabled: true,
+                    currentAsset: { kind: 'pension', balance: 1_000_000, coefficient: 200 }
+                }
+            ]
+        };
+        const noInf = buildProjectedPensionSchedule({ ...common, inflationRate: 0 }, 2026, 1, 180, 180);
+        const withInf = buildProjectedPensionSchedule({ ...common, inflationRate: 3 }, 2026, 1, 180, 180);
+
+        // At age 67+ (month 90 into retirement), real pension with 3% inflation must be substantially lower than nominal
+        expect(withInf.byMonth[90]).toBeGreaterThan(0);
+        expect(withInf.byMonth[90]).toBeLessThan(noInf.byMonth[90] * 0.7);
+    });
+
+    it('reduces taxExemptSavings proportionally on ONE_TIME_EXPENSE during accumulation', () => {
+        const nowYear = new Date().getFullYear();
+        const res = calculateRetirementProjection({
+            currentAge: 45,
+            retirementStartAge: 55,
+            retirementEndAge: 70,
+            currentSavings: 500_000,
+            taxExemptSavings: 250_000, // 50%
+            monthlyContribution: 0,
+            monthlyNetIncomeDesired: 5_000,
+            annualReturnRate: 0,
+            taxRate: 25,
+            inflationRate: 0,
+            lifeEvents: [{
+                id: 'exp1',
+                type: 'oneTimeExpense',
+                amount: 250_000,
+                startDate: { year: nowYear + 1, month: 6 },
+                enabled: true,
+            }],
+        });
+        expect(res.taxExemptRatio).toBeCloseTo(0.5, 2);
+    });
+
+    it('goalSeek returns null instead of 10,000,000 when yearlyIncomeOverrides covers all retirement years', () => {
+        const nowYear = new Date().getFullYear();
+        const overrides = {};
+        for (let y = nowYear; y <= nowYear + 20; y++) overrides[y] = 5_000;
+        const result = findMonthlyWithdrawalForTargetEndBalance({
+            currentAge: 55,
+            retirementStartAge: 60,
+            retirementEndAge: 65,
+            currentSavings: 5_000_000,
+            monthlyContribution: 0,
+            monthlyNetIncomeDesired: 5_000,
+            annualReturnRate: 5,
+            taxRate: 25,
+            inflationRate: 0,
+            yearlyIncomeOverrides: overrides,
+        }, 1_000_000);
+        expect(result).toBeNull();
     });
 });

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
 import { getAvailableProviders, getAvailableModels, generatePrompt } from '../utils/ai-calculator';
 import { calculateAgeFromDate, getProjectedYear as getProjectedYearUtil } from '../utils/dateUtils';
@@ -13,7 +13,7 @@ import VariableRatesModal from './VariableRatesModal';
 import ScenarioModal from './ScenarioModal';
 import { AdditionalIncomeModal } from './AdditionalIncomeModal';
 import { IncomeScheduleModal } from './IncomeScheduleModal';
-import SafeBucketAmountModal from './SafeBucketAmountModal';
+const SafeBucketAmountModal = React.lazy(() => import('./SafeBucketAmountModal'));
 
 export default function InputForm({
     inputs,
@@ -1081,27 +1081,31 @@ export default function InputForm({
                         />
                     </div>
             )}
-                    <SafeBucketAmountModal
-                        isOpen={showSafeBucketAmount}
-                        onClose={() => setShowSafeBucketAmount(false)}
-                        onCancel={() => {
-                            if (safeBucketSnapshotRef.current) {
-                                setInputs(prev => ({ ...prev, ...safeBucketSnapshotRef.current }));
-                            }
-                        }}
-                        onPreview={(updates) => {
-                            setInputs(prev => ({ ...prev, ...updates }));
-                        }}
-                        onSave={(updates) => {
-                            setInputs(prev => ({ ...prev, ...updates }));
-                        }}
-                        onApplyScenario={(scenarioUpdates) => {
-                            setInputs(prev => ({ ...prev, ...scenarioUpdates }));
-                        }}
-                        inputs={inputs}
-                        results={results}
-                        language={language}
-                    />
+                    {showSafeBucketAmount && (
+                        <Suspense fallback={null}>
+                            <SafeBucketAmountModal
+                                isOpen={showSafeBucketAmount}
+                                onClose={() => setShowSafeBucketAmount(false)}
+                                onCancel={() => {
+                                    if (safeBucketSnapshotRef.current) {
+                                        setInputs(prev => ({ ...prev, ...safeBucketSnapshotRef.current }));
+                                    }
+                                }}
+                                onPreview={(updates) => {
+                                    setInputs(prev => ({ ...prev, ...updates }));
+                                }}
+                                onSave={(updates) => {
+                                    setInputs(prev => ({ ...prev, ...updates }));
+                                }}
+                                onApplyScenario={(scenarioUpdates) => {
+                                    setInputs(prev => ({ ...prev, ...scenarioUpdates }));
+                                }}
+                                inputs={inputs}
+                                results={results}
+                                language={language}
+                            />
+                        </Suspense>
+                    )}
                     <VariableRatesModal
                         isOpen={showVariableRates}
                         onClose={() => setShowVariableRates(false)}

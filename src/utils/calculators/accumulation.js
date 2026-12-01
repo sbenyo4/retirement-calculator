@@ -106,6 +106,7 @@ export function calculateAccumulation({
                 if (balance > 0) {
                     const expenseFraction = expenseAmount / balance;
                     totalPrincipal = Math.max(0, totalPrincipal - totalPrincipal * expenseFraction);
+                    taxExemptBalance = Math.max(0, taxExemptBalance - taxExemptBalance * expenseFraction);
                 }
                 balance = Math.max(0, balance - event.amount);
                 break;
@@ -144,13 +145,12 @@ export function calculateAccumulation({
                         break;
 
                     case EVENT_TYPES.ONE_TIME_EXPENSE: {
-                        // Reduce principal proportionally to the fraction of balance spent
-                        // (mirrors the logic in decumulation.js — only the profit portion is "profit",
-                        // the rest is principal; spending proportionally reduces both).
+                        // Reduce principal and tax-exempt balance proportionally to the fraction spent
                         const expenseAmount = Math.min(event.amount, balance);
                         if (balance > 0) {
                             const expenseFraction = expenseAmount / balance;
                             totalPrincipal = Math.max(0, totalPrincipal - totalPrincipal * expenseFraction);
+                            taxExemptBalance = Math.max(0, taxExemptBalance - taxExemptBalance * expenseFraction);
                         }
                         balance = Math.max(0, balance - event.amount);
                         break;
@@ -197,8 +197,10 @@ export function calculateAccumulation({
         if (actualContrib >= 0) {
             totalPrincipal += actualContrib;
         } else if (balanceBeforeContrib > 0) {
-            // Proportional principal reduction when withdrawing via negative net contribution
-            totalPrincipal = Math.max(0, totalPrincipal * (1 + actualContrib / balanceBeforeContrib));
+            // Proportional principal & tax-exempt reduction when withdrawing via negative net contribution
+            const retainRatio = Math.max(0, 1 + actualContrib / balanceBeforeContrib);
+            totalPrincipal = Math.max(0, totalPrincipal * retainRatio);
+            taxExemptBalance = Math.max(0, taxExemptBalance * retainRatio);
         }
 
         yearRow.months += 1;

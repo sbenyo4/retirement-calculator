@@ -131,9 +131,11 @@ export function calculateNationalInsurance(age, contributionYears = 35, paramete
     const seniorityBonusPercent = Math.round(seniorityYears * seniorityRate);
     const seniorityBonus = rawBase * (seniorityBonusPercent / 100);
 
-    // Deferral bonus: calculated on full pension (base + seniority), past eligibility age
-    // Per Israeli NI rules, the 5% per year applies to the total pension amount
-    const deferralYears = Math.max(0, Math.min(age - eligibilityAge, 5));
+    // Deferral bonus: fixed by the age the user first claims NI (claimAge), NOT current aging!
+    // Per Israeli NI rules, the 5% per year applies to the total pension amount (max 5 yrs = 25%).
+    const rawClaimAge = Number(parameters?.niStartAge);
+    const claimAge = Number.isFinite(rawClaimAge) && rawClaimAge >= eligibilityAge ? rawClaimAge : age;
+    const deferralYears = Math.max(0, Math.min(claimAge - eligibilityAge, 5));
     const deferralBonusPercent = Math.round(deferralYears * deferralRate);
     const deferralBonus = (rawBase + seniorityBonus) * (deferralBonusPercent / 100);
 
@@ -147,12 +149,23 @@ export function calculateNationalInsurance(age, contributionYears = 35, paramete
     let incomeTestApplied = false;
     let reductionAmount = 0;
 
-    // Income Test (Mivchan Hakhnasot) - Applied between age 67 and 70
-    // Skip test if explicitly requested (e.g. user overrides)
-    if (age >= 67 && age < 70 && otherIncome > threshold && !parameters?.ignoreIncomeTest) {
+    // Income Test (Mivchan Hakhnasot) - Applied between eligibilityAge and 70 (work income only)
+    // Per Israeli NI rules: 60% gradual reduction above workEarningsLimit, 0 above threshold.
+    const workLimitKey = status === 'couple' ? 'coupleWorkEarningsLimit' : 'workEarningsLimit';
+    const workEarningsLimit = rates.incomeTestThreshold[workLimitKey]
+        || NATIONAL_INSURANCE_RATES.incomeTestThreshold[workLimitKey]
+        || threshold;
+
+    if (age >= eligibilityAge && age < 70 && otherIncome > workEarningsLimit && !parameters?.ignoreIncomeTest) {
         incomeTestApplied = true;
-        reductionAmount = totalMonthly;
-        totalMonthly = 0;
+        if (otherIncome >= threshold) {
+            reductionAmount = totalMonthly;
+            totalMonthly = 0;
+        } else {
+            const excess = otherIncome - workEarningsLimit;
+            reductionAmount = Math.min(totalMonthly, Math.round(excess * 0.6));
+            totalMonthly = Math.max(0, totalMonthly - reductionAmount);
+        }
     }
 
     return {
@@ -277,7 +290,7 @@ export function calculateCapitalDuration(capital, monthlyDeficit, annualReturnRa
         };
     }
 
-    const monthlyRate = annualReturnRate / 100 / 12;
+    const monthlyRate = Math.pow(1 + Math.max(-99.99, annualReturnRate) / 100, 1 / 12) - 1;
     let remainingCapital = capital;
     let months = 0;
     const maxMonths = 100 * 12; // Cap at 100 years
@@ -530,12 +543,14 @@ export function calculateRetirementIncomeSummary({
     ))
         .sort((a, b) => a - b);
 
-    // Get lump sum additions indexed by age
+    // Get lump sum additions indexed by numeric age
     const lumpSumsByAge = {};
     incomeSources.forEach(source => {
         if (source.isLumpSum && source.enabled !== false) {
-            const age = source.startAge;
-            lumpSumsByAge[age] = (lumpSumsByAge[age] || 0) + (parseFloat(source.amount) || 0);
+            const age = parseFloat(source.startAge);
+            if (!isNaN(age)) {
+                lumpSumsByAge[age] = (lumpSumsByAge[age] || 0) + (parseFloat(source.amount) || 0);
+            }
         }
     });
 
@@ -603,12 +618,14 @@ export function calculateRetirementIncomeSummary({
         let niAmount = 0;
 
         if (niSourceIsActiveAtAge(age)) {
+            const niClaimAge = parseFloat(niBaseSource.startAge);
+            const niParams = !isNaN(niClaimAge) ? { ...(parameters || {}), niStartAge: niClaimAge } : parameters;
             niDetails = calculateNationalInsurance(
                 age,
                 niBaseSource.details?.contributionYears || 35,
-                parameters,
+                niParams,
                 parameters?.familyStatus || 'single',
-                incomeExcludingNI.workIncome // Per Israeli law, income test only applies to work income (age 67-70)
+                incomeExcludingNI.workIncome // Per Israeli law, income test only applies to work income
             );
             niAmount = niDetails.totalMonthly;
         }
@@ -642,17 +659,16 @@ export function calculateRetirementIncomeSummary({
 
         // Calculate income for the PREVIOUS period (from previousAge to this age)
         // During this period, income was at the level it was at previousAge, not at 'age'
-        if (yearsSincePrevious > 0 && accumulatedCapital > 0) {
+        if (yearsSincePrevious > 0) {
             // Income during the previous period (before this milestone's income kicks in)
             const previousMonthlyDeficit = monthlyExpenses - incomeAtPreviousAge.totalNet;
 
-            const monthlyRate = capitalReturnRate / 100 / 12;
-            const months = yearsSincePrevious * 12;
+            const monthlyRate = Math.pow(1 + Math.max(-99.99, capitalReturnRate) / 100, 1 / 12) - 1;
+            const months = Math.round(yearsSincePrevious * 12);
 
-            // Apply interest and deficit each month using PREVIOUS period's income
+            // Apply interest and deficit/surplus each month; clamp at 0 so debt doesn't eat future lump sums
             for (let m = 0; m < months; m++) {
-                accumulatedCapital *= (1 + monthlyRate);
-                accumulatedCapital -= previousMonthlyDeficit;
+                accumulatedCapital = Math.max(0, accumulatedCapital * (1 + monthlyRate) - previousMonthlyDeficit);
             }
         }
 
@@ -736,17 +752,26 @@ export function createDefaultIncomeSources(inputs) {
 }
 
 /**
- * Build a calendarYear -> monthly net pension + National Insurance income map
+ * Build both month-indexed and calendarYear-averaged net pension + National Insurance income maps
  * for integrating pension sources into the main decumulation projection.
+ * Applies Fisher inflation deflation to currentAsset pension returns when inflationRate > 0,
+ * fixes NI deferral bonus to claim startAge, and evaluates exact mid-year eligibility.
  */
-export function buildProjectedPensionByYear(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement) {
+export function buildProjectedPensionSchedule(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement) {
     if (!inputs?.includePensionInProjection || !Array.isArray(inputs.pensionIncomeSources) || inputs.pensionIncomeSources.length === 0) {
-        return {};
+        return { byMonth: [], byYear: {} };
     }
     const currentAge = parseFloat(inputs.currentAge) || 30;
     const retirementStartAge = parseFloat(inputs.retirementStartAge) || 67;
     const officialAge = parseFloat(inputs.pensionOfficialRetirementAge) || 67;
-    const pensionReturnRate = parseFloat(inputs.pensionInterestRate ?? inputs.annualReturnRate) || 0;
+    const inflationRate = parseFloat(inputs.inflationRate) || 0;
+    const toRealRate = (nominal) => (
+        inflationRate !== 0
+            ? (((1 + (nominal || 0) / 100) / (1 + inflationRate / 100)) - 1) * 100
+            : (nominal || 0)
+    );
+    const nominalPensionRate = parseFloat(inputs.pensionInterestRate ?? inputs.annualReturnRate) || 0;
+    const realPensionReturnRate = toRealRate(nominalPensionRate);
     const contribYears = parseFloat(inputs.contributionYears) || 35;
     const familyStatus = inputs.familyStatus || 'single';
     const baseParams = inputs.fiscalParameters
@@ -755,11 +780,24 @@ export function buildProjectedPensionByYear(inputs, startYear, startMonth, start
 
     const projected = inputs.pensionIncomeSources
         .filter(s => s && s.enabled !== false)
-        .map(s => projectCurrentPensionSource(s, currentAge, officialAge, pensionReturnRate));
+        .map(s => {
+            if (s.currentAsset && inflationRate !== 0 && s.currentAsset.returnRate !== undefined && s.currentAsset.returnRate !== '') {
+                const realSourceRate = toRealRate(parseFloat(s.currentAsset.returnRate));
+                return projectCurrentPensionSource(
+                    { ...s, currentAsset: { ...s.currentAsset, returnRate: realSourceRate } },
+                    currentAge,
+                    officialAge,
+                    realPensionReturnRate
+                );
+            }
+            return projectCurrentPensionSource(s, currentAge, officialAge, realPensionReturnRate);
+        });
 
     const annuitySources = getIncomeSourcesWithProvidentAnnuities(projected);
     const nonNISources = annuitySources.filter(s => s.type !== 'nationalInsurance');
     const niBaseSource = annuitySources.find(s => s.type === 'nationalInsurance');
+    const niClaimAge = niBaseSource ? parseFloat(niBaseSource.startAge) : NaN;
+    const niParams = !isNaN(niClaimAge) ? { ...baseParams, niStartAge: niClaimAge } : baseParams;
 
     const niSourceActiveAtAge = (age) => {
         if (!niBaseSource || niBaseSource.enabled === false) return false;
@@ -768,25 +806,24 @@ export function buildProjectedPensionByYear(inputs, startYear, startMonth, start
         return (isNaN(niStart) || age >= niStart) && (niEnd === null || isNaN(niEnd) || age < niEnd);
     };
 
-    const byYear = {};
     const totalMonths = Math.max(0, Math.round(monthsInRetirement || 0));
-    const seenYears = new Set();
+    const byMonth = new Float64Array(totalMonths + 1);
+    const yearSums = {};
+    const yearCounts = {};
 
     for (let i = 1; i <= totalMonths; i++) {
         const mIdx = startMonthIndex + i;
         const year = startYear + Math.floor((startMonth - 1 + mIdx) / 12);
-        if (seenYears.has(year)) continue;
-        seenYears.add(year);
+        const ageAtMonth = retirementStartAge + (i / 12);
 
-        const ageAtYear = retirementStartAge + (i / 12);
-        const incomeExclNI = calculateIncomeAtAge(nonNISources, ageAtYear, baseParams);
+        const incomeExclNI = calculateIncomeAtAge(nonNISources, ageAtMonth, baseParams);
         let niMonthly = 0;
-        if (niSourceActiveAtAge(ageAtYear)) {
+        if (niSourceActiveAtAge(ageAtMonth)) {
             if (niBaseSource.autoCalculated) {
                 const niRes = calculateNationalInsurance(
-                    Math.floor(ageAtYear),
+                    Math.floor(ageAtMonth),
                     niBaseSource.details?.contributionYears || contribYears,
-                    baseParams,
+                    niParams,
                     familyStatus,
                     incomeExclNI.workIncome
                 );
@@ -796,12 +833,22 @@ export function buildProjectedPensionByYear(inputs, startYear, startMonth, start
             }
         }
         const netMonthly = Math.max(0, Math.round((incomeExclNI.totalNet || 0) + niMonthly));
-        if (netMonthly > 0) {
-            byYear[year] = netMonthly;
-        }
+        byMonth[i] = netMonthly;
+        yearSums[year] = (yearSums[year] || 0) + netMonthly;
+        yearCounts[year] = (yearCounts[year] || 0) + 1;
     }
 
-    return byYear;
+    const byYear = {};
+    for (const [yr, sum] of Object.entries(yearSums)) {
+        const avg = Math.round(sum / (yearCounts[yr] || 1));
+        if (avg > 0) byYear[yr] = avg;
+    }
+
+    return { byMonth, byYear };
+}
+
+export function buildProjectedPensionByYear(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement) {
+    return buildProjectedPensionSchedule(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement).byYear;
 }
 
 export { NATIONAL_INSURANCE_RATES, PENSION_TAX_BRACKETS, CAPITAL_TAX_RATES, PENSION_EXEMPTION };

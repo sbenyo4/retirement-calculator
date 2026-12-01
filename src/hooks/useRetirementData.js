@@ -44,8 +44,13 @@ export function useRetirementData() {
                 // Initialize empty inputs
                 let baseInputs = normalizeInputs({});
 
-                // 1. Fetch Global Pension Data
-                const pensionData = await getPensionSources(uid);
+                // 1. Fetch Global Pension Data, Settings, Session, and Profiles in parallel (eliminates 4-step waterfall)
+                const [pensionData, settings, session, profiles] = await Promise.all([
+                    getPensionSources(uid),
+                    getUserSettings(uid),
+                    getCurrentSessionData(uid),
+                    getProfiles(uid),
+                ]);
 
                 if (pensionData) {
                     let pensionSources = [];
@@ -87,10 +92,8 @@ export function useRetirementData() {
                     }
                 }
 
-                // 2. Fetch the ID of the last active profile
-                const settings = await getUserSettings(uid);
+                // 2. Resolve the last active profile
                 const lastProfileId = settings?.lastLoadedProfileId;
-                const session = await getCurrentSessionData(uid);
 
                 const applyInputData = (inputData) => {
                     const normalizedData = normalizeInputs(inputData);
@@ -117,8 +120,7 @@ export function useRetirementData() {
 
                 // 3. If there is a last loaded profile, apply it
                 let loadedLastProfile = false;
-                if (lastProfileId) {
-                    const profiles = await getProfiles(uid);
+                if (lastProfileId && Array.isArray(profiles)) {
                     const lastProfile = profiles.find(p => p.id === lastProfileId);
 
                     if (lastProfile && lastProfile.data) {
@@ -154,23 +156,22 @@ export function useRetirementData() {
     useEffect(() => {
         if (!uid || !inputsLoaded) return;
 
-        // Skip writing if inputs haven't actually changed since last auto-save
-        const {
-            pensionIncomeSources,
-            pensionInterestRate: _interestRate,
-            pensionAIInsight,
-            pensionMaslekaSummary,
-            pensionOfficialRetirementAge: _officialAge,
-            pensionManagerInsuranceAge: _managerAge,
-            ...inputsToSave
-        } = inputs;
-        const normalized = normalizeInputs(inputsToSave);
-        const serialized = JSON.stringify(normalized);
-        if (lastSavedInputsRef.current === serialized) return;
-
+        // Defer normalizeInputs + JSON.stringify until debounce fires (zero keystroke overhead)
         const timer = setTimeout(async () => {
             if (!uid) return;
             try {
+                const {
+                    pensionIncomeSources: _ps,
+                    pensionInterestRate: _interestRate,
+                    pensionAIInsight: _ai,
+                    pensionMaslekaSummary: _ms,
+                    pensionOfficialRetirementAge: _officialAge,
+                    pensionManagerInsuranceAge: _managerAge,
+                    ...inputsToSave
+                } = inputs;
+                const normalized = normalizeInputs(inputsToSave);
+                const serialized = JSON.stringify(normalized);
+                if (lastSavedInputsRef.current === serialized) return;
                 lastSavedInputsRef.current = serialized;
                 await setCurrentSession(uid, normalized);
             } catch (err) {

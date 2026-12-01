@@ -19,16 +19,18 @@ import { getMonthsBetweenAges } from './dateUtils.js';
  * @returns {Object} result
  * @throws {Error} If inputs are invalid
  */
-export function calculateRetirementProjection(inputs, t = null) {
-    // 1. Validation
-    const validationErrors = validateInputs(inputs, t);
-    if (validationErrors.length > 0) {
-        const lang = inputs.language || 'en';
-    const dict = translations[lang] || translations['en'];
-    const invalidInputsLabel = t ? t('validationInvalidInputs') : (dict['validationInvalidInputs'] || 'Invalid inputs:');
-        const errorMessage = invalidInputsLabel + '\n' + validationErrors.map(e => `  • ${e}`).join('\n');
-        // Don't log here - callers handle errors via try-catch and display to user as appropriate
-        throw new Error(errorMessage);
+export function calculateRetirementProjection(inputs, t = null, options = null) {
+    // 1. Validation (can be skipped on trusted inner-loop bisection / sweep probes)
+    if (!options?.skipValidation) {
+        const validationErrors = validateInputs(inputs, t);
+        if (validationErrors.length > 0) {
+            const lang = inputs.language || 'en';
+            const dict = translations[lang] || translations['en'];
+            const invalidInputsLabel = t ? t('validationInvalidInputs') : (dict['validationInvalidInputs'] || 'Invalid inputs:');
+            const errorMessage = invalidInputsLabel + '\n' + validationErrors.map(e => `  • ${e}`).join('\n');
+            // Don't log here - callers handle errors via try-catch and display to user as appropriate
+            throw new Error(errorMessage);
+        }
     }
 
     // Parse Inputs safely
@@ -109,8 +111,8 @@ export function calculateRetirementProjection(inputs, t = null) {
     const startYear = now.getFullYear();
     const startMonth = now.getMonth() + 1;
 
-    // 2. Accumulation Phase (Phase 1)
-    const accumResult = calculateAccumulation({
+    // 2. Accumulation Phase (Phase 1) — reuse precomputed accumulation when provided
+    const accumResult = options?.precomputedAccum || calculateAccumulation({
         currentAge,
         retirementStartAge,
         currentSavings,
@@ -234,18 +236,24 @@ export function calculateRetirementProjection(inputs, t = null) {
     // We should just concat them.
     const history = [...accumHistory, ...decumResult.history];
 
-    // 5. NI Context for AI/UI
-    const pensionSources = inputs.pensionIncomeSources || [];
-    const officialAge = parseFloat(inputs.pensionOfficialRetirementAge) || 67;
-    const contribYears = parseFloat(inputs.contributionYears) || 35;
-    const incomeAtNIStart = calculateIncomeAtAge(pensionSources, officialAge, inputs.fiscalParameters ? { ...inputs.fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus: inputs.familyStatus } : { familyStatus: inputs.familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge });
-    const niDetails = calculateNationalInsurance(officialAge, contribYears, inputs.fiscalParameters ? { ...inputs.fiscalParameters, officialRetirementAge: officialAge } : { officialRetirementAge: officialAge }, inputs.familyStatus);
+    // 5. NI Context for AI/UI (skip on inner-loop sweep/goalSeek probes)
+    let incomeAtNIStart = null;
+    let niThreshold = 0;
+    if (!options?.skipNI) {
+        const pensionSources = inputs.pensionIncomeSources || [];
+        const officialAge = parseFloat(inputs.pensionOfficialRetirementAge) || 67;
+        const contribYears = parseFloat(inputs.contributionYears) || 35;
+        incomeAtNIStart = calculateIncomeAtAge(pensionSources, officialAge, inputs.fiscalParameters ? { ...inputs.fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus: inputs.familyStatus } : { familyStatus: inputs.familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge });
+        const niDetails = calculateNationalInsurance(officialAge, contribYears, inputs.fiscalParameters ? { ...inputs.fiscalParameters, officialRetirementAge: officialAge } : { officialRetirementAge: officialAge }, inputs.familyStatus);
+        niThreshold = niDetails.incomeTest.threshold;
+    }
 
     return {
         history,
         balanceAtRetirement,
         taxExemptBalanceAtRetirement,
         taxExemptRatio,
+        _accumResult: accumResult,
         accumulationYearlyBreakdown: accumResult.yearlyBreakdown || [],
         balanceAtEnd: decumResult.balanceAtEnd,
         ranOutAtAge: decumResult.ranOutAtAge,
@@ -268,6 +276,6 @@ export function calculateRetirementProjection(inputs, t = null) {
         effectiveRetirementRate,
         // NI Info
         incomeAtNIStart,
-        niThreshold: niDetails.incomeTest.threshold
+        niThreshold
     };
 }

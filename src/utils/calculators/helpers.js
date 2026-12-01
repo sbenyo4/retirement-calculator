@@ -6,14 +6,18 @@
  * @param {Object} date - {year, month}
  * @returns {number|null} Month index from now (0-based approx context, but returned as monthsFromNow)
  */
-export const getMonthFromDate = (date) => {
+export const getMonthFromDate = (date, refYear = null, refMonth = null) => {
     if (!date) return null;
     const year = parseInt(date.year, 10);
     const month = parseInt(date.month, 10);
     if (isNaN(year) || isNaN(month) || year <= 0 || month < 1 || month > 12) return null;
-    const now = new Date();
-    const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth() + 1;
+    let currentYear = refYear;
+    let currentMonth = refMonth;
+    if (currentYear === null || currentMonth === null) {
+        const now = new Date();
+        currentYear = now.getFullYear();
+        currentMonth = now.getMonth() + 1;
+    }
     const yearsFromNow = year - currentYear;
     const monthsFromNow = yearsFromNow * 12 + (month - currentMonth);
     return monthsFromNow;

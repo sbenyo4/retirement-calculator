@@ -9,6 +9,7 @@ import { SmartAlertsPanel } from './SmartAlertsPanel';
 import { readAppState } from '../utils/appState';
 import { exportFullAccountBackup } from '../utils/backupUtils';
 import { encryptBackupPayload, decryptBackupPayload, isEncryptedBackupBytes } from '../utils/backupCrypto';
+import { ConfirmDialog } from './common/ConfirmDialog';
 
 const ALL_ALERTS = [
     { id: 'ran_out',          severity: 'critical', labelHe: 'כסף נגמר לפני סוף התקופה',                  labelEn: 'Funds run out before end of period' },
@@ -33,6 +34,7 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
     const [backupPinMode, setBackupPinMode] = useState(null); // null | 'export' | 'import'
     const [backupPin, setBackupPin] = useState('');
     const [pendingImportBytes, setPendingImportBytes] = useState(null);
+    const [pendingImportParsed, setPendingImportParsed] = useState(null);
     const backupFileInputRef = useRef(null);
 
     useEffect(() => {
@@ -64,28 +66,35 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
         if (!parsed || typeof parsed !== 'object' || (!Array.isArray(parsed.profiles) && !parsed.activeInputs && !parsed.settings && !parsed.pensionSources && !parsed.budgetItems)) {
             throw new Error(language === 'he' ? 'קובץ גיבוי לא תקין' : 'Invalid backup file');
         }
+        setPendingImportParsed(parsed);
+        return false;
+    };
+
+    const confirmRestoreBackup = async () => {
+        const parsed = pendingImportParsed;
+        setPendingImportParsed(null);
+        if (!parsed || !onImportBackup) return;
         const count = Array.isArray(parsed.profiles) ? parsed.profiles.length : 0;
-        const isFull = parsed.version >= 2;
-        const ok = window.confirm(language === 'he'
-            ? (isFull
-                ? `לייבא גיבוי מלא עם ${count} פרופילים, הגדרות, פנסיה, תקציב וצ׳קליסט? (פרופילים קיימים לא יימחקו; מפתחות API קיימים יישמרו)`
-                : `לייבא גיבוי עם ${count} פרופילים? (פרופילים קיימים לא יימחקו)`)
-            : (isFull
-                ? `Import full backup with ${count} profiles, settings, pension, budget & checklist? (Existing profiles and API keys will be kept)`
-                : `Import backup with ${count} profiles? (Existing profiles will be kept)`));
-        if (!ok) return false;
-        const summary = await onImportBackup(parsed);
-        const importedProfiles = summary?.profiles ?? count;
-        const extraCount = summary?.sections?.length || 0;
-        setBackupMsg(language === 'he'
-            ? (extraCount > 0
-                ? `שוחזרו ${importedProfiles} פרופילים + ${extraCount} אזורי מערכת בהצלחה!`
-                : `יובאו ${importedProfiles} פרופילים בהצלחה!`)
-            : (extraCount > 0
-                ? `Restored ${importedProfiles} profiles + ${extraCount} app sections!`
-                : `Imported ${importedProfiles} profiles!`));
-        setTimeout(() => setBackupMsg(''), 4500);
-        return true;
+        setBackupBusy(true);
+        setBackupError('');
+        try {
+            const summary = await onImportBackup(parsed);
+            const importedProfiles = summary?.profiles ?? count;
+            const extraCount = summary?.sections?.length || 0;
+            closeBackupPinPrompt();
+            setBackupMsg(language === 'he'
+                ? (extraCount > 0
+                    ? `שוחזרו ${importedProfiles} פרופילים + ${extraCount} אזורי מערכת בהצלחה!`
+                    : `יובאו ${importedProfiles} פרופילים בהצלחה!`)
+                : (extraCount > 0
+                    ? `Restored ${importedProfiles} profiles + ${extraCount} app sections!`
+                    : `Imported ${importedProfiles} profiles!`));
+            setTimeout(() => setBackupMsg(''), 4500);
+        } catch (err) {
+            setBackupError(err?.message || (language === 'he' ? 'שגיאה בייבוא הקובץ' : 'Import failed'));
+        } finally {
+            setBackupBusy(false);
+        }
     };
 
     const handleStartExportBackup = () => {
@@ -974,6 +983,27 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
                     </div>
                 </div>
             </div>
+            <ConfirmDialog
+                isOpen={Boolean(pendingImportParsed)}
+                variant="primary"
+                language={language}
+                title={language === 'he' ? 'ייבוא גיבוי' : 'Import Backup'}
+                message={(() => {
+                    if (!pendingImportParsed) return '';
+                    const count = Array.isArray(pendingImportParsed.profiles) ? pendingImportParsed.profiles.length : 0;
+                    const isFull = pendingImportParsed.version >= 2;
+                    return language === 'he'
+                        ? (isFull
+                            ? `לייבא גיבוי מלא עם ${count} פרופילים, הגדרות, פנסיה, תקציב וצ׳קליסט? (פרופילים קיימים לא יימחקו; מפתחות API קיימים יישמרו)`
+                            : `לייבא גיבוי עם ${count} פרופילים? (פרופילים קיימים לא יימחקו)`)
+                        : (isFull
+                            ? `Import full backup with ${count} profiles, settings, pension, budget & checklist? (Existing profiles and API keys will be kept)`
+                            : `Import backup with ${count} profiles? (Existing profiles will be kept)`);
+                })()}
+                confirmLabel={language === 'he' ? 'ייבא גיבוי' : 'Import'}
+                onConfirm={confirmRestoreBackup}
+                onCancel={() => setPendingImportParsed(null)}
+            />
         </>
     );
 }

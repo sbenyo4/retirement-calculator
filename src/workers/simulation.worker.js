@@ -1,12 +1,18 @@
 import { calculateSimulation } from '../utils/simulation-calculator';
 import { runProjectionWithGoalSeek } from '../utils/calculators/goalSeek';
+import { runSafeBucketMonteCarlo } from '../utils/safeBucketRecommendation';
 
 self.onmessage = function (e) {
-    const { requestId, type, inputs, simulationType } = e.data;
+    const { requestId, type, inputs, simulationType, payload } = e.data;
     try {
-        const result = type === 'projection'
-            ? runProjectionWithGoalSeek(inputs)
-            : calculateSimulation(inputs, simulationType);
+        let result;
+        if (type === 'projection') {
+            result = runProjectionWithGoalSeek(inputs);
+        } else if (type === 'safeBucketMC') {
+            result = runSafeBucketMonteCarlo(payload);
+        } else {
+            result = calculateSimulation(inputs, simulationType);
+        }
         self.postMessage({ requestId, type, result, error: null });
     } catch (error) {
         self.postMessage({ requestId, type, result: null, error: error.message });

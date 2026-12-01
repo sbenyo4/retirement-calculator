@@ -6,15 +6,15 @@ const GOAL_SEEK_MAX_WITHDRAWAL = 10_000_000;
 const GOAL_SEEK_ITERATIONS = 28;
 const GOAL_SEEK_MIN_WITHDRAWAL = 1;
 
-const getEndBalanceForWithdrawal = (inputs, monthlyWithdrawal) => {
+const getEndBalanceForWithdrawal = (inputs, monthlyWithdrawal, probeOptions = null) => {
     return calculateRetirementProjection({
         ...inputs,
         monthlyNetIncomeDesired: monthlyWithdrawal,
         targetEndBalance: '',
-    }).balanceAtEnd;
+    }, null, probeOptions).balanceAtEnd;
 };
 
-const pickBestWholeCurrencyWithdrawal = (inputs, exactWithdrawal, targetEnd) => {
+const pickBestWholeCurrencyWithdrawal = (inputs, exactWithdrawal, targetEnd, probeOptions = null) => {
     const rounded = Math.max(GOAL_SEEK_MIN_WITHDRAWAL, Math.round(exactWithdrawal));
     const candidates = new Set([
         Math.max(GOAL_SEEK_MIN_WITHDRAWAL, Math.floor(exactWithdrawal)),
@@ -26,7 +26,7 @@ const pickBestWholeCurrencyWithdrawal = (inputs, exactWithdrawal, targetEnd) => 
     let bestDiff = Infinity;
 
     candidates.forEach(candidate => {
-        const endBalance = getEndBalanceForWithdrawal(inputs, candidate);
+        const endBalance = getEndBalanceForWithdrawal(inputs, candidate, probeOptions);
         const diff = Math.abs(endBalance - targetEnd);
         if (diff < bestDiff || (diff === bestDiff && candidate > best)) {
             best = candidate;
@@ -51,26 +51,44 @@ export function findMonthlyWithdrawalForTargetEndBalance(inputs, targetEndBalanc
 
     if (isNaN(targetEnd) || targetEnd < 0 || retirementMonths <= 0) return null;
 
-    const minWithdrawalEnd = getEndBalanceForWithdrawal(inputs, GOAL_SEEK_MIN_WITHDRAWAL);
+    // Run first probe normally to validate inputs and capture invariant accumulation phase
+    const firstProbe = calculateRetirementProjection({
+        ...inputs,
+        monthlyNetIncomeDesired: GOAL_SEEK_MIN_WITHDRAWAL,
+        targetEndBalance: '',
+    }, null, { skipNI: true });
+    const minWithdrawalEnd = firstProbe.balanceAtEnd;
     if (minWithdrawalEnd <= targetEnd) return GOAL_SEEK_MIN_WITHDRAWAL;
+
+    const probeOptions = {
+        precomputedAccum: firstProbe._accumResult,
+        skipValidation: true,
+        skipNI: true,
+    };
 
     let lo = GOAL_SEEK_MIN_WITHDRAWAL;
     let hi = Math.max(1, parseFloat(inputs.monthlyNetIncomeDesired) || 0);
 
-    while (hi < GOAL_SEEK_MAX_WITHDRAWAL && getEndBalanceForWithdrawal(inputs, hi) > targetEnd) {
+    while (hi < GOAL_SEEK_MAX_WITHDRAWAL && getEndBalanceForWithdrawal(inputs, hi, probeOptions) > targetEnd) {
         hi *= 2;
     }
 
     hi = Math.min(hi, GOAL_SEEK_MAX_WITHDRAWAL);
+    // Invariance guard: if yearlyIncomeOverrides covers all retirement years, varying
+    // monthlyNetIncomeDesired has zero effect on balanceAtEnd — abort instead of returning 10M.
+    const hiEnd = getEndBalanceForWithdrawal(inputs, hi, probeOptions);
+    if (hi >= GOAL_SEEK_MAX_WITHDRAWAL && hiEnd > targetEnd && Math.abs(hiEnd - minWithdrawalEnd) < 1) {
+        return null;
+    }
 
     for (let iter = 0; iter < GOAL_SEEK_ITERATIONS; iter++) {
         if (hi - lo < 0.25) break;
         const mid = (lo + hi) / 2;
-        if (getEndBalanceForWithdrawal(inputs, mid) > targetEnd) lo = mid;
+        if (getEndBalanceForWithdrawal(inputs, mid, probeOptions) > targetEnd) lo = mid;
         else hi = mid;
     }
 
-    return pickBestWholeCurrencyWithdrawal(inputs, (lo + hi) / 2, targetEnd);
+    return pickBestWholeCurrencyWithdrawal(inputs, (lo + hi) / 2, targetEnd, probeOptions);
 }
 
 export function findGoalSeekResultForTargetEndBalance(inputs, targetEndBalance) {

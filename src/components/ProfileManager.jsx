@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
 import { Save, Trash2, Upload, RotateCcw, Pencil, Check, X, History } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
+import { ConfirmDialog } from './common/ConfirmDialog';
 import { DEFAULT_INPUTS } from '../constants';
 import { deepEqual } from '../hooks/useDeepCompare';
 import { normalizeInputs } from '../utils/profileUtils';
@@ -14,6 +15,7 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
     const [savedProfileSnapshot, setSavedProfileSnapshot] = useState(null);
     const [isRenaming, setIsRenaming] = useState(false);
     const [renameInput, setRenameInput] = useState('');
+    const [confirmState, setConfirmState] = useState(null);
 
     // Sync selectedProfileId with lastLoadedProfileId on mount/change
     useEffect(() => {
@@ -253,14 +255,8 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         setRenameInput('');
     };
 
-    const reloadProfile = () => {
+    const performReloadProfile = () => {
         if (!selectedProfileId) return;
-        if (hasChanges) {
-            const ok = window.confirm(language === 'he'
-                ? 'יש שינויים לא שמורים. לטעון מחדש את הפרופיל ולאבד את השינויים?'
-                : 'You have unsaved changes. Reload profile and discard them?');
-            if (!ok) return;
-        }
         const profile = profiles.find(p => p.id === selectedProfileId);
         const savedSnapshot = savedProfileSnapshot?.id === selectedProfileId ? savedProfileSnapshot : null;
         if (profile || savedSnapshot) {
@@ -289,6 +285,26 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         }
     };
 
+    const reloadProfile = () => {
+        if (!selectedProfileId) return;
+        if (hasChanges) {
+            setConfirmState({
+                variant: 'warning',
+                title: language === 'he' ? 'שינויים לא שמורים' : 'Unsaved Changes',
+                message: language === 'he'
+                    ? 'יש שינויים לא שמורים. לטעון מחדש את הפרופיל ולאבד את השינויים?'
+                    : 'You have unsaved changes. Reload profile and discard them?',
+                confirmLabel: language === 'he' ? 'טען מחדש' : 'Reload',
+                onConfirm: () => {
+                    setConfirmState(null);
+                    performReloadProfile();
+                },
+            });
+            return;
+        }
+        performReloadProfile();
+    };
+
     const showMessage = (msg) => {
         setSaveMessage(msg);
         setTimeout(() => setSaveMessage(''), 2000);
@@ -297,26 +313,27 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
     const deleteProfile = (id) => {
         const target = profiles.find(p => p.id === id);
         const name = target?.name || '';
-        const ok = window.confirm(language === 'he'
-            ? `למחוק לצמיתות את הפרופיל "${name}" (כולל היסטוריית השינויים)?`
-            : `Permanently delete profile "${name}" (including change history)?`);
-        if (!ok) return;
-        onDeleteProfile(id);
-        if (selectedProfileId === id) {
-            setSelectedProfileId('');
-            if (onActiveProfileChange) {
-                onActiveProfileChange(null);
-            }
-        }
+        setConfirmState({
+            variant: 'danger',
+            title: language === 'he' ? 'מחיקת פרופיל' : 'Delete Profile',
+            message: language === 'he'
+                ? `למחוק לצמיתות את הפרופיל "${name}" (כולל היסטוריית השינויים)?`
+                : `Permanently delete profile "${name}" (including change history)?`,
+            confirmLabel: language === 'he' ? 'מחק לצמיתות' : 'Delete',
+            onConfirm: () => {
+                setConfirmState(null);
+                onDeleteProfile(id);
+                if (selectedProfileId === id) {
+                    setSelectedProfileId('');
+                    if (onActiveProfileChange) {
+                        onActiveProfileChange(null);
+                    }
+                }
+            },
+        });
     };
 
-    const loadProfile = (id) => {
-        if (id && id !== selectedProfileId && hasChanges) {
-            const ok = window.confirm(language === 'he'
-                ? 'יש שינויים לא שמורים בפרופיל הנוכחי. לעבור לפרופיל אחר ולאבד אותם?'
-                : 'You have unsaved changes in the current profile. Switch and discard them?');
-            if (!ok) return;
-        }
+    const performLoadProfile = (id) => {
         const profile = profiles.find(p => p.id === id);
         if (profile) {
             const data = normalizeInputs(profile.data);
@@ -344,16 +361,30 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
             if (onActiveProfileChange) {
                 onActiveProfileChange(id);
             }
-            // We NO LONGER set comparisonSnapshot here manually.
-            // When App.jsx receives onLoad, it updates `currentInputs` and passes it back down.
-            // Our new useEffect above will intercept the first render with the new profile 
-            // and set the snapshot perfectly aligned with App's normalized state.
-
             // Persist this as the last loaded profile
             if (onProfileLoad) {
                 onProfileLoad(id);
             }
         }
+    };
+
+    const loadProfile = (id) => {
+        if (id && id !== selectedProfileId && hasChanges) {
+            setConfirmState({
+                variant: 'warning',
+                title: language === 'he' ? 'שינויים לא שמורים' : 'Unsaved Changes',
+                message: language === 'he'
+                    ? 'יש שינויים לא שמורים בפרופיל הנוכחי. לעבור לפרופיל אחר ולאבד אותם?'
+                    : 'You have unsaved changes in the current profile. Switch and discard them?',
+                confirmLabel: language === 'he' ? 'עבור לפרופיל' : 'Switch',
+                onConfirm: () => {
+                    setConfirmState(null);
+                    performLoadProfile(id);
+                },
+            });
+            return;
+        }
+        performLoadProfile(id);
     };
 
     // Determine hasChanges dynamically from the database profile
@@ -511,6 +542,16 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
                     )}
                 </div>
             </div>
+            <ConfirmDialog
+                isOpen={Boolean(confirmState)}
+                title={confirmState?.title}
+                message={confirmState?.message}
+                confirmLabel={confirmState?.confirmLabel}
+                variant={confirmState?.variant || 'warning'}
+                language={language}
+                onConfirm={() => confirmState?.onConfirm?.()}
+                onCancel={() => setConfirmState(null)}
+            />
         </div>
     );
 }

@@ -49,7 +49,8 @@ describe('calculateRetirementProjection', () => {
 
     describe('yearly income overrides', () => {
         it('uses a changed income amount for the matching retirement year', () => {
-            const firstRetirementYear = new Date().getFullYear() + 20;
+            const now = new Date();
+            const firstRetirementYear = now.getFullYear() + 20 + (now.getMonth() === 11 ? 1 : 0);
             const result = calculateRetirementProjection({
                 ...baseInputs,
                 taxRate: 0,
@@ -408,7 +409,8 @@ describe('calculateRetirementProjection', () => {
         });
 
         it('scenario rates affect retirement statistics even when variable rates toggle is off', () => {
-            const retirementYear = startYear + Math.floor(baseInputs.retirementStartAge - baseInputs.currentAge);
+            const now = new Date();
+            const retirementYear = startYear + Math.floor(baseInputs.retirementStartAge - baseInputs.currentAge) + (now.getMonth() === 11 ? 1 : 0);
             const baseResult = calculateRetirementProjection(baseInputs);
             const scenarioResult = calculateRetirementProjection({
                 ...baseInputs,

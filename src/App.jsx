@@ -237,7 +237,7 @@ function MainApp() {
     dismissSimulationError,
     goalSeekWithdrawal,
     memoizedDebouncedInputs
-  } = useCalculation(React.useMemo(() => ({ ...inputs, language, fourPercentMode: settings.fourPercentMode, autoDisablePastEvents: settings.autoDisablePastEvents ?? true, capeRatio }), [inputs, language, settings.fourPercentMode, settings.autoDisablePastEvents, capeRatio]), settings);
+  } = useCalculation(React.useMemo(() => ({ ...inputs, language, fourPercentMode: settings.fourPercentMode, autoDisablePastEvents: settings.autoDisablePastEvents ?? true, capeRatio, fiscalParameters: settings.fiscalParameters, familyStatus: settings.familyStatus }), [inputs, language, settings.fourPercentMode, settings.autoDisablePastEvents, capeRatio, settings.fiscalParameters, settings.familyStatus]), settings);
 
   useEffect(() => {
     if (!settingsLoaded || !inputsLoaded) {

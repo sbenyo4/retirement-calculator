@@ -26,15 +26,21 @@ function getCrypto() {
     return globalThis.crypto;
 }
 
+function bytesToReadableStream(bytes) {
+    return new ReadableStream({
+        start(controller) {
+            controller.enqueue(bytes);
+            controller.close();
+        }
+    });
+}
+
 async function compressBytes(bytes) {
     if (typeof CompressionStream === 'undefined') {
         return { bytes, compressed: false };
     }
-    const stream = new CompressionStream('gzip');
-    const writer = stream.writable.getWriter();
-    writer.write(bytes);
-    writer.close();
-    const out = await new Response(stream.readable).arrayBuffer();
+    const stream = bytesToReadableStream(bytes).pipeThrough(new CompressionStream('gzip'));
+    const out = await new Response(stream).arrayBuffer();
     return { bytes: new Uint8Array(out), compressed: true };
 }
 
@@ -42,11 +48,8 @@ async function decompressBytes(bytes) {
     if (typeof DecompressionStream === 'undefined') {
         throw new Error('DecompressionStream is unavailable in this browser');
     }
-    const stream = new DecompressionStream('gzip');
-    const writer = stream.writable.getWriter();
-    writer.write(bytes);
-    writer.close();
-    const out = await new Response(stream.readable).arrayBuffer();
+    const stream = bytesToReadableStream(bytes).pipeThrough(new DecompressionStream('gzip'));
+    const out = await new Response(stream).arrayBuffer();
     return new Uint8Array(out);
 }
 
@@ -141,6 +144,9 @@ export async function decryptBackupPayload(bufferOrBytes, pin) {
     const isGzip = (flags & FLAG_GZIP) !== 0;
     const view = new DataView(bytes.buffer, bytes.byteOffset, HEADER_LEN);
     const iterations = view.getUint32(6, false);
+    if (iterations < 10_000 || iterations > 2_000_000) {
+        throw new Error('Corrupt backup header: invalid KDF iterations');
+    }
     const header = bytes.slice(0, HEADER_LEN);
     const salt = bytes.slice(10, 26);
     const iv = bytes.slice(26, 38);

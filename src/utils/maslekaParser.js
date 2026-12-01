@@ -144,7 +144,7 @@ export function calculateWithDepositRate(currentBalance, monthlyDeposit, project
     const years = numberValue(yearsToRetirement);
     const months = Math.max(1, Math.round(years * 12));
 
-    if (pv <= 0 || fv <= 0 || years <= 0) return null;
+    if ((pv <= 0 && pmt <= 0) || fv <= 0 || years <= 0) return null;
     if (pmt <= 0) return calculateNoDepositRate(pv, fv, years);
 
     const futureValue = (monthlyRate) => {

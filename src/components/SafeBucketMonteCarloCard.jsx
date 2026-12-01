@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Dices, Loader2, RefreshCw } from 'lucide-react';
 import { runSafeBucketMonteCarlo } from '../utils/safeBucketRecommendation';
 
@@ -18,6 +18,16 @@ export default function SafeBucketMonteCarloCard({
     const [results, setResults] = useState(null);
     const [isRunning, setIsRunning] = useState(false);
     const [isStale, setIsStale] = useState(false);
+    const workerRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            if (workerRef.current) {
+                workerRef.current.terminate();
+                workerRef.current = null;
+            }
+        };
+    }, []);
 
     // Mark existing results as stale whenever strategy settings change
     useEffect(() => {
@@ -36,20 +46,52 @@ export default function SafeBucketMonteCarloCard({
     const handleRun = () => {
         if (isRunning || !options || options.length === 0) return;
         setIsRunning(true);
+        // Strip heavy non-calculation blobs before posting to worker
+        const { pensionMaslekaSummary: _m, pensionAIInsight: _ai, ...slimInputs } = inputs || {};
+        const payload = {
+            inputs: slimInputs,
+            options,
+            retirementStartYear,
+            totalRetYears,
+            drawMode,
+            weakOrder,
+            refill,
+            refillTaxable,
+            numRuns: 200,
+            surplusStdDev: 15,
+        };
+
+        if (typeof Worker !== 'undefined') {
+            try {
+                if (!workerRef.current) {
+                    workerRef.current = new Worker(
+                        new URL('../workers/simulation.worker.js', import.meta.url),
+                        { type: 'module' }
+                    );
+                }
+                const worker = workerRef.current;
+                const reqId = Date.now();
+                worker.onmessage = (ev) => {
+                    if (ev.data?.requestId !== reqId) return;
+                    if (!ev.data.error && ev.data.result) {
+                        setResults(ev.data.result);
+                        setIsStale(false);
+                    }
+                    setIsRunning(false);
+                };
+                worker.onerror = () => {
+                    setIsRunning(false);
+                };
+                worker.postMessage({ requestId: reqId, type: 'safeBucketMC', payload });
+                return;
+            } catch {
+                // Fall back to synchronous execution below
+            }
+        }
+
         setTimeout(() => {
             try {
-                const mc = runSafeBucketMonteCarlo({
-                    inputs,
-                    options,
-                    retirementStartYear,
-                    totalRetYears,
-                    drawMode,
-                    weakOrder,
-                    refill,
-                    refillTaxable,
-                    numRuns: 200,
-                    surplusStdDev: 15,
-                });
+                const mc = runSafeBucketMonteCarlo(payload);
                 setResults(mc);
                 setIsStale(false);
             } finally {

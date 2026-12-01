@@ -73,6 +73,7 @@ export async function exportFullAccountBackup(uid, currentInputs = null) {
         (profiles || []).map(async (p) => {
             const history = await getProfileHistory(uid, p.id).catch(() => []);
             return {
+                id: p.id,
                 name: p.name,
                 data: p.data,
                 aiInsights: p.aiInsights ?? null,
@@ -122,10 +123,12 @@ export async function importFullAccountBackup(uid, backup, {
     // 1. Profiles (+ their saved AI insights & change history)
     // Writing directly to Firestore triggers the real-time onProfilesSnapshot listener
     // and avoids creating duplicate baseline history entries.
+    const profileIdMap = new Map();
     if (Array.isArray(backup.profiles)) {
         for (const p of backup.profiles) {
             if (!p?.name || !p?.data) continue;
             const newId = crypto.randomUUID();
+            if (p.id) profileIdMap.set(p.id, newId);
             const normalizedData = normalizeInputs(p.data);
             await dbSaveProfile(uid, {
                 id: newId,
@@ -145,10 +148,17 @@ export async function importFullAccountBackup(uid, backup, {
         }
     }
 
-    // 2. Settings (merge without overwriting existing secret API keys)
+    // 2. Settings (merge without overwriting existing secret API keys; remap lastLoadedProfileId)
     if (backup.settings && typeof backup.settings === 'object') {
         const existing = await getUserSettings(uid).catch(() => ({}));
         const { apiKeys: _k, apiKeyOverride: _ko, ...safeImported } = backup.settings;
+        if (safeImported.lastLoadedProfileId) {
+            if (profileIdMap.has(safeImported.lastLoadedProfileId)) {
+                safeImported.lastLoadedProfileId = profileIdMap.get(safeImported.lastLoadedProfileId);
+            } else {
+                delete safeImported.lastLoadedProfileId;
+            }
+        }
         const merged = { ...(existing || {}), ...safeImported };
         await setUserSettings(uid, merged);
         onSettingsRestored?.(merged);

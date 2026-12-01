@@ -10,6 +10,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useDraggable } from '../hooks/useDraggable';
 import { HISTORY_TRACKED_FIELDS, diffProfileData } from '../utils/profileUtils';
+import { ConfirmDialog } from './common/ConfirmDialog';
 
 ChartJS.register(CategoryScale, LinearScale, LineElement, PointElement, Title, Tooltip, Legend, Filler);
 
@@ -367,25 +368,41 @@ export default function ProfileHistoryModal({
         (n == null || isNaN(n)) ? '—' : `${signed && n > 0 ? '+' : ''}${n.toFixed(digits)}%`, []);
     const fmtMonths = useCallback((m) => m >= 10 ? Math.round(m).toString() : (Math.round(m * 10) / 10).toString(), []);
 
+    const [confirmState, setConfirmState] = useState(null);
+
     // ── Actions ─────────────────────────────────────────────────────────
-    const handleDelete = useCallback(async (versionId) => {
-        const ok = window.confirm(tr('historyDeleteConfirm', he ? 'למחוק גרסה זו מההיסטוריה?' : 'Delete this version from history?'));
-        if (!ok) return;
-        setEntries(prev => prev.filter(e => e.id !== versionId)); // optimistic
-        try {
-            await deleteHistoryEntry(profileId, versionId);
-        } catch {
-            load(); // revert to server truth on failure
-        }
+    const handleDelete = useCallback((versionId) => {
+        setConfirmState({
+            variant: 'danger',
+            title: he ? 'מחיקת גרסה' : 'Delete Version',
+            message: tr('historyDeleteConfirm', he ? 'למחוק גרסה זו מההיסטוריה?' : 'Delete this version from history?'),
+            confirmLabel: he ? 'מחק' : 'Delete',
+            onConfirm: async () => {
+                setConfirmState(null);
+                setEntries(prev => prev.filter(e => e.id !== versionId)); // optimistic
+                try {
+                    await deleteHistoryEntry(profileId, versionId);
+                } catch {
+                    load(); // revert to server truth on failure
+                }
+            },
+        });
     }, [deleteHistoryEntry, profileId, load, tr, he]);
 
     const handleRestore = useCallback((entry) => {
-        const ok = window.confirm(tr('historyRestoreConfirm', he
-            ? 'לשחזר את הערכים מגרסה זו לטופס? השינוי יסומן כלא-שמור עד שתעדכן את הפרופיל.'
-            : 'Restore this version\'s values into the form? It will show as unsaved until you update the profile.'));
-        if (!ok) return;
-        if (onRestore && entry?.data) onRestore(entry.data);
-        onClose();
+        setConfirmState({
+            variant: 'warning',
+            title: he ? 'שחזור גרסה' : 'Restore Version',
+            message: tr('historyRestoreConfirm', he
+                ? 'לשחזר את הערכים מגרסה זו לטופס? השינוי יסומן כלא-שמור עד שתעדכן את הפרופיל.'
+                : 'Restore this version\'s values into the form? It will show as unsaved until you update the profile.'),
+            confirmLabel: he ? 'שחזר' : 'Restore',
+            onConfirm: () => {
+                setConfirmState(null);
+                if (onRestore && entry?.data) onRestore(entry.data);
+                onClose();
+            },
+        });
     }, [onRestore, onClose, tr, he]);
 
     const persistLimit = useCallback(async (enabled, value) => {
@@ -925,6 +942,16 @@ export default function ProfileHistoryModal({
                         )}
                     </div>
                 </div>
+                <ConfirmDialog
+                    isOpen={Boolean(confirmState)}
+                    title={confirmState?.title}
+                    message={confirmState?.message}
+                    confirmLabel={confirmState?.confirmLabel}
+                    variant={confirmState?.variant || 'warning'}
+                    language={language}
+                    onConfirm={() => confirmState?.onConfirm?.()}
+                    onCancel={() => setConfirmState(null)}
+                />
             </div>
             );
 }

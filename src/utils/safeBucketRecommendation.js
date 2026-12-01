@@ -439,6 +439,22 @@ export function runSafeBucketMonteCarlo({
         scenarios.push(rateMap);
     }
 
+    // Compute accumulation once (identical across all 800 retirement-only Monte Carlo paths)
+    let mcProbeOptions = { skipNI: true };
+    try {
+        const baseAccumProbe = calculateRetirementProjection({
+            ...inputs,
+            scenarioEnabled: false,
+            variableRatesEnabled: Boolean(inputs.variableRatesEnabled),
+            variableRates: inputs.variableRatesEnabled ? inputs.variableRates : {},
+            safeVariableRates: inputs.variableRatesEnabled ? inputs.safeVariableRates : {},
+            surplusVariableRates: baseSurplusRates,
+        }, null, { skipNI: true });
+        if (baseAccumProbe?._accumResult) {
+            mcProbeOptions = { precomputedAccum: baseAccumProbe._accumResult, skipValidation: true, skipNI: true };
+        }
+    } catch { /* fall back to full calc */ }
+
     return options.map((opt) => {
         const ends = [];
         let survivedCount = 0;
@@ -458,7 +474,7 @@ export function runSafeBucketMonteCarlo({
                     bucketSafeWeakOrder: weakOrder,
                     bucketSafeRefill: refill,
                     bucketSafeRefillTaxable: refillTaxable,
-                });
+                }, null, mcProbeOptions);
                 ends.push(proj?.balanceAtEnd || 0);
                 if (proj?.ranOutAtAge === null) survivedCount++;
                 totalForcedLoss += proj?.forcedLossSales || 0;
