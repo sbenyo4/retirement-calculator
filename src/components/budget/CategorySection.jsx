@@ -38,7 +38,11 @@ export function CategorySection({ category, items, isHe, isLight, currency, t, o
     return (
         <div className={`rounded-xl border transition-opacity ${allDisabled ? 'opacity-50' : ''} ${isLight ? 'border-slate-200 bg-white' : 'border-white/20 bg-white/10'}`}>
             <div
-                className={`sticky top-0 z-10 flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium backdrop-blur-md ${isLight ? 'bg-white' : 'bg-white/10'}`}
+                className={`sticky top-0 z-10 flex items-center gap-2 px-3 py-2.5 text-sm font-medium backdrop-blur-md ${
+                    open
+                        ? (isLight ? 'rounded-t-xl bg-slate-50 border-b border-slate-200 text-slate-800' : 'rounded-t-xl bg-white/10 border-b border-white/15 text-white')
+                        : (isLight ? 'rounded-xl bg-white text-slate-800' : 'rounded-xl bg-white/10 text-white')
+                }`}
                 dir={isHe ? 'rtl' : 'ltr'}
             >
                 <button tabIndex={-1} onClick={onToggle} className="flex items-center gap-2 flex-1 min-w-0 text-start select-none outline-none focus:outline-none">
@@ -108,7 +112,7 @@ export function CategorySection({ category, items, isHe, isLight, currency, t, o
             </div>
 
             {open && (
-                <div className="px-2 pb-2 space-y-0.5">
+                <div className="px-2 pt-1.5 pb-2 space-y-0.5">
                     {items.map(item => {
                         const inc = retIncreases.find(r => matchIncrease(item.label, r.itemLabel));
                         const mutedInc = mutedRetIncreases.find(r => matchIncrease(item.label, r.itemLabel));

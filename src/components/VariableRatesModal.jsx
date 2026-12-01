@@ -492,7 +492,7 @@ if (!isOpen) return null;
 return createPortal(
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[99999] p-4" onClick={onCancel ?? onClose}>
         <div
-            className={`rounded-2xl w-full max-w-sm h-[640px] shadow-xl flex flex-col relative overflow-hidden ${isLight ? 'bg-white text-slate-900 ring-1 ring-gray-300' : 'text-white ring-1 ring-white/30'}`}
+            className={`rounded-2xl w-full max-w-sm h-[min(640px,90vh)] shadow-xl flex flex-col relative overflow-hidden ${isLight ? 'bg-white text-slate-900 ring-1 ring-gray-300' : 'text-white ring-1 ring-white/30'}`}
             onClick={e => e.stopPropagation()}
             dir={language === 'he' ? 'rtl' : 'ltr'}
             style={dragStyle}
@@ -736,7 +736,7 @@ return createPortal(
                                             inputMode="decimal"
                                             value={rate}
                                             onChange={(e) => handleRateChange(year, e.target.value)}
-                                            className={`w-full text-right px-3 py-1.5 rounded text-sm no-spinner
+                                            className={`w-full text-right ${language === 'he' ? 'pl-6 pr-2' : 'pl-2 pr-6'} py-1.5 rounded text-sm no-spinner
                                                 ${rate < 0 ? 'text-red-500' : (rate > 8 ? 'text-green-500' : (isLight ? 'text-gray-900' : 'text-white'))}
                                                 ${isLight ? 'bg-gray-50 border border-gray-300 focus:ring-blue-500' : 'bg-black/20 border border-white/20 focus:ring-blue-500'}
                                                 focus:outline-none focus:ring-1 transition-all

@@ -500,14 +500,14 @@ Re-search the web and double-check:
     return createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" dir={language === 'he' ? 'rtl' : 'ltr'}>
             <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
-            <div className={`relative w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden ${theme === 'light' ? 'bg-white text-slate-900' : 'text-white'} ring-1 ${theme === 'light' ? 'ring-gray-300' : 'ring-white/30'} flex flex-col`} style={dragStyle}>
+            <div className={`relative w-full max-w-lg max-h-[90vh] rounded-2xl shadow-2xl overflow-hidden ${theme === 'light' ? 'bg-white text-slate-900' : 'text-white'} ring-1 ${theme === 'light' ? 'ring-gray-300' : 'ring-white/30'} flex flex-col`} style={dragStyle}>
                 {theme !== 'light' && (
                     <>
                         <div className="absolute inset-0 bg-gradient-to-br from-gray-900 to-blue-900" />
                         <div className="absolute inset-0 bg-white/10" />
                     </>
                 )}
-                <div className="relative z-10 p-6">
+                <div className="relative z-10 p-6 flex-1 min-h-0 overflow-y-auto custom-scrollbar scrollbar-right">
                     <h2 className="text-xl font-bold mb-4 flex items-center gap-2 cursor-grab active:cursor-grabbing" onMouseDown={onDragMouseDown}>
                         <Sparkles className="text-purple-500" />
                         {language === 'he' ? 'עדכון נתונים מערכתיים' : 'System Parameters Update'}

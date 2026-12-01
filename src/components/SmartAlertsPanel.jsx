@@ -303,9 +303,12 @@ export function SmartAlertsPanel({ isHe, isLight, appState, aiProvider, aiModel,
         <div className={`rounded-2xl border ${isLight ? 'bg-white border-slate-200' : 'bg-slate-800/60 border-white/10'}`} dir={isHe ? 'rtl' : 'ltr'}>
 
             {/* Header */}
-            <button
+            <div
+                role="button"
+                tabIndex={0}
                 onClick={() => setCollapsed(v => !v)}
-                className={`w-full flex items-center justify-between px-4 py-3 ${!collapsed ? `border-b ${isLight ? 'border-slate-100' : 'border-white/10'}` : ''} transition-colors ${isLight ? 'hover:bg-slate-50' : 'hover:bg-white/5'} rounded-t-2xl ${collapsed ? 'rounded-b-2xl' : ''}`}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCollapsed(v => !v); } }}
+                className={`w-full flex items-center justify-between px-4 py-3 cursor-pointer ${!collapsed ? `border-b ${isLight ? 'border-slate-100' : 'border-white/10'}` : ''} transition-colors ${isLight ? 'hover:bg-slate-50' : 'hover:bg-white/5'} rounded-t-2xl ${collapsed ? 'rounded-b-2xl' : ''}`}
             >
                 <div className="flex items-center gap-2">
                     <Sparkles size={14} className="text-amber-400" />
@@ -320,19 +323,20 @@ export function SmartAlertsPanel({ isHe, isLight, appState, aiProvider, aiModel,
                 </div>
                 <div className="flex items-center gap-2">
                     {!collapsed && (
-                        <span
+                        <button
+                            type="button"
                             onClick={e => { e.stopPropagation(); setShowAdd(v => !v); setParsedPreview(null); setParseError(null); setInput(''); cancelEdit(); }}
                             className={`flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${isLight ? 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200' : 'bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 border border-amber-500/30'}`}
                         >
                             <Plus size={12} />
                             {txt('Add', 'הוסף')}
-                        </span>
+                        </button>
                     )}
                     {collapsed
                         ? <ChevronDown size={14} className={isLight ? 'text-slate-400' : 'text-gray-500'} />
                         : <ChevronUp size={14} className={isLight ? 'text-slate-400' : 'text-gray-500'} />}
                 </div>
-            </button>
+            </div>
 
             {/* Save error banner */}
             {saveError && (

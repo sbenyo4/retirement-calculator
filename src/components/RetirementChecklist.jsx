@@ -1144,8 +1144,14 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                 >
                     {checked && <CheckCircle size={10} className="text-white" />}
                 </button>
-                {/* Expand button */}
-                <button onClick={() => { onToggle(); if (!isExpanded && isNew) onSeen?.(); }} className="flex-1 text-start p-3 ps-0 flex items-start gap-3">
+                {/* Expand area */}
+                <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => { onToggle(); if (!isExpanded && isNew) onSeen?.(); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); if (!isExpanded && isNew) onSeen?.(); } }}
+                    className="flex-1 text-start p-3 ps-0 flex items-start gap-3 cursor-pointer"
+                >
                     <span className={`mt-0.5 w-2 h-2 rounded-full shrink-0 ${p.color}`} />
                     <div className="flex-1 min-w-0">
                         <div className="flex items-start gap-2 flex-wrap">
@@ -1185,7 +1191,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                             </div>
                         )}
                     </div>
-                </button>
+                </div>
                 <div className="flex items-center gap-0.5 shrink-0 me-1 mt-1">
                     <button
                         onClick={() => { onToggle(); if (!isExpanded && isNew) onSeen?.(); }}

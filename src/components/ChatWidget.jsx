@@ -2,7 +2,6 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { MessageCircle, X, Send, RotateCcw, Mic, AlertCircle, WifiOff, KeyRound, CreditCard, FileX, Copy, Check, RefreshCw } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useDraggable } from '../hooks/useDraggable';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { getChatResponse, buildChatSystemPrompt } from '../utils/ai-chat';
 import { addSingleReminder, markInitialSyncDone } from '../hooks/useReminders';
 
@@ -36,7 +35,6 @@ export function ChatWidget({ inputs, results, language, aiProvider, aiModel, api
     const isLight = theme === 'light';
     const isHe = language === 'he';
 
-    useBodyScrollLock(open);
     const [messages, setMessages] = useState([]);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
@@ -397,13 +395,13 @@ export function ChatWidget({ inputs, results, language, aiProvider, aiModel, api
 
                             {error && (() => {
                                 const cfg = {
-                                    balance: { Icon: CreditCard,  cls: 'bg-amber-500/10 border-amber-500/30 text-amber-400',  titleCls: 'text-amber-300', title: isHe ? 'אין קרדיט API'       : 'Insufficient API Credits',  body: isHe ? 'יש להוסיף קרדיט לחשבון ספק ה-AI'            : 'Add credits to your AI provider account' },
-                                    quota:   { Icon: WifiOff,     cls: 'bg-orange-500/10 border-orange-500/30 text-orange-400', titleCls: 'text-orange-300', title: isHe ? 'חריגה ממכסת API'     : 'API Quota Exceeded',         body: isHe ? 'הגעת למגבלת הבקשות — נסה שוב בעוד כמה דקות' : 'Rate limit reached — try again in a few minutes' },
-                                    auth:    { Icon: KeyRound,    cls: 'bg-red-500/10 border-red-500/30 text-red-400',         titleCls: 'text-red-300',    title: isHe ? 'מפתח API שגוי'       : 'Invalid API Key',            body: isHe ? 'בדוק את מפתח ה-API בהגדרות'                  : 'Check your API key in Settings' },
-                                    context: { Icon: FileX,       cls: 'bg-purple-500/10 border-purple-500/30 text-purple-400', titleCls: 'text-purple-300', title: isHe ? 'ההודעה ארוכה מדי'    : 'Message Too Long',           body: isHe ? 'נסה לנקות את הצ\'אט ולשאול מחדש'             : "Try clearing the chat and asking again" },
-                                    network: { Icon: WifiOff,     cls: 'bg-red-500/10 border-red-500/30 text-red-400',         titleCls: 'text-red-300',    title: isHe ? 'שגיאת תקשורת'        : 'Network Error',              body: isHe ? 'בדוק את החיבור לאינטרנט'                     : 'Check your internet connection' },
-                                    unknown: { Icon: AlertCircle, cls: 'bg-red-500/10 border-red-500/30 text-red-400',         titleCls: 'text-red-300',    title: isHe ? 'שגיאה'               : 'Error',                      body: error.raw },
-                                }[error.type] || { Icon: AlertCircle, cls: 'bg-red-500/10 border-red-500/30 text-red-400', titleCls: 'text-red-300', title: 'Error', body: error.raw };
+                                    balance: { Icon: CreditCard,  cls: isLight ? 'bg-amber-50 border-amber-300 text-amber-800'    : 'bg-amber-500/10 border-amber-500/30 text-amber-400',   titleCls: isLight ? 'text-amber-900'  : 'text-amber-300',  title: isHe ? 'אין קרדיט API'       : 'Insufficient API Credits',  body: isHe ? 'יש להוסיף קרדיט לחשבון ספק ה-AI'            : 'Add credits to your AI provider account' },
+                                    quota:   { Icon: WifiOff,     cls: isLight ? 'bg-orange-50 border-orange-300 text-orange-800' : 'bg-orange-500/10 border-orange-500/30 text-orange-400', titleCls: isLight ? 'text-orange-900' : 'text-orange-300', title: isHe ? 'חריגה ממכסת API'     : 'API Quota Exceeded',         body: isHe ? 'הגעת למגבלת הבקשות — נסה שוב בעוד כמה דקות' : 'Rate limit reached — try again in a few minutes' },
+                                    auth:    { Icon: KeyRound,    cls: isLight ? 'bg-red-50 border-red-300 text-red-800'          : 'bg-red-500/10 border-red-500/30 text-red-400',         titleCls: isLight ? 'text-red-900'    : 'text-red-300',    title: isHe ? 'מפתח API שגוי'       : 'Invalid API Key',            body: isHe ? 'בדוק את מפתח ה-API בהגדרות'                  : 'Check your API key in Settings' },
+                                    context: { Icon: FileX,       cls: isLight ? 'bg-purple-50 border-purple-300 text-purple-800' : 'bg-purple-500/10 border-purple-500/30 text-purple-400', titleCls: isLight ? 'text-purple-900' : 'text-purple-300', title: isHe ? 'ההודעה ארוכה מדי'    : 'Message Too Long',           body: isHe ? 'נסה לנקות את הצ\'אט ולשאול מחדש'             : "Try clearing the chat and asking again" },
+                                    network: { Icon: WifiOff,     cls: isLight ? 'bg-red-50 border-red-300 text-red-800'          : 'bg-red-500/10 border-red-500/30 text-red-400',         titleCls: isLight ? 'text-red-900'    : 'text-red-300',    title: isHe ? 'שגיאת תקשורת'        : 'Network Error',              body: isHe ? 'בדוק את החיבור לאינטרנט'                     : 'Check your internet connection' },
+                                    unknown: { Icon: AlertCircle, cls: isLight ? 'bg-red-50 border-red-300 text-red-800'          : 'bg-red-500/10 border-red-500/30 text-red-400',         titleCls: isLight ? 'text-red-900'    : 'text-red-300',    title: isHe ? 'שגיאה'               : 'Error',                      body: error.raw },
+                                }[error.type] || { Icon: AlertCircle, cls: isLight ? 'bg-red-50 border-red-300 text-red-800' : 'bg-red-500/10 border-red-500/30 text-red-400', titleCls: isLight ? 'text-red-900' : 'text-red-300', title: 'Error', body: error.raw };
                                 return (
                                     <div className={`mx-1 mb-1 rounded-lg border px-3 py-2 flex items-start gap-2 ${cfg.cls}`}>
                                         <cfg.Icon size={14} className="mt-0.5 shrink-0" />

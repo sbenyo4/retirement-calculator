@@ -886,7 +886,7 @@ function MainApp() {
   }, [isAppReady, splashRemoved]);
 
   return (
-    <div className={`min-h-screen ${theme === 'light' ? 'bg-slate-100' : 'bg-gradient-to-br from-gray-900 to-blue-900'} p-2 md:p-4 pb-[18px]`} dir={translations[language].dir}>
+    <div className={`min-h-screen ${theme === 'light' ? 'bg-slate-100 text-slate-900' : 'bg-gradient-to-br from-gray-900 to-blue-900 text-slate-100'} p-2 md:p-4 pb-[18px]`} dir={translations[language].dir}>
       <div className="max-w-7xl mx-auto">
         <header className="flex flex-col md:flex-row justify-between items-center gap-4">
           <div>
@@ -998,7 +998,7 @@ function MainApp() {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
 
-          <div className="lg:col-span-4 bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl pt-4 px-4 pb-0 shadow-xl flex flex-col relative z-20 overflow-hidden min-h-[700px]" onFocus={preloadResultsDashboard} onPointerEnter={preloadResultsDashboard}>
+          <div className={`lg:col-span-4 border rounded-2xl pt-4 px-4 pb-2.5 shadow-xl flex flex-col relative z-20 overflow-hidden min-h-[700px] ${theme === 'light' ? 'bg-white border-slate-200 text-slate-900' : 'bg-white/10 backdrop-blur-md border-white/20'}`} onFocus={preloadResultsDashboard} onPointerEnter={preloadResultsDashboard}>
             <ProfileManager
               currentInputs={inputs}
               onLoad={handleLoad}
@@ -1014,7 +1014,7 @@ function MainApp() {
               lastLoadedProfileId={lastLoadedProfileId}
               onSaveGlobalPension={saveGlobalPension}
             />
-            <div className="my-2 border-t border-white/10 flex-shrink-0"></div>
+            <div className={`my-1 border-t flex-shrink-0 ${theme === 'light' ? 'border-slate-200' : 'border-white/10'}`}></div>
             <div className="flex-1 flex flex-col min-h-0">
             <InputForm
               inputs={inputs}
@@ -1077,32 +1077,32 @@ function MainApp() {
           <div className="lg:col-span-8" style={{overflow:'hidden', alignSelf:'stretch', marginBottom:'2px'}}>
             <ErrorBoundary t={t}>
               {validationError && (
-                <div className="bg-red-900/50 border border-red-500 rounded-xl p-4 mb-4 text-white">
+                <div className={`border rounded-xl p-4 mb-4 ${theme === 'light' ? 'bg-red-50 border-red-300 text-red-900' : 'bg-red-900/50 border-red-500 text-white'}`}>
                   <h3 className="text-lg font-bold mb-2 flex items-center gap-2">
                     <span>⚠️</span>
                     <span>{language === 'he' ? 'שגיאת קלט' : 'Input Error'}</span>
                   </h3>
-                  <div className="text-red-200 whitespace-pre-line">
+                  <div className={`whitespace-pre-line ${theme === 'light' ? 'text-red-700' : 'text-red-200'}`}>
                     {validationError}
                   </div>
                 </div>
               )}
               {simulationError && (
-                <div className="bg-yellow-900/50 border border-yellow-500 rounded-xl p-4 mb-4 text-white">
+                <div className={`border rounded-xl p-4 mb-4 ${theme === 'light' ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-yellow-900/50 border-yellow-500 text-white'}`}>
                   <h3 className="text-lg font-bold mb-2 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span>⚠️</span>
                       <span>{language === 'he' ? 'שגיאת סימולציה' : 'Simulation Error'}</span>
                     </div>
-                    <button onClick={dismissSimulationError} className="text-yellow-300 hover:text-white transition-colors text-lg leading-none">✕</button>
+                    <button onClick={dismissSimulationError} className={`transition-colors text-lg leading-none ${theme === 'light' ? 'text-amber-700 hover:text-amber-950' : 'text-yellow-300 hover:text-white'}`}>✕</button>
                   </h3>
-                  <div className="text-yellow-200 whitespace-pre-line">
+                  <div className={`whitespace-pre-line ${theme === 'light' ? 'text-amber-800' : 'text-yellow-200'}`}>
                     {simulationError}
                   </div>
                 </div>
               )}
               {results && settings.calculationMode === 'planning' && (
-                <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl shadow-xl overflow-hidden" style={{height:'100%'}}>
+                <div className={`border rounded-2xl shadow-xl overflow-hidden ${theme === 'light' ? 'bg-white border-slate-200 text-slate-900' : 'bg-white/10 backdrop-blur-md border-white/20'}`} style={{height:'100%'}}>
                   <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-400"></div></div>}>
                     <RetirementChecklist
                       inputs={memoizedDebouncedInputs}

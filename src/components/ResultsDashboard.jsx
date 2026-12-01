@@ -701,9 +701,9 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     // Loading State
     if (showAiLoadingSpinner) {
         return (
-            <div className="p-8 text-center space-y-4 bg-white/5 rounded-2xl border border-white/10 animate-pulse">
-                <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-white"></div>
-                <p className="text-gray-300">{t('calculatingWithAI')}</p>
+            <div className={`p-8 text-center space-y-4 rounded-2xl border animate-pulse ${isLight ? 'bg-white border-slate-200' : 'bg-white/5 border-white/10'}`}>
+                <div className={`inline-block animate-spin rounded-full h-8 w-8 border-b-2 ${isLight ? 'border-blue-600' : 'border-white'}`}></div>
+                <p className={isLight ? 'text-slate-600' : 'text-gray-300'}>{t('calculatingWithAI')}</p>
             </div>
         );
     }
@@ -711,9 +711,9 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     // Error State
     if (aiError) {
         return (
-            <div className="p-6 text-center space-y-2 bg-red-500/10 rounded-2xl border border-red-500/30">
-                <div className="text-red-400 font-bold text-lg">{t('aiError')}</div>
-                <p className="text-red-200 text-sm">{aiError}</p>
+            <div className={`p-6 text-center space-y-2 rounded-2xl border ${isLight ? 'bg-red-50 border-red-200' : 'bg-red-500/10 border-red-500/30'}`}>
+                <div className={`font-bold text-lg ${isLight ? 'text-red-700' : 'text-red-400'}`}>{t('aiError')}</div>
+                <p className={`text-sm ${isLight ? 'text-red-600' : 'text-red-200'}`}>{aiError}</p>
             </div>
         );
     }
@@ -1191,11 +1191,11 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                     const interestEarned = accumulatedFromToday - totalContributions;
 
                                     return (
-                                        <div className="mt-1 pt-1 border-t border-white/10">
+                                        <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
                                             <div className="flex items-center justify-between gap-1">
                                                 <div className="flex items-baseline gap-1 flex-wrap min-w-0">
-                                                    <span className="text-xs text-cyan-300 font-medium">{t('accumulatedFromToday') || 'נצבר מהיום'}:</span>
-                                                    <span className="text-sm font-bold text-cyan-300">{formatCurrency(accumulatedFromToday)}</span>
+                                                    <span className={`text-xs font-medium ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`}>{t('accumulatedFromToday') || 'נצבר מהיום'}:</span>
+                                                    <span className={`text-sm font-bold ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`}>{formatCurrency(accumulatedFromToday)}</span>
                                                 </div>
                                                 <button
                                                     type="button"
@@ -1257,9 +1257,9 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                 subtext={t('preservePrincipal')}
                                 color="text-emerald-400"
                                 extraContent={
-                                    <div className="mt-1 pt-1 border-t border-white/10">
-                                        <span className="text-xs text-orange-300 font-medium block">{t('neededToday')}:</span>
-                                        <span className="text-lg font-bold text-orange-300">{formatCurrency(activeResults.pvOfCapitalPreservation)}</span>
+                                    <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+                                        <span className={`text-xs font-medium block ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>{t('neededToday')}:</span>
+                                        <span className={`text-lg font-bold ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>{formatCurrency(activeResults.pvOfCapitalPreservation)}</span>
                                     </div>
                                 }
                             />
@@ -1269,9 +1269,9 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                 subtext={surplus >= 0 ? t('onTrack') : t('capitalNeeded')}
                                 color={surplus >= 0 ? "text-green-400" : "text-red-400"}
                                 extraContent={surplus < 0 && (
-                                    <div className="mt-1 pt-1 border-t border-white/10">
-                                        <span className="text-xs text-orange-300 font-medium block">{t('neededToday')}:</span>
-                                        <span className="text-lg font-bold text-orange-300">{formatCurrency(pvOfDeficit)}</span>
+                                    <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+                                        <span className={`text-xs font-medium block ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>{t('neededToday')}:</span>
+                                        <span className={`text-lg font-bold ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>{formatCurrency(pvOfDeficit)}</span>
                                     </div>
                                 )}
                             />
@@ -1280,14 +1280,14 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                 value={formatCurrency(averageGrossWithdrawal || initialGrossWithdrawal)}
                                 color="text-yellow-400"
                                 extraContent={
-                                    <div className="mt-1 pt-1 border-t border-white/10">
+                                    <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
                                         {balanceAtRetirement > 0 && (
                                             <div className="flex items-center justify-between gap-1">
                                                 <div className="flex items-baseline gap-1 flex-wrap">
-                                                    <span className="text-xs text-amber-300 font-medium">
+                                                    <span className={`text-xs font-medium ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
                                                         {t('withdrawalRateFromPortfolio')}:
                                                     </span>
-                                                    <span className="text-sm font-bold text-amber-300">
+                                                    <span className={`text-sm font-bold ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
                                                         {(((averageGrossWithdrawal || initialGrossWithdrawal) * 12 / balanceAtRetirement) * 100).toFixed(1)}%
                                                     </span>
                                                 </div>
@@ -1302,16 +1302,16 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                             </div>
                                         )}
                                         <div className="flex items-baseline gap-1 flex-wrap">
-                                            <span className="text-xs text-green-300 font-medium">
+                                            <span className={`text-xs font-medium ${isLight ? 'text-emerald-700' : 'text-green-300'}`}>
                                                 {t('netWithdrawal')} {language === 'he' ? '(ממוצע)' : '(Avg)'}:
                                             </span>
-                                            <span className="text-sm font-bold text-green-300">{formatCurrency(averageNetWithdrawal || initialNetWithdrawal || 0)}</span>
+                                            <span className={`text-sm font-bold ${isLight ? 'text-emerald-700' : 'text-green-300'}`}>{formatCurrency(averageNetWithdrawal || initialNetWithdrawal || 0)}</span>
                                         </div>
                                         <div className="flex items-baseline gap-1 flex-wrap">
-                                            <span className="text-xs text-cyan-300 font-medium">
+                                            <span className={`text-xs font-medium ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`}>
                                                 {t('maxSustainableWithdrawal')}:
                                             </span>
-                                            <span className="text-sm font-bold text-cyan-300">{formatCurrency(maxSustainableNetWithdrawal || 0)}</span>
+                                            <span className={`text-sm font-bold ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`}>{formatCurrency(maxSustainableNetWithdrawal || 0)}</span>
                                         </div>
                                     </div>
                                 }

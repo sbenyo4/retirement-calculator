@@ -15,6 +15,10 @@
     @apply bg-slate-900 text-slate-100 select-none;
     /* Added select-none */
   }
+
+  html.light body {
+    @apply bg-slate-100 text-slate-900;
+  }
 }
 
 .app-scroll {

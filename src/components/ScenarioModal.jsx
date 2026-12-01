@@ -186,7 +186,7 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
         <>
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4" style={overlayStyle}>
             <div
-                className={`relative w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-gray-300 text-gray-900' : 'ring-1 ring-white/30 text-white'}`}
+                className={`relative w-full max-w-sm max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-gray-300 text-gray-900' : 'ring-1 ring-white/30 text-white'}`}
                 dir={he ? 'rtl' : 'ltr'}
                 style={dragStyle}
                 onMouseDown={bringToFront}
@@ -197,7 +197,7 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
                         <div className="absolute inset-0 bg-white/10" />
                     </>
                 )}
-                <div className="relative z-10 p-5">
+                <div className="relative z-10 p-5 flex-1 min-h-0 overflow-y-auto custom-scrollbar scrollbar-right">
 
                 {/* Header */}
                 <div className="flex items-center justify-between mb-4 cursor-grab active:cursor-grabbing" onMouseDown={onDragMouseDown}>

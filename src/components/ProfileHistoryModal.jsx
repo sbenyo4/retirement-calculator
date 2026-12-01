@@ -829,7 +829,7 @@ export default function ProfileHistoryModal({
                                                 className={`rounded-lg py-1.5 px-3 text-sm outline-none ${isLight ? 'bg-white border border-gray-300 text-gray-900' : 'bg-black/30 border border-white/20 text-white'}`}
                                             >
                                                 {HISTORY_TRACKED_FIELDS.map(f => (
-                                                    <option key={f.key} value={f.key}>{labelFor(f.key)}</option>
+                                                    <option key={f.key} value={f.key} className={isLight ? 'bg-white text-gray-900' : 'bg-slate-900 text-white'}>{labelFor(f.key)}</option>
                                                 ))}
                                             </select>
                                         </div>

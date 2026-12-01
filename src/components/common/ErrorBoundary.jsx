@@ -32,11 +32,12 @@ class ErrorBoundary extends Component {
         if (this.state.hasError) {
             const { t } = this.props;
             const { isChunkError } = this.state;
+            const isLight = typeof document !== 'undefined' && document.documentElement.classList.contains('light');
 
             return (
-                <div className="bg-red-900/40 border border-red-500/50 rounded-2xl p-6 text-white shadow-2xl backdrop-blur-md animate-in fade-in zoom-in duration-300">
+                <div className={`border rounded-2xl p-6 shadow-2xl backdrop-blur-md animate-in fade-in zoom-in duration-300 ${isLight ? 'bg-red-50 border-red-200 text-red-950' : 'bg-red-900/40 border-red-500/50 text-white'}`}>
                     <div className="flex items-center gap-3 mb-4">
-                        <div className="p-2 bg-red-500/20 rounded-lg text-red-400">
+                        <div className={`p-2 rounded-lg ${isLight ? 'bg-red-100 text-red-600' : 'bg-red-500/20 text-red-400'}`}>
                             <span className="text-xl">⚠️</span>
                         </div>
                         <h2 className="text-xl font-bold">
@@ -44,7 +45,7 @@ class ErrorBoundary extends Component {
                         </h2>
                     </div>
 
-                    <p className="text-red-200/80 mb-4 text-sm font-medium leading-relaxed">
+                    <p className={`mb-4 text-sm font-medium leading-relaxed ${isLight ? 'text-red-800' : 'text-red-200/80'}`}>
                         {isChunkError
                             ? (t ? t('chunkLoadError') : 'גרסה חדשה של האפליקציה זמינה — יש לרענן את הדף')
                             : (this.state.error?.message || (t ? t('unknownError') : 'שגיאה לא ידועה'))
@@ -53,11 +54,11 @@ class ErrorBoundary extends Component {
 
                     {!isChunkError && (
                         <div className="relative group mb-6">
-                            <div className="absolute -top-2 -right-2 px-2 py-0.5 bg-gray-800 text-[10px] rounded text-gray-400 border border-gray-700 z-10">
+                            <div className={`absolute -top-2 -end-2 px-2 py-0.5 text-[10px] rounded border z-10 ${isLight ? 'bg-slate-200 text-slate-600 border-slate-300' : 'bg-gray-800 text-gray-400 border-gray-700'}`}>
                                 Stack Trace
                             </div>
                             <pre
-                                className="text-[10px] sm:text-xs bg-black/60 p-4 rounded-xl overflow-auto max-h-44 custom-scrollbar scrollbar-right font-mono border border-white/5 opacity-80"
+                                className={`text-[10px] sm:text-xs p-4 rounded-xl overflow-auto max-h-44 custom-scrollbar scrollbar-right font-mono border opacity-80 ${isLight ? 'bg-white text-slate-800 border-red-200' : 'bg-black/60 text-white border-white/5'}`}
                                 style={{ direction: 'ltr', textAlign: 'left' }}
                             >
                                 {this.state.errorInfo?.componentStack}

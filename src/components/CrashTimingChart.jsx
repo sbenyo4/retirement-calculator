@@ -105,6 +105,8 @@ export default function CrashTimingChart({
                 },
             },
             tooltip: {
+                rtl: isHe,
+                textDirection: isHe ? 'rtl' : 'ltr',
                 callbacks: {
                     title: (items) => {
                         const pt = points[items[0]?.dataIndex];

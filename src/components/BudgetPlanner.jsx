@@ -1772,10 +1772,13 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                 const planLevelMeta = savedLevelMap[plan.result?.level];
                                 const savedCountryNames = countryNamesForPlan(plan, isHe);
                                 return (
-                                <button
+                                <div
                                     key={plan.id}
+                                    role="button"
+                                    tabIndex={0}
                                     onClick={() => loadPlan(plan)}
-                                    className={`w-full flex items-center gap-3 px-4 py-2.5 text-start transition-colors border-b last:border-0 ${plan.id === loadedPlanId
+                                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); loadPlan(plan); } }}
+                                    className={`w-full flex items-center gap-3 px-4 py-2.5 text-start transition-colors border-b last:border-0 cursor-pointer ${plan.id === loadedPlanId
                                         ? (isLight ? 'bg-indigo-50 border-indigo-100' : 'bg-indigo-500/10 border-indigo-500/20')
                                         : (isLight ? 'hover:bg-slate-50 border-slate-100' : 'hover:bg-white/5 border-white/5')}`}
                                 >
@@ -1807,7 +1810,7 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                     >
                                         <Trash2 size={12} />
                                     </button>
-                                </button>
+                                </div>
                                 );
                             })}
                             </div>

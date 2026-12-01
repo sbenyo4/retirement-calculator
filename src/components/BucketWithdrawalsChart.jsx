@@ -241,6 +241,8 @@ export default function BucketWithdrawalsChart({
                 },
             },
             tooltip: {
+                rtl: isHe,
+                textDirection: isHe ? 'rtl' : 'ltr',
                 callbacks: {
                     title: (items) => {
                         const idx = items[0]?.dataIndex;

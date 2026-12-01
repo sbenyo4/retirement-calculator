@@ -792,7 +792,7 @@ export default function InputForm({
                                     return (
                                         <div className="flex items-center gap-1 w-full text-xs truncate" style={{ direction: language === 'he' ? 'rtl' : 'ltr' }}>
                                             <span className={isLight ? 'text-gray-900' : 'text-white'}>{formatCurrency(effectiveGoalSeekWithdrawal)}</span>
-                                            <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>→</span>
+                                            <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>{language === 'he' ? '←' : '→'}</span>
                                             <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>{formatCurrency(desired)}</span>
                                             <span className={`font-medium ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
                                                 ({isPositive ? '+' : ''}{formatCurrency(diff)})
@@ -811,7 +811,7 @@ export default function InputForm({
                                     return (
                                         <div className="flex items-center gap-1 w-full text-xs truncate" style={{ direction: language === 'he' ? 'rtl' : 'ltr' }}>
                                             <span className={isLight ? 'text-gray-900' : 'text-white'}>{formatCurrency(averageYearlyIncomeOverride)}</span>
-                                            <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>→</span>
+                                            <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>{language === 'he' ? '←' : '→'}</span>
                                             <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>{formatCurrency(desired)}</span>
                                             <span className={`font-medium ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
                                                 ({isPositive ? '+' : ''}{formatCurrency(diff)})
@@ -987,7 +987,7 @@ export default function InputForm({
                         </div>
 
                         {/* Withdrawal Strategy Selector */}
-                        <div className={`${containerClass} rounded-xl p-2 space-y-1 mt-2`}>
+                        <div className={`${containerClass} rounded-xl p-2 space-y-1 !mt-2.5`}>
                             <div className="flex items-center gap-1 mb-1">
                                 <PiggyBank size={14} className={isLight ? 'text-emerald-600' : 'text-emerald-400'} />
                                 <label className={`text-xs font-medium ${headerLabelClass}`}>{t('withdrawalStrategy')}</label>

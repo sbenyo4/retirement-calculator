@@ -365,7 +365,7 @@ export default function LifeEventsManager({
                                                     </div>
                                                     <div className={`text-[10px] ${classes.label} flex flex-wrap items-center gap-1 leading-tight mt-0.5`}>
                                                         <span>{formatDate(event.startDate)}</span>
-                                                        {event.endDate && <span>→ {formatDate(event.endDate)}</span>}
+                                                        {event.endDate && <span>{language === 'he' ? '←' : '→'} {formatDate(event.endDate)}</span>}
                                                         {autoDisabled && (
                                                             <span
                                                                 className="px-1 py-0 rounded bg-gray-500/25 text-gray-300 text-[9px] font-medium"

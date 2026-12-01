@@ -522,7 +522,7 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
                     </div>
                 )}
 
-                <div className="min-h-6 flex flex-col gap-1">
+                <div className="min-h-5 flex flex-col gap-1">
                     {saveMessage && (() => {
                         const isErr = /שגיאה|נכשל|failed|error/i.test(saveMessage);
                         return (
