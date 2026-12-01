@@ -1,5 +1,5 @@
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
 import { useTheme } from '../contexts/ThemeContext';
 import { Sparkles, AlertTriangle, CheckCircle, TrendingUp, Shield, Target, Brain } from 'lucide-react';
@@ -15,9 +15,22 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
     // Local state removed in favor of lifted state
     const [error, setError] = useState(null);
     const abortRef = useRef(null);
+    const timeoutRef = useRef(null);
+
+    useEffect(() => () => {
+        abortRef.current?.abort();
+        if (timeoutRef.current) {
+            clearTimeout(timeoutRef.current);
+            timeoutRef.current = null;
+        }
+    }, []);
 
     const handleGenerate = async () => {
         abortRef.current?.abort();
+        if (timeoutRef.current) {
+            clearTimeout(timeoutRef.current);
+            timeoutRef.current = null;
+        }
         const controller = new AbortController();
         abortRef.current = controller;
         let didTimeout = false;
@@ -25,6 +38,7 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
         // in getAIInsights) to complete before this hard cutoff fires. Aborting now
         // truly cancels the in-flight request since the signal is passed to the SDK.
         const timeoutId = setTimeout(() => {
+            timeoutRef.current = null;
             didTimeout = true;
             controller.abort();
             setLoading(false);
@@ -32,6 +46,7 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
                 ? 'בקשת ה-AI נמשכה יותר מדי זמן. נסה שוב או בחר מודל מהיר יותר.'
                 : 'The AI request took too long. Try again or choose a faster model.');
         }, 65000);
+        timeoutRef.current = timeoutId;
 
         setLoading(true);
         setError(null);
@@ -49,7 +64,10 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
             setError(err.message);
         } finally {
             clearTimeout(timeoutId);
-            setLoading(false);
+            if (timeoutRef.current === timeoutId) timeoutRef.current = null;
+            if (!controller.signal.aborted) {
+                setLoading(false);
+            }
         }
     };
 

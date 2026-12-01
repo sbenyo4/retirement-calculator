@@ -108,10 +108,21 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
     };
     const fmtDiff = (pct) => `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
 
+    const sweepTimerRef = useRef(null);
+    const compareTimerRef = useRef(null);
+
+    useEffect(() => () => {
+        if (sweepTimerRef.current) clearTimeout(sweepTimerRef.current);
+        if (compareTimerRef.current) clearTimeout(compareTimerRef.current);
+        aiAbortRef.current?.abort();
+    }, []);
+
     // ── Sweep logic ────────────────────────────────────────────────────────
     const runSweep = useCallback(() => {
+        if (sweepTimerRef.current) clearTimeout(sweepTimerRef.current);
         setIsSweeping(true);
-        setTimeout(() => {
+        sweepTimerRef.current = setTimeout(() => {
+            sweepTimerRef.current = null;
             try {
                 const baseline = calculateRetirementProjection({ ...effectiveInputs, scenarioEnabled: false });
                 const baseBalance = baseline.balanceAtEnd;
@@ -164,8 +175,10 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
 
     const runCompare = useCallback((rows) => {
         if (!rows.length) return;
+        if (compareTimerRef.current) clearTimeout(compareTimerRef.current);
         setIsComparing(true);
-        setTimeout(() => {
+        compareTimerRef.current = setTimeout(() => {
+            compareTimerRef.current = null;
             try {
                 const baseline = calculateRetirementProjection({ ...effectiveInputs, scenarioEnabled: false });
                 const baseBalance = baseline.balanceAtEnd;
@@ -202,6 +215,8 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
     // Reset when closed
     useEffect(() => {
         if (!isOpen) {
+            if (sweepTimerRef.current) { clearTimeout(sweepTimerRef.current); sweepTimerRef.current = null; }
+            if (compareTimerRef.current) { clearTimeout(compareTimerRef.current); compareTimerRef.current = null; }
             setSweepResults(null);
             setCompareResults(null);
             setExtremesResult(null);

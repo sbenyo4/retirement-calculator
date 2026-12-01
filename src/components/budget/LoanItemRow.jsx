@@ -87,7 +87,7 @@ export function LoanItemRow({ item, isHe, isLight, currency, t, onChange, onDele
         : baseDefinedIncome;
 
     const scenarioComparison = useMemo(() => {
-        if (!inputs || !hasPayoffData) return null;
+        if (!analysisOpen || !inputs || !hasPayoffData) return null;
         try {
             // Base = the user's real plan, untouched: same savings, contribution and the
             // retirement income exactly as defined.
@@ -122,7 +122,7 @@ export function LoanItemRow({ item, isHe, isLight, currency, t, onChange, onDele
         } catch (error) {
             return { error: error?.message || String(error) };
         }
-    }, [inputs, results, t, hasPayoffData, savingsAfterPayoff, monthlyFreed, postMortgageIncome]);
+    }, [analysisOpen, inputs, results, t, hasPayoffData, savingsAfterPayoff, monthlyFreed, postMortgageIncome]);
 
     // Which combination of tracks to pay off maximizes the final balance. Each track can only be
     // paid off whole, so the "amount" is one of the discrete subsets. We reuse the same per-payoff
@@ -130,7 +130,7 @@ export function LoanItemRow({ item, isHe, isLight, currency, t, onChange, onDele
     // the projection for every subset, and pick the highest end balance ("no payoff" included).
     const payoffTracksKey = analysisTracks.map(tr => `${tr.id}:${tr.payoff}:${tr.monthly}`).join('|');
     const payoffOptions = useMemo(() => {
-        if (!inputs || !hasPayoffData) return null;
+        if (!analysisOpen || !inputs || !hasPayoffData) return null;
         try {
             const baseResult = Number.isFinite(results?.balanceAtEnd)
                 ? results
@@ -187,7 +187,7 @@ export function LoanItemRow({ item, isHe, isLight, currency, t, onChange, onDele
             return { error: error?.message || String(error) };
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [payoffTracksKey, inputs, results, t, hasPayoffData, parsedCurrentSavings, postMortgageIncome]);
+    }, [analysisOpen, payoffTracksKey, inputs, results, t, hasPayoffData, parsedCurrentSavings, postMortgageIncome]);
 
     const updateTrack = (trackId, changes) =>
         onChange({ ...item, tracks: (item.tracks || []).map(tr => tr.id === trackId ? { ...tr, ...changes } : tr) });

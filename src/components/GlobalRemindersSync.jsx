@@ -454,38 +454,64 @@ export function GlobalRemindersSync({ uid, lifeEvents: _lifeEvents = [], current
         return () => window.removeEventListener('rc-reminder-advanced', handleAdvance);
     }, [uid, profiles, updateProfile]);
 
-    // Smart alerts: re-evaluate whenever budget sessionStorage changes
+    // Smart alerts: re-evaluate whenever budget/calc sessionStorage changes
     useEffect(() => {
         if (!uid) return;
+        let cancelled = false;
+        let cachedAlerts = null;
+        let evalTimer = null;
 
-        const evaluate = () => {
-            const appState = readAppState();
+        const runEvalWithAlerts = (alerts) => {
+            if (cancelled || !alerts) return;
+            const triggered = evaluateSmartAlerts(alerts, readAppState());
+            dispatchTriggered(triggered);
+        };
+
+        const refreshAndEvaluate = () => {
             getSmartAlerts(uid).then(alerts => {
-                const triggered = evaluateSmartAlerts(alerts, appState);
-                dispatchTriggered(triggered);
+                if (cancelled) return;
+                cachedAlerts = alerts;
+                runEvalWithAlerts(alerts);
             }).catch(() => {});
+        };
+
+        const scheduleEvaluate = () => {
+            if (evalTimer) clearTimeout(evalTimer);
+            evalTimer = setTimeout(() => {
+                evalTimer = null;
+                if (cachedAlerts !== null) {
+                    runEvalWithAlerts(cachedAlerts);
+                } else {
+                    refreshAndEvaluate();
+                }
+            }, 150);
         };
 
         const disable = async (e) => {
             const { id } = e.detail || {};
             if (!id) return;
-            const current = await getSmartAlerts(uid).catch(() => []);
+            const current = cachedAlerts ?? await getSmartAlerts(uid).catch(() => []);
+            if (cancelled) return;
             const next = current.map(a => a.id === id ? { ...a, enabled: false } : a);
+            cachedAlerts = next;
             await setSmartAlerts(uid, next).catch(() => {});
+            if (cancelled) return;
             // notify SmartAlertsPanel to refresh its state
             window.dispatchEvent(new CustomEvent('rc-smart-alerts-updated', { detail: { alerts: next } }));
-            dispatchTriggered(evaluateSmartAlerts(next, readAppState()));
+            runEvalWithAlerts(next);
         };
 
-        evaluate(); // run immediately on mount / uid change
-        window.addEventListener('rc-budget-updated', evaluate);
-        window.addEventListener('rc-calc-updated', evaluate);
-        window.addEventListener('rc-smart-alerts-changed', evaluate);
+        refreshAndEvaluate(); // run immediately on mount / uid change
+        window.addEventListener('rc-budget-updated', scheduleEvaluate);
+        window.addEventListener('rc-calc-updated', scheduleEvaluate);
+        window.addEventListener('rc-smart-alerts-changed', refreshAndEvaluate);
         window.addEventListener('rc-smart-alert-disable', disable);
         return () => {
-            window.removeEventListener('rc-budget-updated', evaluate);
-            window.removeEventListener('rc-calc-updated', evaluate);
-            window.removeEventListener('rc-smart-alerts-changed', evaluate);
+            cancelled = true;
+            if (evalTimer) clearTimeout(evalTimer);
+            window.removeEventListener('rc-budget-updated', scheduleEvaluate);
+            window.removeEventListener('rc-calc-updated', scheduleEvaluate);
+            window.removeEventListener('rc-smart-alerts-changed', refreshAndEvaluate);
             window.removeEventListener('rc-smart-alert-disable', disable);
         };
     }, [uid]);

@@ -230,6 +230,7 @@ export default function LifeEventsTimelineModal({
 
     // Process events for timeline
     const { layoutEvents, totalHeight, outOfBoundsCount } = useMemo(() => {
+        if (!isOpen) return { layoutEvents: [], totalHeight: 450, outOfBoundsCount: 0 };
         // Create a deep copy to ensure NO mutation of original data
         // Using structuredClone (native, faster than JSON.parse/stringify)
         const safeEvents = typeof structuredClone === 'function'
@@ -375,7 +376,9 @@ export default function LifeEventsTimelineModal({
         const outOfBoundsCount = processedEvents.filter(e => e.startYear > endYear).length;
 
         return { layoutEvents: eventsWithPos, totalHeight: totalH, outOfBoundsCount };
-    }, [stableEvents, startYear, totalYears, endYear, isLight, retirementEndAge, currentAge, birthDate, birthMonth]);
+    }, [isOpen, stableEvents, startYear, totalYears, endYear, isLight, retirementEndAge, currentAge, birthDate, birthMonth]);
+
+    if (!isOpen) return null;
 
     const getSmartMarkerPos = (targetAge) => {
         const targetDate = getProjectedAgeDate(targetAge, currentAge, birthDate);
@@ -395,8 +398,6 @@ export default function LifeEventsTimelineModal({
 
     const retirementStartMarker = getSmartMarkerPos(retirementAge);
     const retirementEndMarker = getSmartMarkerPos(retirementEndAge);
-
-    if (!isOpen) return null;
 
     return ReactDOM.createPortal(
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[9999] backdrop-blur-sm animate-in fade-in duration-200" onClick={onClose} style={{ cursor: 'default' }}>

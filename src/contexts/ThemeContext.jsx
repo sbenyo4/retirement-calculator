@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 import { getUserSettings, setUserSettings } from '../utils/db';
 
@@ -13,17 +13,28 @@ export function ThemeProvider({ children }) {
     // Load theme from Firestore
     useEffect(() => {
         if (!uid) return;
+        let cancelled = false;
+        let timerId = null;
         isInitialLoad.current = true;
 
         getUserSettings(uid).then(settings => {
+            if (cancelled) return;
             if (settings?.theme) {
                 setTheme(settings.theme);
             }
-            setTimeout(() => { isInitialLoad.current = false; }, 100);
+            timerId = setTimeout(() => {
+                if (!cancelled) isInitialLoad.current = false;
+            }, 100);
         }).catch(err => {
+            if (cancelled) return;
             console.error('Error loading theme:', err);
             isInitialLoad.current = false;
         });
+
+        return () => {
+            cancelled = true;
+            if (timerId !== null) clearTimeout(timerId);
+        };
     }, [uid]);
 
     // Update document class and save to Firestore when theme changes
@@ -44,12 +55,14 @@ export function ThemeProvider({ children }) {
         }
     }, [theme, uid]);
 
-    const toggleTheme = () => {
+    const toggleTheme = useCallback(() => {
         setTheme(prev => prev === 'dark' ? 'light' : 'dark');
-    };
+    }, []);
+
+    const value = useMemo(() => ({ theme, setTheme, toggleTheme }), [theme, toggleTheme]);
 
     return (
-        <ThemeContext.Provider value={{ theme, setTheme, toggleTheme }}>
+        <ThemeContext.Provider value={value}>
             {children}
         </ThemeContext.Provider>
     );

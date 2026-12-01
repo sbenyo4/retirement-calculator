@@ -254,6 +254,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
 
     // Calculate results for each value in range
     const rangeResults = useMemo(() => {
+        if (!isOpen) return [];
         const results = [];
 
         // Validation: Verify basic age constraints before looping
@@ -316,7 +317,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
         }
 
         return results;
-    }, [inputs, rangeMin, rangeMax, stepSize, parameterType, config, currentValue, language, t]);
+    }, [isOpen, inputs, rangeMin, rangeMax, stepSize, parameterType, config, currentValue, language, t]);
 
     // Helper to calculate Average Impact over the FULL VALID RANGE
     // This answers: "On average, how much does the balance change per 1 unit step across the whole likely range?"
@@ -342,7 +343,8 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
             if (end <= start) end = start + 5;
         }
 
-        // Loop through range from Start to End
+        // Loop through range from Start to End (reuse previous point to halve projections)
+        let prevRes = null;
         for (let val = start; val < end; val += step) {
             const val1 = val;
             const val2 = val + step;
@@ -350,16 +352,20 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
             // Skip invalid ages (redundant check but safe)
             if (configKey === PARAMETER_TYPES.RETIREMENT_AGE) {
                 const curAge = parseFloat(baseInputs.currentAge) || 0;
-                if (val1 <= curAge) continue;
+                if (val1 <= curAge) {
+                    prevRes = null;
+                    continue;
+                }
             }
 
             try {
-                const res1 = calculateChartScenarioProjection(baseInputs, key, val1);
+                const res1 = prevRes ?? calculateChartScenarioProjection(baseInputs, key, val1);
                 const res2 = calculateChartScenarioProjection(baseInputs, key, val2);
+                prevRes = res2;
                 totalDiff += Math.abs(res1.balanceAtEnd - res2.balanceAtEnd);
                 count++;
             } catch {
-                // Ignore
+                prevRes = null;
             }
         }
 
@@ -368,7 +374,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
 
     // Calculate "Most Impactful Bucket Rate" (Impactful Rate)
     const impactfulRate = useMemo(() => {
-        if (!inputs.enableBuckets) return null;
+        if (!isOpen || !inputs.enableBuckets) return null;
 
         try {
             const accumDiff = calculateAverageImpact(inputs, 'annualReturnRate', PARAMETER_TYPES.ACCUMULATION_RATE);
@@ -395,10 +401,11 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
         } catch {
             return null;
         }
-    }, [inputs, t]);
+    }, [isOpen, inputs, t]);
 
     // Calculate "Most Impactful Global Factor"
     const impactfulGlobalFactor = useMemo(() => {
+        if (!isOpen) return null;
         try {
             let maxDiff = -1;
             let winnerLabel = null;
@@ -459,7 +466,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
             console.error(e);
             return null;
         }
-    }, [inputs, t]);
+    }, [isOpen, inputs, t]);
 
     // Chart data
     const chartData = useMemo(() => {

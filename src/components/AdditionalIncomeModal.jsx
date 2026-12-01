@@ -87,9 +87,10 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
     // Stable fingerprint of inputs excluding additionalYearlyIncome — changes to that field
     // come from our own real-time sync and don't affect the baseline calculation.
     const inputsFingerprint = useMemo(() => {
+        if (!isOpen) return '';
         const { additionalYearlyIncome: _, ...rest } = inputs;
         return JSON.stringify(rest);
-    }, [inputs]);
+    }, [isOpen, inputs]);
 
     // Compute isolated impact per entry: run with only that entry vs. baseline (no entries)
     const balanceImpacts = useMemo(() => {
@@ -116,7 +117,7 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
             });
             return impacts;
         } catch { return {}; }
-    }, [entries, inputsFingerprint]);
+    }, [isOpen, entries, inputsFingerprint]);
 
     if (!isOpen) return null;
 

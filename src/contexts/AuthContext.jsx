@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { auth, googleProvider } from '../firebase';
 import { signInWithPopup, signOut, onAuthStateChanged, setPersistence, inMemoryPersistence, reauthenticateWithPopup } from 'firebase/auth';
 import { migrateFromLocalStorage } from '../utils/db';
@@ -17,7 +17,7 @@ export function AuthProvider({ children }) {
     const wasAuthenticatedRef = useRef(false);
     const unsubscribeRef = useRef(null);
 
-    async function login() {
+    const login = useCallback(async () => {
         googleProvider.setCustomParameters({
             prompt: 'select_account'
         });
@@ -26,28 +26,33 @@ export function AuthProvider({ children }) {
         const result = await signInWithPopup(auth, googleProvider);
 
         return result;
-    }
+    }, []);
 
-    function logout() {
+    const logout = useCallback(() => {
         return signOut(auth);
-    }
+    }, []);
 
-    async function reauthenticateWithGoogle() {
+    const reauthenticateWithGoogle = useCallback(async () => {
         if (!auth.currentUser) throw new Error('Not signed in');
         googleProvider.setCustomParameters({
             prompt: 'select_account',
             ...(auth.currentUser.email ? { login_hint: auth.currentUser.email } : {})
         });
         return reauthenticateWithPopup(auth.currentUser, googleProvider);
-    }
+    }, []);
 
     useEffect(() => {
+        let cancelled = false;
+
         // Force login on every page load — no persisted sessions survive a refresh.
         setPersistence(auth, inMemoryPersistence)
             .then(() => signOut(auth))
             .catch(() => {})
             .finally(() => {
+                if (cancelled) return;
+
                 const unsubscribe = onAuthStateChanged(auth, async (user) => {
+                    if (cancelled) return;
                     const nextUid = user?.uid || null;
                     const becameAuthenticated = !wasAuthenticatedRef.current && !!user;
                     if (lastAuthUidRef.current !== nextUid || becameAuthenticated) {
@@ -64,6 +69,7 @@ export function AuthProvider({ children }) {
                         } catch (err) {
                             console.error('Migration from localStorage failed:', err);
                         }
+                        if (cancelled) return;
                     }
 
                     setCurrentUser(user);
@@ -76,16 +82,18 @@ export function AuthProvider({ children }) {
             });
 
         return () => {
+            cancelled = true;
             unsubscribeRef.current?.();
+            unsubscribeRef.current = null;
         };
     }, []);
 
-    const value = {
+    const value = useMemo(() => ({
         currentUser,
         login,
         logout,
         reauthenticateWithGoogle
-    };
+    }), [currentUser, login, logout, reauthenticateWithGoogle]);
 
     return (
         <AuthContext.Provider value={value}>

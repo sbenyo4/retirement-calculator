@@ -75,6 +75,7 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
 
     // Build preview points: one year before crash → crash → recovery → one year after
     const previewPoints = useMemo(() => {
+        if (!isOpen) return [];
         const scenario = { type: 'crash', startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, historicalRates };
         const rates = generateScenarioRates(scenario, baseRate);
         const firstYear = startYear - 1;
@@ -87,7 +88,7 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
             points.push({ year: y, rate: rates[y] !== undefined ? rates[y] : baseRate });
         }
         return points;
-    }, [startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, historicalRates, baseRate]);
+    }, [isOpen, startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, historicalRates, baseRate]);
 
     // Crash+recovery window = all points except first (pre-crash) and last (post-recovery)
     const windowPoints = useMemo(() => previewPoints.slice(1, previewPoints.length - 1), [previewPoints]);
@@ -110,20 +111,6 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
         if (recoveryMode !== 'value' || windowPoints.length < 2) return null;
         return windowPoints[1]?.rate ?? null; // index 0 = crash year, index 1+ = recovery years
     }, [recoveryMode, windowPoints]);
-
-    // SVG mini chart
-    const W = 260, H = 80, PL = 28, PT = 8, PB = 12;
-    const innerW = W - PL - 6;
-    const innerH = H - PT - PB;
-    const rateValues = previewPoints.map(p => p.rate);
-    const minR = Math.min(...rateValues, 0) - 2;
-    const maxR = Math.max(...rateValues, baseRate) + 2;
-    const span = maxR - minR || 1;
-    const toX = i => PL + (i / (previewPoints.length - 1)) * innerW;
-    const toY = r => PT + (1 - (r - minR) / span) * innerH;
-    const pathD = previewPoints.map((p, i) => `${i === 0 ? 'M' : 'L'}${toX(i).toFixed(1)},${toY(p.rate).toFixed(1)}`).join(' ');
-    const zeroY = toY(0);
-    const baseY = toY(baseRate);
 
     const inputCls = `w-full px-2 py-1.5 text-sm rounded-lg border ${isLight ? 'bg-white border-gray-300 text-gray-900' : 'bg-black/30 border-white/30 text-white'}`;
     const labelCls = `block text-xs mb-1 ${isLight ? 'text-gray-600' : 'text-gray-400'}`;
@@ -158,15 +145,32 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
     };
 
     // Build inputs merged with current (possibly unsaved) form state for the analysis sweep
-    const analysisInputs = useMemo(() => ({
-        ...inputs,
-        scenarioEnabled: true,
-        scenario: { type: 'crash', startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket, historicalRates }
-    }), [inputs, startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket, historicalRates]); // eslint-disable-line react-hooks/exhaustive-deps
+    const analysisInputs = useMemo(() => {
+        if (!isOpen) return inputs;
+        return {
+            ...inputs,
+            scenarioEnabled: true,
+            scenario: { type: 'crash', startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket, historicalRates }
+        };
+    }, [isOpen, inputs, startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket, historicalRates]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(isOpen, { onEscape: () => { onCancel?.(); onClose(); } });
 
     if (!isOpen) return null;
+
+    // SVG mini chart
+    const W = 260, H = 80, PL = 28, PT = 8, PB = 12;
+    const innerW = W - PL - 6;
+    const innerH = H - PT - PB;
+    const rateValues = previewPoints.map(p => p.rate);
+    const minR = Math.min(...rateValues, 0) - 2;
+    const maxR = Math.max(...rateValues, baseRate) + 2;
+    const span = maxR - minR || 1;
+    const toX = i => PL + (i / (previewPoints.length - 1)) * innerW;
+    const toY = r => PT + (1 - (r - minR) / span) * innerH;
+    const pathD = previewPoints.map((p, i) => `${i === 0 ? 'M' : 'L'}${toX(i).toFixed(1)},${toY(p.rate).toFixed(1)}`).join(' ');
+    const zeroY = toY(0);
+    const baseY = toY(baseRate);
 
     const he = language === 'he';
 

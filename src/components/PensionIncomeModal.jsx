@@ -1535,6 +1535,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
     const [isLoadingAI, setIsLoadingAI] = useState(false);
     const [aiError, setAiError] = useState(null);
     const aiAbortRef = useRef(null);
+    useEffect(() => () => { aiAbortRef.current?.abort(); }, []);
     const maslekaFileInputRef = useRef(null);
     const [maslekaAsOfDate, setMaslekaAsOfDate] = useState(() => inputs.pensionMaslekaSummary?.asOfDate || getTodayDateString());
     const [maslekaSummary, setMaslekaSummary] = useState(() => inputs.pensionMaslekaSummary || null);

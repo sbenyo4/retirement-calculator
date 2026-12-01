@@ -237,23 +237,29 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
     const modalRef = useRef(null);
     const [dragPos, setDragPos] = useState(null); // null = CSS-centered
     const dragOrigin = useRef(null);
+    const dragCleanupRef = useRef(null);
+
+    useEffect(() => () => { dragCleanupRef.current?.(); }, []);
 
     const handleDragStart = useCallback((e) => {
         if (e.button !== 0) return;
         const rect = modalRef.current?.getBoundingClientRect();
         if (!rect) return;
+        dragCleanupRef.current?.();
         dragOrigin.current = { startX: e.clientX - rect.left, startY: e.clientY - rect.top };
         const onMove = (e) => {
             if (!dragOrigin.current) return;
             setDragPos({ x: e.clientX - dragOrigin.current.startX, y: e.clientY - dragOrigin.current.startY });
         };
-        const onUp = () => {
+        const cleanup = () => {
             window.removeEventListener('mousemove', onMove);
-            window.removeEventListener('mouseup', onUp);
+            window.removeEventListener('mouseup', cleanup);
             dragOrigin.current = null;
+            dragCleanupRef.current = null;
         };
+        dragCleanupRef.current = cleanup;
         window.addEventListener('mousemove', onMove);
-        window.addEventListener('mouseup', onUp);
+        window.addEventListener('mouseup', cleanup);
         e.preventDefault();
     }, []);
     const [appState, setAppState] = useState(readAppState);

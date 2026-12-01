@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 
 const WARNING_SECONDS = 30;
 const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click', 'input'];
+const ACTIVITY_THROTTLE_MS = 1000;
 
 export function useIdleTimer({ timeoutMinutes = 5, onLogout, enabled = true, trackActivity = true }) {
     const [warningActive, setWarningActive] = useState(false);
@@ -11,6 +12,7 @@ export function useIdleTimer({ timeoutMinutes = 5, onLogout, enabled = true, tra
     const countdownRef = useRef(null);
     const warningActiveRef = useRef(false);
     const trackActivityRef = useRef(trackActivity);
+    const lastResetRef = useRef(0);
 
     useEffect(() => {
         trackActivityRef.current = trackActivity;
@@ -42,10 +44,13 @@ export function useIdleTimer({ timeoutMinutes = 5, onLogout, enabled = true, tra
 
     const resetTimer = useCallback(() => {
         if (!enabled) return;
+        lastResetRef.current = Date.now();
         clearCountdown();
-        warningActiveRef.current = false;
-        setWarningActive(false);
-        setSecondsLeft(WARNING_SECONDS);
+        if (warningActiveRef.current) {
+            warningActiveRef.current = false;
+            setWarningActive(false);
+            setSecondsLeft(WARNING_SECONDS);
+        }
 
         if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
         const idleMs = (timeoutMinutes * 60 - WARNING_SECONDS) * 1000;
@@ -59,6 +64,8 @@ export function useIdleTimer({ timeoutMinutes = 5, onLogout, enabled = true, tra
         const handleActivity = () => {
             // Ignore activity while warning is shown — user must click the button
             if (warningActiveRef.current || !trackActivityRef.current) return;
+            const now = Date.now();
+            if (now - lastResetRef.current < ACTIVITY_THROTTLE_MS) return;
             resetTimer();
         };
 

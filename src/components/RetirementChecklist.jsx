@@ -1961,18 +1961,27 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
     }, [overviewText, overviewStale, fetchOverview, dbLoaded]);
             handleOpenOverviewRef.current = handleOpenOverview;
 
+    const dragCleanupRef = useRef(null);
+    useEffect(() => () => { dragCleanupRef.current?.(); }, []);
+
     const startDrag = useCallback((e) => {
         if (e.button !== 0) return;
-            const startX = e.clientX - overviewPosRef.current.x;
-            const startY = e.clientY - overviewPosRef.current.y;
+        dragCleanupRef.current?.();
+        const startX = e.clientX - overviewPosRef.current.x;
+        const startY = e.clientY - overviewPosRef.current.y;
         const onMove = (ev) => {
-            const pos = {x: ev.clientX - startX, y: ev.clientY - startY };
+            const pos = { x: ev.clientX - startX, y: ev.clientY - startY };
             overviewPosRef.current = pos;
-            setOverviewPos({...pos});
+            setOverviewPos({ ...pos });
         };
-        const onUp = () => {window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
-            window.addEventListener('mousemove', onMove);
-            window.addEventListener('mouseup', onUp);
+        const cleanup = () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', cleanup);
+            dragCleanupRef.current = null;
+        };
+        dragCleanupRef.current = cleanup;
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', cleanup);
     }, []);
 
     useEffect(() => {
@@ -2532,22 +2541,27 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
             return txt(`Updated ${hrs}h ago`, `עודכן לפני ${hrs} שע'`);
     })();
 
-            const scrollRef = useRef(null);
+    const scrollRef = useRef(null);
     useLayoutEffect(() => {
         const el = scrollRef.current;
-            if (!el) return;
+        if (!el) return;
         const update = () => {
             const top = el.getBoundingClientRect().top;
             el.style.maxHeight = (window.innerHeight - top - 2) + 'px';
         };
-            update();
-            window.addEventListener('resize', update);
-            window.visualViewport?.addEventListener('resize', update);
+        update();
+        window.addEventListener('resize', update);
+        window.visualViewport?.addEventListener('resize', update);
+        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+        if (ro && el.previousElementSibling) {
+            ro.observe(el.previousElementSibling);
+        }
         return () => {
-                window.removeEventListener('resize', update);
+            window.removeEventListener('resize', update);
             window.visualViewport?.removeEventListener('resize', update);
+            ro?.disconnect();
         };
-    });
+    }, []);
 
             return (
             <div

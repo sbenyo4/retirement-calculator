@@ -50,6 +50,16 @@ export function ChatWidget({ inputs, results, language, aiProvider, aiModel, api
     const listeningRef = useRef(false); // stable ref for callbacks
     const voiceTranscriptRef = useRef('');
     const interimRef = useRef('');
+    const timersRef = useRef(new Set());
+
+    const scheduleTimeout = useCallback((fn, delay) => {
+        const id = setTimeout(() => {
+            timersRef.current.delete(id);
+            fn();
+        }, delay);
+        timersRef.current.add(id);
+        return id;
+    }, []);
 
     useEffect(() => {
         setHasSpeech(!!(window.SpeechRecognition || window.webkitSpeechRecognition));
@@ -75,7 +85,7 @@ export function ChatWidget({ inputs, results, language, aiProvider, aiModel, api
             voiceTranscriptRef.current = '';
             interimRef.current = '';
             setInput('');
-            if (text) setTimeout(() => sendMessageRef.current?.(text), 0);
+            if (text) scheduleTimeout(() => sendMessageRef.current?.(text), 0);
             return true;
         };
 
@@ -113,7 +123,7 @@ export function ChatWidget({ inputs, results, language, aiProvider, aiModel, api
         };
 
         try { recognition.start(); } catch { /* already running */ }
-    }, [isHe, setInput]);
+    }, [isHe, setInput, scheduleTimeout]);
 
     const toggleVoice = useCallback(() => {
         if (!hasSpeech) return;
@@ -142,12 +152,38 @@ export function ChatWidget({ inputs, results, language, aiProvider, aiModel, api
     const inputRef = useRef(null);
     const sendMessageRef = useRef(null);
 
+    // Stop voice recognition when chat closes
+    useEffect(() => {
+        if (!open && listeningRef.current) {
+            listeningRef.current = false;
+            recognitionRef.current?.stop();
+            recognitionRef.current = null;
+            setListening(false);
+            interimRef.current = '';
+        }
+    }, [open]);
+
+    // Cleanup voice recognition, in-flight AI requests, and timers on unmount
+    useEffect(() => {
+        const timers = timersRef.current;
+        return () => {
+            listeningRef.current = false;
+            recognitionRef.current?.stop();
+            recognitionRef.current = null;
+            abortRef.current?.abort();
+            timers.forEach(id => clearTimeout(id));
+            timers.clear();
+        };
+    }, []);
+
     useEffect(() => {
         bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages, loading]);
 
     useEffect(() => {
-        if (open) setTimeout(() => inputRef.current?.focus(), 100);
+        if (!open) return;
+        const timerId = setTimeout(() => inputRef.current?.focus(), 100);
+        return () => clearTimeout(timerId);
     }, [open]);
 
 
@@ -347,7 +383,7 @@ export function ChatWidget({ inputs, results, language, aiProvider, aiModel, api
                                                 onClick={() => {
                                                     navigator.clipboard.writeText(msg.content);
                                                     setCopiedIdx(i);
-                                                    setTimeout(() => setCopiedIdx(prev => prev === i ? null : prev), 1500);
+                                                    scheduleTimeout(() => setCopiedIdx(prev => prev === i ? null : prev), 1500);
                                                 }}
                                                 className={`p-1 rounded transition-colors ${isLight ? 'text-gray-400 hover:text-gray-600 hover:bg-gray-100' : 'text-gray-500 hover:text-gray-300 hover:bg-white/10'}`}
                                                 title={isHe ? 'העתק' : 'Copy'}
@@ -359,13 +395,13 @@ export function ChatWidget({ inputs, results, language, aiProvider, aiModel, api
                                                     if (msg.role === 'user') {
                                                         // Retry: remove this message and all after it, then re-send
                                                         setMessages(prev => prev.slice(0, i));
-                                                        setTimeout(() => sendMessageRef.current(msg.content), 50);
+                                                        scheduleTimeout(() => sendMessageRef.current(msg.content), 50);
                                                     } else {
                                                         // Retry assistant: find the preceding user message and re-send
                                                         const userMsg = messages.slice(0, i).reverse().find(m => m.role === 'user');
                                                         if (userMsg) {
                                                             setMessages(prev => prev.slice(0, i));
-                                                            setTimeout(() => sendMessageRef.current(userMsg.content), 50);
+                                                            scheduleTimeout(() => sendMessageRef.current(userMsg.content), 50);
                                                         }
                                                     }
                                                 }}
