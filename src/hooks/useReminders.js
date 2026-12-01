@@ -200,7 +200,7 @@ export function useReminders() {
         try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || '[]'); }
         catch { return []; }
     });
-    const [, setTick] = useState(0);
+    const [tick, setTick] = useState(0);
 
     useEffect(() => {
         const update = () => {
@@ -243,7 +243,7 @@ export function useReminders() {
             if (isForced(globalId)) return true;
             return !loginHandledReminderIds.has(globalId);
         });
-    }, [dueNow]);
+    }, [dueNow, tick]);
 
     const pendingAlert = useMemo(() => {
         return alertDueNow[0] || null;

@@ -542,7 +542,7 @@ return createPortal(
             </div>
 
             {/* Sequence Analysis Toolbar (New) */}
-            <div className="relative z-10 flex-none p-2 border-b border-gray-200 dark:border-white/10 flex gap-1.5 justify-center bg-white/5">
+            <div className="relative z-10 flex-none p-2 border-b border-gray-200 dark:border-white/10 flex flex-wrap gap-1.5 justify-center bg-white/5">
                 <button
                     onClick={handleSortOptimistic}
                     className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-bold transition-colors ${activeSort === 'optimistic' ? (isLight ? 'bg-green-300 text-green-900' : 'bg-green-500/50 text-green-100') : (isLight ? 'bg-green-100 text-green-700 hover:bg-green-200' : 'bg-green-500/20 text-green-300 hover:bg-green-500/30')}`}

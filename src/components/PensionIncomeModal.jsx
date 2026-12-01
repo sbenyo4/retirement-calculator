@@ -1234,7 +1234,7 @@ function SourceStatsModal({ source, sources = [], currentAge, defaultStartAge, d
                                 </span>
                             </div>
                             {activeCurrentValue && (
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                     <span className="w-3 h-3 bg-yellow-400 rounded-sm"></span>
                                     <span className="font-medium">
                                         {language === 'he' ? 'ערך נוכחי' : 'Current value'}: <span className="font-bold">{activeCurrentValue.label}</span>
@@ -2218,7 +2218,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                 <Wallet size={20} />
                             </div>
                             <div>
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                     <h2 className={`text-lg font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                                         {t('pensionIncome') || 'הכנסות פנסיוניות'}
                                     </h2>
@@ -3227,7 +3227,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                     onClick={toggleDeferralPanel}
                                     className={`w-full flex items-center justify-between gap-3 p-3 ${isLight ? 'hover:bg-slate-100' : 'hover:bg-white/5'} transition-colors`}
                                 >
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         <div className={`p-1 rounded ${isLight ? 'bg-blue-100 text-blue-600' : 'bg-blue-500/20 text-blue-400'}`}>
                                             <Clock size={14} />
                                         </div>

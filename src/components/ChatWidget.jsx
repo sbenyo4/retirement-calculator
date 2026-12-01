@@ -244,8 +244,8 @@ export function ChatWidget({ inputs, results, language, aiProvider, aiModel, api
         position: 'fixed',
         bottom: GAP,
         right: GAP,
-        width: PANEL_W,
-        maxHeight: panelMaxH,
+        width: `min(${PANEL_W}px, calc(100vw - 32px))`,
+        maxHeight: 'calc(100dvh - 120px)',
         zIndex: 150,
         ...panelDragStyle,
     };

@@ -4158,7 +4158,7 @@ Gap vs target and what can be optimized.`;
             {/* ── AI Insight modal ── */}
             {aiModalOpen && (
                 <div
-                    className={`fixed z-[9999] w-[480px] rounded-2xl shadow-2xl border overflow-hidden ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-white/20'}`}
+                    className={`fixed z-[9999] w-[480px] max-w-[calc(100vw-2rem)] rounded-2xl shadow-2xl border overflow-hidden ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-white/20'}`}
                     style={{ top: 72, right: 16, ...aiDragStyle }}
                 >
                     {/* Header — draggable */}

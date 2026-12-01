@@ -87,7 +87,8 @@ function App() {
 
 function AuthenticatedApp() {
   const { currentUser, logout } = useAuth();
-  const t = React.useCallback((key) => translations.he[key] || key, []);
+  const savedLang = (typeof localStorage !== 'undefined' && localStorage.getItem('rc_language') === 'en') ? 'en' : 'he';
+  const t = React.useCallback((key) => translations[savedLang]?.[key] || translations.he[key] || key, [savedLang]);
 
   if (!currentUser) {
     return <LoginPage t={t} />;
@@ -897,7 +898,7 @@ function MainApp() {
               {t('appSubtitle')}
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-3">
             <ReminderBell id="reminder-bell" t={t} language={language} isLight={theme === 'light'} activeProfileId={activeProfileId} />
             {settings.aiProvider && (
               <button

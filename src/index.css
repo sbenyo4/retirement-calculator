@@ -171,3 +171,22 @@ input[type="number"] {
         transform: rotate(360deg);
       }
     }
+
+    @keyframes wiggle {
+      0%, 100% { transform: rotate(-12deg); }
+      50% { transform: rotate(12deg); }
+    }
+
+    .animate-wiggle {
+      animation: wiggle 0.9s ease-in-out infinite;
+      transform-origin: top center;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .animate-fade-in {
+      animation: fadeIn 0.2s ease-out;
+    }

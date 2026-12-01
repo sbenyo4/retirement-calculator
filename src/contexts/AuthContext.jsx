@@ -21,9 +21,9 @@ export function AuthProvider({ children }) {
         googleProvider.setCustomParameters({
             prompt: 'select_account'
         });
-        const result = await signInWithPopup(auth, googleProvider);
-        // Every explicit login starts a fresh reminder-popup session.
+        // Every explicit login starts a fresh reminder-popup session before auth state updates.
         resetReminderSession();
+        const result = await signInWithPopup(auth, googleProvider);
 
         return result;
     }

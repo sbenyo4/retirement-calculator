@@ -6,7 +6,9 @@ export function CustomSelect({ value, onChange, options, className = "", disable
     const { theme } = useTheme();
     const isLight = theme === 'light';
     const [isOpen, setIsOpen] = useState(false);
+    const [activeIndex, setActiveIndex] = useState(-1);
     const containerRef = useRef(null);
+    const listRef = useRef(null);
 
     // Close on click outside
     useEffect(() => {
@@ -23,6 +25,13 @@ export function CustomSelect({ value, onChange, options, className = "", disable
         setIsOpen(false);
     }, [value]);
 
+    useEffect(() => {
+        if (isOpen) {
+            const idx = options.findIndex(opt => opt.value === value);
+            setActiveIndex(idx >= 0 ? idx : 0);
+        }
+    }, [isOpen, options, value]);
+
     const selectedOption = options.find(opt => opt.value === value);
 
     const selectOption = (optionValue, event) => {
@@ -30,6 +39,46 @@ export function CustomSelect({ value, onChange, options, className = "", disable
         event?.stopPropagation();
         onChange(optionValue);
         setIsOpen(false);
+    };
+
+    const handleTriggerKeyDown = (event) => {
+        if (disabled || !options.length) return;
+        if (event.key === 'Escape') {
+            if (isOpen) {
+                event.preventDefault();
+                event.stopPropagation();
+                setIsOpen(false);
+            }
+            return;
+        }
+        if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            if (!isOpen) { setIsOpen(true); return; }
+            setActiveIndex(i => {
+                const next = (i + 1) % options.length;
+                listRef.current?.children[next]?.scrollIntoView({ block: 'nearest' });
+                return next;
+            });
+            return;
+        }
+        if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            if (!isOpen) { setIsOpen(true); return; }
+            setActiveIndex(i => {
+                const next = (i - 1 + options.length) % options.length;
+                listRef.current?.children[next]?.scrollIntoView({ block: 'nearest' });
+                return next;
+            });
+            return;
+        }
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            if (!isOpen) {
+                setIsOpen(true);
+            } else if (activeIndex >= 0 && options[activeIndex]) {
+                selectOption(options[activeIndex].value, event);
+            }
+        }
     };
 
     const renderOptionContent = (option) => (
@@ -58,14 +107,16 @@ export function CustomSelect({ value, onChange, options, className = "", disable
             {/* TRIGGER BUTTON */}
             <button
                 type="button"
+                aria-haspopup="listbox"
+                aria-expanded={isOpen}
                 onMouseDown={(event) => {
-                    event.preventDefault();
                     event.stopPropagation();
                 }}
                 onClick={(event) => {
                     event.stopPropagation();
                     if (!disabled) setIsOpen(!isOpen);
                 }}
+                onKeyDown={handleTriggerKeyDown}
                 disabled={disabled}
                 className={`w-full flex items-center justify-between rounded px-2 py-1.5 text-sm transition-all
                     ${bgColor} ${textColor} border ${borderColor}
@@ -74,7 +125,7 @@ export function CustomSelect({ value, onChange, options, className = "", disable
                 `}
             >
                 {renderOptionContent(selectedOption)}
-                <ChevronDown size={14} className={`opacity-70 flex-shrink-0 ml-1 ${isLight ? 'text-gray-500' : 'text-gray-400'}`} />
+                <ChevronDown size={14} className={`opacity-70 flex-shrink-0 ms-1 ${isLight ? 'text-gray-500' : 'text-gray-400'}`} />
             </button>
 
             {/* DROPDOWN LIST */}
@@ -87,10 +138,13 @@ export function CustomSelect({ value, onChange, options, className = "", disable
                     [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-track]:bg-transparent
             ${isLight ? '[&::-webkit-scrollbar-thumb]:bg-gray-300 hover:[&::-webkit-scrollbar-thumb]:bg-gray-400' : '[&::-webkit-scrollbar-thumb]:bg-white/20 hover:[&::-webkit-scrollbar-thumb]:bg-white/30'}
                 `}>
-            <div className="py-1">
-                {options.map((option) => (
+            <div className="py-1" role="listbox" ref={listRef}>
+                {options.map((option, idx) => (
                     <div
                         key={option.value}
+                        role="option"
+                        aria-selected={option.value === value}
+                        onMouseEnter={() => setActiveIndex(idx)}
                         onMouseDown={(event) => selectOption(option.value, event)}
                         onClick={(event) => {
                             event.preventDefault();
@@ -98,7 +152,7 @@ export function CustomSelect({ value, onChange, options, className = "", disable
                         }}
                         className={`px-3 py-2 cursor-pointer transition-colors
                                     ${textColor} ${hoverColor}
-                                    ${option.value === value ? selectedItemBg : ''}
+                                    ${option.value === value ? selectedItemBg : (idx === activeIndex ? (isLight ? 'bg-blue-50' : 'bg-white/10') : '')}
                                 `}
                     >
                         {renderOptionContent(option)}

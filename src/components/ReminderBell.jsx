@@ -191,7 +191,7 @@ export function ReminderBell({ id, t: _t, language, isLight, activeProfileId }) 
                 title={isHe ? 'תזכורות' : 'Reminders'}
             >
                 {hasDue
-                    ? <BellRing size={18} className="animate-[wiggle_1s_ease-in-out_infinite]" />
+                    ? <BellRing size={18} className="animate-wiggle" />
                     : <Bell size={18} />}
                 {visibleDueCount > 0 && (
                     <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-black flex items-center justify-center shadow-sm border border-white/20 pointer-events-none z-10">

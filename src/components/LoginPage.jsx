@@ -28,7 +28,7 @@ export function LoginPage({ t }) {
     }
 
     return (
-        <div className="min-h-screen bg-gradient-to-br from-gray-900 to-blue-900 flex items-center justify-center p-4">
+        <div className="min-h-screen bg-gradient-to-br from-gray-900 to-blue-900 flex items-center justify-center p-4" dir={t('dir') === 'rtl' ? 'rtl' : 'ltr'}>
             <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-8 shadow-2xl max-w-md w-full text-center">
                 <div className="mb-8">
                     <div className="w-20 h-20 bg-blue-500 rounded-full flex items-center justify-center mx-auto mb-4 shadow-lg shadow-blue-500/30">

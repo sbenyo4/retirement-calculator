@@ -437,6 +437,13 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
                     </div>
 
                     {/* Footer */}
+                    {!allEntriesValid && entries.length > 0 && (
+                        <div className={`relative z-10 px-4 py-1.5 text-[11px] font-medium border-t ${isLight ? 'bg-red-50 text-red-600 border-red-100' : 'bg-red-500/10 text-red-300 border-red-500/20'}`}>
+                            {language === 'he'
+                                ? `יש להזין סכום חיובי ושנים בטווח ${retirementYear}–${retirementEndYear} (שנת סיום >= שנת התחלה)`
+                                : `Enter a positive amount and years within ${retirementYear}–${retirementEndYear} (end year >= start year)`}
+                        </div>
+                    )}
                     <div className={`relative z-10 flex items-center justify-between p-4 border-t gap-2 ${isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-white/5'}`}>
                         <button
                             onClick={addEntry}

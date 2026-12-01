@@ -207,6 +207,27 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
         return config.defaultRange[1];
     });
     const [stepSize, setStepSize] = useState(config.step);
+    const [minDraft, setMinDraft] = useState(String(rangeMin));
+    const [maxDraft, setMaxDraft] = useState(String(rangeMax));
+
+    React.useEffect(() => { setMinDraft(String(rangeMin)); }, [rangeMin]);
+    React.useEffect(() => { setMaxDraft(String(rangeMax)); }, [rangeMax]);
+
+    const commitRangeMin = () => {
+        const parsed = parseFloat(minDraft);
+        const upper = Math.max(config.min, rangeMax - stepSize);
+        const clamped = Number.isFinite(parsed) ? Math.min(upper, Math.max(config.min, parsed)) : rangeMin;
+        setRangeMin(clamped);
+        setMinDraft(String(clamped));
+    };
+
+    const commitRangeMax = () => {
+        const parsed = parseFloat(maxDraft);
+        const lower = Math.min(config.max, rangeMin + stepSize);
+        const clamped = Number.isFinite(parsed) ? Math.max(lower, Math.min(config.max, parsed)) : rangeMax;
+        setRangeMax(clamped);
+        setMaxDraft(String(clamped));
+    };
 
     // Update range when parameter type changes
     const handleParameterChange = (newType) => {
@@ -792,8 +813,10 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                             </label>
                             <input
                                 type="number"
-                                value={rangeMin}
-                                onChange={(e) => setRangeMin(Math.max(config.min, parseFloat(e.target.value) || config.min))}
+                                value={minDraft}
+                                onChange={(e) => setMinDraft(e.target.value)}
+                                onBlur={commitRangeMin}
+                                onKeyDown={(e) => { if (e.key === 'Enter') { e.target.blur(); } }}
                                 min={config.min}
                                 max={rangeMax - stepSize}
                                 step={stepSize}
@@ -808,8 +831,10 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                             </label>
                             <input
                                 type="number"
-                                value={rangeMax}
-                                onChange={(e) => setRangeMax(Math.min(config.max, parseFloat(e.target.value) || config.max))}
+                                value={maxDraft}
+                                onChange={(e) => setMaxDraft(e.target.value)}
+                                onBlur={commitRangeMax}
+                                onKeyDown={(e) => { if (e.key === 'Enter') { e.target.blur(); } }}
                                 min={rangeMin + stepSize}
                                 max={config.max}
                                 step={stepSize}

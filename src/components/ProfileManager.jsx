@@ -180,12 +180,57 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         };
     };
 
-    const saveProfile = async () => {
-        if (!newProfileName.trim()) return;
+    const performOverwriteProfile = async (existingProfile) => {
         setSavingAction('save');
         try {
             const { dataToSave, pensionIncomeSources } = buildProfileDataToSave();
-            const newProfile = await onSaveProfile(newProfileName, dataToSave);
+            const updatedProfile = await onUpdateProfile(existingProfile.id, dataToSave);
+            if (onSaveGlobalPension && pensionIncomeSources) {
+                await onSaveGlobalPension(pensionIncomeSources);
+            }
+            setNewProfileName('');
+            setSelectedProfileId(existingProfile.id);
+            setSavedProfileSnapshot({
+                id: existingProfile.id,
+                data: updatedProfile?.data ? normalizeInputs(updatedProfile.data) : dataToSave,
+                aiInsights: updatedProfile?.aiInsights ?? null
+            });
+            if (onProfileLoad) {
+                await onProfileLoad(existingProfile.id);
+            }
+            showMessage(messages.profileUpdated);
+        } catch {
+            showMessage(messages.updateFailed);
+        } finally {
+            setSavingAction(null);
+        }
+    };
+
+    const saveProfile = async () => {
+        const trimmedName = newProfileName.trim();
+        if (!trimmedName) return;
+
+        const existing = profiles.find(p => (p.name || '').trim().toLowerCase() === trimmedName.toLowerCase());
+        if (existing) {
+            setConfirmState({
+                variant: 'warning',
+                title: language === 'he' ? 'החלפת פרופיל קיים' : 'Overwrite Existing Profile',
+                message: language === 'he'
+                    ? `פרופיל בשם "${existing.name}" כבר קיים. להחליף את הנתונים שלו בנתונים הנוכחיים?`
+                    : `A profile named "${existing.name}" already exists. Overwrite it with the current data?`,
+                confirmLabel: language === 'he' ? 'החלף' : 'Overwrite',
+                onConfirm: () => {
+                    setConfirmState(null);
+                    performOverwriteProfile(existing);
+                },
+            });
+            return;
+        }
+
+        setSavingAction('save');
+        try {
+            const { dataToSave, pensionIncomeSources } = buildProfileDataToSave();
+            const newProfile = await onSaveProfile(trimmedName, dataToSave);
             if (!newProfile) {
                 showMessage(messages.saveFailed);
                 return;
@@ -243,8 +288,16 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
     };
 
     const handleRankRename = () => {
-        if (!renameInput.trim()) return;
-        onRenameProfile(selectedProfileId, renameInput);
+        const trimmed = renameInput.trim();
+        if (!trimmed) return;
+        const duplicate = profiles.find(
+            p => p.id !== selectedProfileId && (p.name || '').trim().toLowerCase() === trimmed.toLowerCase()
+        );
+        if (duplicate) {
+            showMessage(language === 'he' ? 'שגיאה: פרופיל בשם זה כבר קיים' : 'Error: Profile name already exists');
+            return;
+        }
+        onRenameProfile(selectedProfileId, trimmed);
         setIsRenaming(false);
         setRenameInput('');
         showMessage(language === 'he' ? 'שם פרופיל שונה!' : 'Profile renamed!');
@@ -434,6 +487,10 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
                                     type="text"
                                     value={renameInput}
                                     onChange={(e) => setRenameInput(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') { e.preventDefault(); handleRankRename(); }
+                                        else if (e.key === 'Escape') { e.preventDefault(); handleCancelRename(); }
+                                    }}
                                     className={`flex-1 rounded-lg py-1.5 px-3 focus:outline-none focus:ring-2 text-sm ${inputClass}`}
                                     autoFocus
                                 />
@@ -485,7 +542,7 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
                                 >
                                     <Upload className="w-4 h-4" />
                                     {hasChanges && (
-                                        <span className="absolute -top-1 -right-1 flex h-3 w-3">
+                                        <span className="absolute -top-1 -end-1 flex h-3 w-3">
                                             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
                                             <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
                                         </span>

@@ -154,7 +154,7 @@ export function ReminderAlert({ language, isLight, sessionKey }) {
                                             className={`p-1.5 rounded-full transition-colors shrink-0 ${isLight ? 'bg-amber-100 text-amber-600 hover:bg-amber-200' : 'bg-amber-500/20 text-amber-400 hover:bg-amber-500/30'}`}
                                             title={isHe ? 'מעבר לפריט' : 'Go to item'}
                                         >
-                                            <ArrowUpRight size={15} />
+                                            <ArrowUpRight size={15} className="rtl:-scale-x-100" />
                                         </button>
                                     )}
                                 </div>
@@ -218,13 +218,13 @@ export function ReminderAlert({ language, isLight, sessionKey }) {
                                         </button>
                                     </div>
                                     <span className="flex items-center justify-center px-3 tabular-nums select-none whitespace-nowrap">
-                                        {snoozeDays}{isHe ? ' יום' : ' day'}
+                                        {snoozeDays}{isHe ? (snoozeDays === 1 ? ' יום' : ' ימים') : (snoozeDays === 1 ? ' day' : ' days')}
                                     </span>
                                     <button
                                         onClick={() => handleSnooze(active.id, active.source)}
                                         className={`px-3 py-2.5 border-l transition-colors active:scale-95 whitespace-nowrap ${isLight ? 'border-slate-200 hover:bg-slate-200' : 'border-white/10 hover:bg-white/10'}`}
                                     >
-                                        {isHe ? 'הזכר' : 'Remind'}
+                                        {snoozeDays === 0 ? (isHe ? 'התעלם' : 'Dismiss') : (isHe ? 'הזכר' : 'Remind')}
                                     </button>
                                 </div>
                             </div>
