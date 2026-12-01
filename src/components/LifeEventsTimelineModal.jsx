@@ -41,7 +41,7 @@ export default function LifeEventsTimelineModal({
     const isLight = theme === 'light';
     useBodyScrollLock(isOpen);
     const classes = useThemeClasses();
-    const { dragStyle, onDragMouseDown } = useDraggable(isOpen);
+    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { onEscape: onClose });
     const currencySymbol = language === 'he' ? '₪' : '$';
     const isRtl = language === 'he';
     const scrollContainerRef = useRef(null);

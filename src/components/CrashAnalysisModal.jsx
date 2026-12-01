@@ -195,7 +195,7 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
         }, 10);
     }, [effectiveInputs]);
 
-    const { dragStyle, onDragMouseDown } = useDraggable(isOpen);
+    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { onEscape: onClose });
     const { dragStyle: detailDragStyle, onDragMouseDown: onDetailDragMouseDown } = useDraggable(selectedYear !== null, { floating: true });
     const { dragStyle: aiDragStyle, onDragMouseDown: onAIDragMouseDown } = useDraggable(aiInsight !== null, { floating: true });
 

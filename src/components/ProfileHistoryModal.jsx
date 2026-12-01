@@ -94,7 +94,7 @@ export default function ProfileHistoryModal({
     const isLight = theme === 'light';
     const he = language === 'he';
     useBodyScrollLock(isOpen);
-    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true });
+    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, onEscape: onClose });
 
     const [activeTab, setActiveTab] = useState('timeline');
     const [entries, setEntries] = useState([]);

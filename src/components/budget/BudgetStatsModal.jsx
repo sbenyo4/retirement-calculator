@@ -53,7 +53,7 @@ export function BudgetStatsModal({
     defaultRetirementModeStartYear,
     retirementEndYear
 }) {
-    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
+    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16, onEscape: onClose });
     const [localShowInflation, setLocalShowInflation] = useState(showInflationProp);
     const [selectedYearIdx, setSelectedYearIdx] = useState(null);
     const [showSavings, setShowSavings] = useState(false);

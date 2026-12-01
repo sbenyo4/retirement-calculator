@@ -51,7 +51,7 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
 
     useEffect(() => {
         const onKeyDown = (e) => {
-            if (e.key === 'Escape') onClose?.();
+            if (e.key === 'Escape' && !e.defaultPrevented) onClose?.();
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);

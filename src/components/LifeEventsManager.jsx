@@ -36,7 +36,7 @@ export default function LifeEventsManager({
     const [showTimelineModal, setShowTimelineModal] = useState(false);
     const [editingEvent, setEditingEvent] = useState(null);
     const [copyingEvent, setCopyingEvent] = useState(null);
-    const { dragStyle: copyDragStyle, overlayStyle: copyOverlayStyle, onDragMouseDown: onCopyDragMouseDown } = useDraggable(Boolean(copyingEvent), { constrainToViewport: true, viewportMargin: 16 });
+    const { dragStyle: copyDragStyle, overlayStyle: copyOverlayStyle, onDragMouseDown: onCopyDragMouseDown } = useDraggable(Boolean(copyingEvent), { constrainToViewport: true, viewportMargin: 16, onEscape: () => { setCopyingEvent(null); setCopySelectedIds([]); setCopyAction('copy'); } });
     const [copyError, setCopyError] = useState(null);
     const [copySelectedIds, setCopySelectedIds] = useState([]);
     const [copyAction, setCopyAction] = useState('copy'); // 'copy' | 'delete'

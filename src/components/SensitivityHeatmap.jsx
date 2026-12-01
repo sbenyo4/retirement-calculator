@@ -26,7 +26,7 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
     const { theme } = useTheme();
     const isLight = theme === 'light';
     const isRTL = language === 'he';
-    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
+    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16, onEscape: onClose });
 
     // Local state for "What-If" scenarios inside the modal
     const [localInputs, setLocalInputs] = useState(inputs);
@@ -180,6 +180,10 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
                             <div className="flex items-center gap-1.5" title="< 0.5M">
                                 <div className={`w-3 h-3 rounded ${isLight ? 'bg-emerald-100' : 'bg-emerald-900'}`}></div>
                                 <span className="text-[10px] font-medium opacity-80">{t('surplusLow')}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5" title={isRTL ? 'גירעון' : 'Deficit'}>
+                                <div className={`w-3 h-3 rounded ${isLight ? 'bg-red-400' : 'bg-red-900/80'}`}></div>
+                                <span className="text-[10px] font-medium opacity-80">{isRTL ? 'גירעון' : 'Deficit'}</span>
                             </div>
                         </div>
                     </div>
@@ -482,7 +486,7 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
                         className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-600' : 'hover:bg-white/10 text-gray-300'}`}
                         title={t('heatmapLowerReturn')}
                     >
-                        <ChevronLeft size={16} />
+                        {isRTL ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
                         <span className="hidden md:inline text-[10px] md:text-xs font-medium">{t('heatmapLowerReturn')}</span>
                     </button>
                     <span className={`text-[10px] md:text-xs font-medium ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
@@ -494,7 +498,7 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
                         title={t('heatmapHigherReturn')}
                     >
                         <span className="hidden md:inline text-[10px] md:text-xs font-medium">{t('heatmapHigherReturn')}</span>
-                        <ChevronRight size={16} />
+                        {isRTL ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
                     </button>
                 </div>
             </div >

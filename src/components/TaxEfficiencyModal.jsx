@@ -11,15 +11,8 @@ export default function TaxEfficiencyModal({ isOpen, onClose, inputs, results, l
     const { theme } = useTheme();
     const isLight = theme === 'light';
     const isHe = language === 'he';
-    const { dragStyle, onDragMouseDown } = useDraggable(isOpen);
+    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { onEscape: onClose });
     useBodyScrollLock(isOpen);
-
-    useEffect(() => {
-        if (!isOpen) return;
-        const onKeyDown = (e) => { if (e.key === 'Escape') onClose?.(); };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, [isOpen, onClose]);
 
     const fmt = (v) => formatCurrencyUtil(Math.round(v || 0), language);
 

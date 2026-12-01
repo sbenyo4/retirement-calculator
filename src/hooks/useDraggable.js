@@ -25,10 +25,12 @@ export function useDraggable(isOpen, options = {}) {
     }
     const [pos, setPos] = useState({ x: 0, y: 0 });
     const [zIndex, setZIndex] = useState(topZ);
-    const posRef    = useRef({ x: 0, y: 0 });
-    const dragging  = useRef(false);
-    const origin    = useRef({ x: 0, y: 0 });
-    const boundsRef = useRef(null);
+    const posRef      = useRef({ x: 0, y: 0 });
+    const dragging    = useRef(false);
+    const origin      = useRef({ x: 0, y: 0 });
+    const boundsRef   = useRef(null);
+    const onEscapeRef = useRef(options.onEscape);
+    onEscapeRef.current = options.onEscape;
 
     // Reset to center, claim top z-index, and track active modal stack
     useEffect(() => {
@@ -43,7 +45,18 @@ export function useDraggable(isOpen, options = {}) {
             const existingIdx = activeStack.indexOf(id);
             if (existingIdx !== -1) activeStack.splice(existingIdx, 1);
             activeStack.push(id);
+            const onKeyDown = (e) => {
+                if (e.key !== 'Escape' || e.defaultPrevented) return;
+                if (activeStack.length > 0 && activeStack[activeStack.length - 1] !== id) return;
+                if (onEscapeRef.current) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onEscapeRef.current();
+                }
+            };
+            window.addEventListener('keydown', onKeyDown);
             return () => {
+                window.removeEventListener('keydown', onKeyDown);
                 const idx = activeStack.indexOf(id);
                 if (idx !== -1) activeStack.splice(idx, 1);
             };

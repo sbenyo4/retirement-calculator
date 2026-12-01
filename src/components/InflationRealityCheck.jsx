@@ -33,7 +33,7 @@ export function InflationModal({ isOpen, onClose, t, language }) {
     const { theme } = useTheme();
     const isLight = theme === 'light';
     const isRTL = language === 'he';
-    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
+    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16, onEscape: onClose });
 
     // Local State
     const [rate, setRate] = useState(2.5);

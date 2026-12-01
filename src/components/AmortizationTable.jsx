@@ -23,7 +23,7 @@ export function AmortizationTableModal({ isOpen, onClose, history, t, language }
     // Fallback: check document class if context theme is undefined
     const theme = themeContext?.theme || (document.documentElement.classList.contains('light') ? 'light' : 'dark');
     const isLight = theme === 'light';
-    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
+    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16, onEscape: onClose });
 
     if (!isOpen || !history || history.length === 0) return null;
 
@@ -50,7 +50,7 @@ export function AmortizationTableModal({ isOpen, onClose, history, t, language }
 
         return {
             age: point.age,
-            year: new Date().getFullYear() + idx,
+            year: point.calendarYear ?? (new Date().getFullYear() + idx),
             balance: point.balance,
             contribution: contribution,
             withdrawal: withdrawal,
@@ -111,14 +111,14 @@ export function AmortizationTableModal({ isOpen, onClose, history, t, language }
                 {/* Table Content - Direction inverted on container to control scrollbar side as requested */}
                 {/* Hebrew: container LTR (scroll right), table RTL. English: container RTL (scroll left), table LTR */}
                 <div
-                    className="max-h-[70vh] overflow-y-auto custom-scrollbar p-4"
+                    className="max-h-[70vh] overflow-y-auto overflow-x-auto custom-scrollbar px-4 pb-4"
                     dir="ltr"
                 >
                     <table
-                        className={`w-full text-sm ${tableBg} rounded-lg overflow-hidden`}
+                        className={`w-full text-sm ${tableBg} rounded-b-lg`}
                         dir={language === 'he' ? 'rtl' : 'ltr'}
                     >
-                        <thead className={tableHeaderBg}>
+                        <thead className={`sticky top-0 z-10 ${tableHeaderBg}`}>
                             <tr>
                                 <th className={`p-3 text-center text-xs font-semibold ${subTextColor}`}>{t('age') || 'Age'}</th>
                                 <th className={`p-3 text-center text-xs font-semibold ${subTextColor}`}>{t('year') || 'Year'}</th>
@@ -191,7 +191,7 @@ export function AmortizationTable({ history, t, language }) {
 
         return {
             age: point.age,
-            year: new Date().getFullYear() + idx,
+            year: point.calendarYear ?? (new Date().getFullYear() + idx),
             balance: point.balance,
             contribution: contribution,
             withdrawal: withdrawal,

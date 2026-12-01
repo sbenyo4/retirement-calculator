@@ -42,20 +42,8 @@ export default function SafeBucketAmountModal({
     const { theme } = useTheme();
     const isLight = theme === 'light';
     const isHe = language === 'he';
-    const { dragStyle, onDragMouseDown } = useDraggable(isOpen);
+    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { onEscape: () => { onCancel?.(); onClose(); } });
     useBodyScrollLock(isOpen);
-
-    useEffect(() => {
-        if (!isOpen) return;
-        const onKeyDown = (e) => {
-            if (e.key === 'Escape') {
-                onCancel?.();
-                onClose();
-            }
-        };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, [isOpen, onCancel, onClose]);
 
     const retirementStartYear = useMemo(() => getRetirementStartYear(inputs), [inputs]);
     const hasEditedRef = useRef(false);

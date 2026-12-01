@@ -71,7 +71,7 @@ export default function InputForm({
     const [showCapitalPreservationBtn, setShowCapitalPreservationBtn] = useState(false);
     const [showApiKey, setShowApiKey] = useState(false);
     const [promptText, setPromptText] = useState(null);
-    const { dragStyle: promptDragStyle, overlayStyle: promptOverlayStyle, onDragMouseDown: onPromptDragMouseDown } = useDraggable(Boolean(promptText), { constrainToViewport: true, viewportMargin: 16 });
+    const { dragStyle: promptDragStyle, overlayStyle: promptOverlayStyle, onDragMouseDown: onPromptDragMouseDown } = useDraggable(Boolean(promptText), { constrainToViewport: true, viewportMargin: 16, onEscape: () => setPromptText(null) });
     const [showAdditionalIncome, setShowAdditionalIncome] = useState(false);
     const [showIncomeSchedule, setShowIncomeSchedule] = useState(false);
     const [showVariableRates, setShowVariableRates] = useState(false);

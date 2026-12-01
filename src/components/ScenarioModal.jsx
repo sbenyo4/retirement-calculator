@@ -13,18 +13,6 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
     const isLight = theme === 'light';
     useBodyScrollLock(isOpen);
 
-    useEffect(() => {
-        if (!isOpen) return;
-        const onKeyDown = (e) => {
-            if (e.key === 'Escape') {
-                onCancel?.();
-                onClose();
-            }
-        };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, [isOpen, onCancel, onClose]);
-
     const currentYear = new Date().getFullYear();
     const defaultStartYear = useMemo(() => {
         const projected = getProjectedYear(inputs.retirementStartAge, inputs.currentAge, inputs.birthdate, inputs.manualAge);
@@ -176,7 +164,7 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
         scenario: { type: 'crash', startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket, historicalRates }
     }), [inputs, startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket, historicalRates]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(isOpen);
+    const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(isOpen, { onEscape: () => { onCancel?.(); onClose(); } });
 
     if (!isOpen) return null;
 

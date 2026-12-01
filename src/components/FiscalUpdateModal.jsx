@@ -31,7 +31,7 @@ export function FiscalUpdateModal({
     const { theme } = useTheme();
     const isLight = theme === 'light';
     useBodyScrollLock(isOpen);
-    const { dragStyle, onDragMouseDown } = useDraggable(isOpen);
+    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { onEscape: onClose });
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const [proposedParameters, setProposedParameters] = useState(null);

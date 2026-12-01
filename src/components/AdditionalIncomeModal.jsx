@@ -13,7 +13,7 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
     const isLight = theme === 'light';
     const isRTL = language === 'he';
     useBodyScrollLock(isOpen);
-    const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(isOpen);
+    const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(isOpen, { onEscape: () => handleCancel() });
 
     const [entries, setEntries] = useState([]);
     const syncedRef = useRef(false);

@@ -905,7 +905,7 @@ function CurrentAssetForm({ source, projectedSource, currentAge, defaultReturnRa
 }
 
 function SourceStatsModal({ source, sources = [], currentAge, defaultStartAge, defaultReturnRate, language, isLight, onSelectSource, onClose }) {
-    const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(true, { constrainToViewport: true });
+    const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(true, { constrainToViewport: true, onEscape: onClose });
     const formatCurrency = (val) => formatCurrencyUtil(val, language);
     // Compute each source's own effective target age — falls back to global only when the source has no explicit startAge
     const effectiveStartAge = parseFloat(source.startAge) || defaultStartAge;
@@ -1526,7 +1526,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
 
     const { theme } = useTheme();
     const isLight = theme === 'light';
-    const { dragStyle, onDragMouseDown } = useDraggable(true);
+    const { dragStyle, onDragMouseDown } = useDraggable(true, { onEscape: () => { if (showBracketTable) setShowBracketTable(false); else onClose(); } });
     const [showFiscalModal, setShowFiscalModal] = useState(false);
     const [showBracketTable, setShowBracketTable] = useState(false);
     const [aiInsight, setAiInsight] = useState(null);

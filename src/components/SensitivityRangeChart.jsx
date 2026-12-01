@@ -151,7 +151,7 @@ export function SensitivityRangeButton({ onClick, t }) {
 export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, aiProvider, aiModel, apiKeyOverride }) {
     const { theme } = useTheme();
     const isLight = theme === 'light';
-    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
+    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16, onEscape: onClose });
     const [aiInsights, setAiInsights] = useState({}); // keyed by parameterType
     const [isLoadingAI, setIsLoadingAI] = useState(false);
     const [aiError, setAiError] = useState(null);

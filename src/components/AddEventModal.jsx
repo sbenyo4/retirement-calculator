@@ -43,7 +43,7 @@ export default function AddEventModal({
     const { theme } = useTheme();
     const isLight = theme === 'light';
     const classes = useThemeClasses();
-    const { dragStyle, onDragMouseDown } = useDraggable(true);
+    const { dragStyle, onDragMouseDown } = useDraggable(true, { onEscape: onCancel });
     const currency = language === 'he' ? '₪' : '$';
     const currentYear = new Date().getFullYear();
     const currentMonth = new Date().getMonth() + 1;

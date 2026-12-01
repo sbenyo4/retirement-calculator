@@ -27,7 +27,7 @@ export function FixedVarModal({
     retirementEndYear,
     getResolvedItemsForYear
 }) {
-    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
+    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16, onEscape: onClose });
     const [selectedYear, setSelectedYear] = useState(CURRENT_YEAR);
     const [showLocations, setShowLocations] = useState(false);
 

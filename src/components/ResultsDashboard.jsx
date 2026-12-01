@@ -687,7 +687,16 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             },
             y: {
                 grid: { color: isLight ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.1)' },
-                ticks: { color: isLight ? '#475569' : '#9ca3af', callback: (val) => (val / 1000) + 'k' }
+                ticks: {
+                    color: isLight ? '#475569' : '#9ca3af',
+                    callback: (val) => {
+                        const abs = Math.abs(val);
+                        const sign = val < 0 ? '-' : '';
+                        if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(abs % 1_000_000 === 0 ? 0 : 1)}M`;
+                        if (abs >= 1_000) return `${sign}${Math.round(abs / 1_000)}K`;
+                        return `${sign}${Math.round(abs)}`;
+                    }
+                }
             }
         },
         interaction: {

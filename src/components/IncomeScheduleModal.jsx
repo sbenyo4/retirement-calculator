@@ -8,7 +8,7 @@ import { getProjectedAgeDate } from '../utils/dateUtils';
 export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, language, currency, startYear, endYear }) {
     const { theme } = useTheme();
     const isLight = theme === 'light';
-    const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
+    const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16, onEscape: onClose });
     const isHe = language === 'he';
     const baseIncome = parseFloat(inputs.monthlyNetIncomeDesired) || 0;
     const sourceOverrides = useMemo(() => (
