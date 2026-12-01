@@ -22,12 +22,27 @@ export function selectLastProfileInputData(lastProfile, session) {
     return lastProfile.data;
 }
 
+const serializeSessionInputs = (rawInputs) => {
+    const {
+        pensionIncomeSources: _ps,
+        pensionInterestRate: _interestRate,
+        pensionAIInsight: _ai,
+        pensionMaslekaSummary: _ms,
+        pensionOfficialRetirementAge: _officialAge,
+        pensionManagerInsuranceAge: _managerAge,
+        ...inputsToSave
+    } = rawInputs;
+    const normalized = normalizeInputs(inputsToSave);
+    return { normalized, serialized: JSON.stringify(normalized) };
+};
+
 export function useRetirementData() {
     const { currentUser } = useAuth();
     const uid = currentUser?.uid;
 
     const [inputs, setInputs] = useState(() => normalizeInputs({}));
     const [inputsLoaded, setInputsLoaded] = useState(false);
+    const lastSavedInputsRef = useRef(null);
 
     // Load data from Firestore on mount / user change
     useEffect(() => {
@@ -137,6 +152,7 @@ export function useRetirementData() {
 
                 if (cancelled) return;
 
+                lastSavedInputsRef.current = serializeSessionInputs(baseInputs).serialized;
                 setInputs(baseInputs);
                 setInputsLoaded(true);
             } catch (err) {
@@ -152,7 +168,6 @@ export function useRetirementData() {
     // Auto-save the session whenever inputs change (after initial load).
     // This ensures unsaved changes (e.g. income schedule edits) survive login
     // even if the user never clicks "Update Profile".
-    const lastSavedInputsRef = useRef(null);
     useEffect(() => {
         if (!uid || !inputsLoaded) return;
 
@@ -160,17 +175,7 @@ export function useRetirementData() {
         const timer = setTimeout(async () => {
             if (!uid) return;
             try {
-                const {
-                    pensionIncomeSources: _ps,
-                    pensionInterestRate: _interestRate,
-                    pensionAIInsight: _ai,
-                    pensionMaslekaSummary: _ms,
-                    pensionOfficialRetirementAge: _officialAge,
-                    pensionManagerInsuranceAge: _managerAge,
-                    ...inputsToSave
-                } = inputs;
-                const normalized = normalizeInputs(inputsToSave);
-                const serialized = JSON.stringify(normalized);
+                const { normalized, serialized } = serializeSessionInputs(inputs);
                 if (lastSavedInputsRef.current === serialized) return;
                 lastSavedInputsRef.current = serialized;
                 await setCurrentSession(uid, normalized);

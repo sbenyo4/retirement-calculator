@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useDeferredValue, useCallback } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useDraggable } from '../hooks/useDraggable';
 import { calculateRetirementProjection } from '../utils/calculator';
@@ -30,6 +30,8 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
 
     // Local state for "What-If" scenarios inside the modal
     const [localInputs, setLocalInputs] = useState(inputs);
+    const deferredLocalInputs = useDeferredValue(localInputs);
+    const handleReset = useCallback(() => setLocalInputs(inputs), [inputs]);
 
     // Bucket Mode State
     const [activeRateType, setActiveRateType] = useState('annualReturnRate');
@@ -193,10 +195,10 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
                     <div className="p-2 md:p-4 overflow-y-auto custom-scrollbar scrollbar-right flex-1 min-h-0 relative z-10">
                         <SensitivityHeatmapGrid
                             key={`grid-${activeRateType}`} // Force re-mount on type change to reset offsets
-                            inputs={localInputs}
+                            inputs={deferredLocalInputs}
                             originalInputs={inputs}
                             activeRateType={activeRateType}
-                            onReset={() => setLocalInputs(inputs)}
+                            onReset={handleReset}
                             t={t}
                             language={language}
                             isLight={isLight}
@@ -208,7 +210,7 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
             );
 }
 
-            function SensitivityHeatmapGrid({inputs, originalInputs, activeRateType = 'annualReturnRate', onReset, t, language, isLight}) {
+const SensitivityHeatmapGrid = React.memo(function SensitivityHeatmapGrid({inputs, originalInputs, activeRateType = 'annualReturnRate', onReset, t, language, isLight}) {
     // Configuration
     const xSteps = 7; // Number of columns (Interest Rate)
             const ySteps = 7; // Number of rows (Income)
@@ -503,4 +505,4 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
                 </div>
             </div >
             );
-}
+});

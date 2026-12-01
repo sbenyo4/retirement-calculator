@@ -1,10 +1,10 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   esbuild: {
-    drop: process.env.NODE_ENV === 'production' ? ['console', 'debugger'] : [],
+    drop: mode === 'production' ? ['console', 'debugger'] : [],
   },
   build: {
     rollupOptions: {
@@ -17,7 +17,7 @@ export default defineConfig({
             if (id.includes('firebase') || id.includes('@firebase')) {
               return 'vendor-firebase';
             }
-            if (id.includes('react-dom')) {
+            if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
               return 'vendor-react';
             }
           }
@@ -35,4 +35,4 @@ export default defineConfig({
       exclude: ['node_modules/', 'src/test/']
     }
   }
-})
+}))

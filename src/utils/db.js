@@ -129,11 +129,20 @@ function profileHistoryRef(uid, profileId, versionId) {
 
 // ─── Settings ──────────────────────────────────────────────────────
 
+const inFlightUserSettings = new Map();
+
 export async function getUserSettings(uid) {
-    return dbCall(async () => {
+    if (inFlightUserSettings.has(uid)) {
+        return inFlightUserSettings.get(uid);
+    }
+    const promise = dbCall(async () => {
         const snap = await getDoc(settingsRef(uid));
         return snap.exists() ? snap.data() : null;
-    }, 'getUserSettings');
+    }, 'getUserSettings').finally(() => {
+        inFlightUserSettings.delete(uid);
+    });
+    inFlightUserSettings.set(uid, promise);
+    return promise;
 }
 
 export async function setUserSettings(uid, data) {

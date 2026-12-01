@@ -62,7 +62,7 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         return [];
     }, [currentInputs?.pensionIncomeSources]);
 
-    const stripComputedFields = (data) => {
+    const stripComputedFields = useCallback((data) => {
         if (!data) return null;
         // eslint-disable-next-line no-unused-vars
         const {
@@ -136,13 +136,15 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         }
         
         return rest;
-    };
+    }, []);
     
+    const hasNormalizedCurrent = Boolean(normalizedCurrent);
+
     // Track background updates from Firebase without overwriting the active form.
     // Loading a profile is an explicit user action; passive snapshots must not
     // roll back unsaved UI state during profile updates.
     useEffect(() => {
-        if (!selectedProfileId || !profiles || !normalizedCurrent) return;
+        if (!selectedProfileId || !profiles || !hasNormalizedCurrent) return;
 
         const dbProfile = profiles.find(p => p.id === selectedProfileId);
         if (!dbProfile || !dbProfile.data) return;
@@ -161,7 +163,7 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         if (isDbUpdated) {
             setLastKnownDbSnapshot({ id: selectedProfileId, data: currentDbData });
         }
-    }, [profiles, selectedProfileId, normalizedCurrent, lastKnownDbSnapshot]);
+    }, [profiles, selectedProfileId, hasNormalizedCurrent, lastKnownDbSnapshot, stripComputedFields]);
 
     const buildProfileDataToSave = () => {
         // Strip all global-pension fields — these live in the pension document, not the profile.
@@ -443,19 +445,21 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
     // Determine hasChanges dynamically from the database profile
     // This perfectly handles external updates (like event copying) and ignores App.jsx's 
     // internal race conditions, because we just check if our current layout matches the db.
-    let hasChanges = false;
-    if (selectedProfileId && profiles && normalizedCurrent) {
+    const dbStripped = useMemo(() => {
+        if (!selectedProfileId || !profiles) return null;
         const dbProfile = profiles.find(p => p.id === selectedProfileId);
-        if (dbProfile && dbProfile.data) {
-            const baselineData = savedProfileSnapshot?.id === selectedProfileId
-                ? savedProfileSnapshot.data
-                : dbProfile.data;
-            const dbDataNormalized = normalizeInputs(baselineData);
-            const normStripped = stripComputedFields(normalizedCurrent);
-            const dbStripped = stripComputedFields(dbDataNormalized);
-            hasChanges = !deepEqual(normStripped, dbStripped);
-        }
-    }
+        if (!dbProfile || !dbProfile.data) return null;
+        const baselineData = savedProfileSnapshot?.id === selectedProfileId
+            ? savedProfileSnapshot.data
+            : dbProfile.data;
+        return stripComputedFields(normalizeInputs(baselineData));
+    }, [selectedProfileId, profiles, savedProfileSnapshot, stripComputedFields]);
+
+    const hasChanges = useMemo(() => {
+        if (!dbStripped || !normalizedCurrent) return false;
+        const normStripped = stripComputedFields(normalizedCurrent);
+        return !deepEqual(normStripped, dbStripped);
+    }, [dbStripped, normalizedCurrent, stripComputedFields]);
 
     return (
         <div className="mb-2">

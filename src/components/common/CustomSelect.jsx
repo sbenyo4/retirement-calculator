@@ -10,8 +10,9 @@ export function CustomSelect({ value, onChange, options, className = "", disable
     const containerRef = useRef(null);
     const listRef = useRef(null);
 
-    // Close on click outside
+    // Close on click outside (only listen while dropdown is open)
     useEffect(() => {
+        if (!isOpen) return;
         function handleClickOutside(event) {
             if (containerRef.current && !containerRef.current.contains(event.target)) {
                 setIsOpen(false);
@@ -19,7 +20,7 @@ export function CustomSelect({ value, onChange, options, className = "", disable
         }
         document.addEventListener("mousedown", handleClickOutside);
         return () => document.removeEventListener("mousedown", handleClickOutside);
-    }, []);
+    }, [isOpen]);
 
     useEffect(() => {
         setIsOpen(false);

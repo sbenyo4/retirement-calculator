@@ -15,8 +15,9 @@ export function useSimulationWorker() {
     // Single-entry cache: avoids re-running expensive simulations (e.g. Monte Carlo)
     // when called with identical inputs (React Strict Mode, defensive against future refactors).
     const cacheRef = useRef({ key: null, result: null });
+    const workerErrorsRef = useRef(0);
 
-    useEffect(() => {
+    const createWorker = useCallback(() => {
         try {
             const worker = new Worker(
                 new URL('../workers/simulation.worker.js', import.meta.url),
@@ -43,6 +44,8 @@ export function useSimulationWorker() {
 
             worker.onerror = (e) => {
                 console.error('Simulation worker error:', e);
+                workerErrorsRef.current += 1;
+                try { worker.terminate(); } catch { /* ignore */ }
                 workerRef.current = null;
                 // Flush any in-flight callbacks so callers don't hang forever
                 const errorMessage = e?.message || 'Worker error';
@@ -57,9 +60,21 @@ export function useSimulationWorker() {
             };
 
             workerRef.current = worker;
+            return worker;
         } catch {
             workerRef.current = null;
+            return null;
         }
+    }, []);
+
+    const getWorker = useCallback(() => {
+        if (workerRef.current) return workerRef.current;
+        if (workerErrorsRef.current >= 2) return null;
+        return createWorker();
+    }, [createWorker]);
+
+    useEffect(() => {
+        createWorker();
 
         return () => {
             if (workerRef.current) {
@@ -69,7 +84,7 @@ export function useSimulationWorker() {
             simCallbackRef.current = null;
             projCallbackRef.current = null;
         };
-    }, []);
+    }, [createWorker]);
 
     const stripNonCalcFields = (inputs) => {
         if (!inputs || typeof inputs !== 'object') return inputs;
@@ -93,9 +108,10 @@ export function useSimulationWorker() {
             onResult(result);
         };
 
-        if (workerRef.current) {
+        const worker = getWorker();
+        if (worker) {
             simCallbackRef.current = { requestId: currentRequestId, onResult: handleResult, onError };
-            workerRef.current.postMessage({ requestId: currentRequestId, inputs: calcInputs, simulationType });
+            worker.postMessage({ requestId: currentRequestId, inputs: calcInputs, simulationType });
         } else {
             try {
                 const result = calculateSimulation(calcInputs, simulationType);
@@ -104,15 +120,16 @@ export function useSimulationWorker() {
                 onError(err.message);
             }
         }
-    }, []);
+    }, [getWorker]);
 
     const runProjection = useCallback((inputs, onResult, onError) => {
         const calcInputs = stripNonCalcFields(inputs);
         const currentRequestId = ++requestIdRef.current;
 
-        if (workerRef.current) {
+        const worker = getWorker();
+        if (worker) {
             projCallbackRef.current = { requestId: currentRequestId, onResult, onError };
-            workerRef.current.postMessage({ requestId: currentRequestId, type: 'projection', inputs: calcInputs });
+            worker.postMessage({ requestId: currentRequestId, type: 'projection', inputs: calcInputs });
         } else {
             try {
                 const result = runProjectionWithGoalSeek(calcInputs);
@@ -121,7 +138,7 @@ export function useSimulationWorker() {
                 onError(err.message);
             }
         }
-    }, []);
+    }, [getWorker]);
 
     return { runSimulation, runProjection };
 }

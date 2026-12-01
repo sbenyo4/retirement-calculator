@@ -161,14 +161,18 @@ export function useAppSettings() {
     // Load settings from Firestore on mount
     useEffect(() => {
         if (!uid) {
+            loadedRef.current = false;
             setSettingsLoaded(false);
             return;
         }
+        let cancelled = false;
         // Hide alerts immediately while we load the real settings for this uid.
+        loadedRef.current = false;
         setSettingsLoaded(false);
         isInitialLoad.current = true;
 
         getUserSettings(uid).then(dbSettings => {
+            if (cancelled) return;
             if (dbSettings) {
                 dispatch({ type: SETTINGS_ACTIONS.LOAD_FROM_DB, payload: dbSettings });
                 // isInitialLoad stays true — the save effect will clear it
@@ -181,14 +185,17 @@ export function useAppSettings() {
             loadedRef.current = true;
             setSettingsLoaded(true);
         }).catch(err => {
+            if (cancelled) return;
             console.error('Error loading settings from Firestore:', err);
             loadedRef.current = true;
             isInitialLoad.current = false;
             setSettingsLoaded(true);
         });
+
+        return () => { cancelled = true; };
     }, [uid]);
 
-    // Persist settings to Firestore when they change
+    // Persist settings to Firestore when they change (debounced to avoid per-keystroke writes)
     useEffect(() => {
         if (!uid || !loadedRef.current) return;
 
@@ -219,9 +226,13 @@ export function useAppSettings() {
             dataToSave.fiscalParameters = settings.fiscalParameters;
         }
 
-        setUserSettings(uid, dataToSave).catch(err => {
-            console.error('Error saving settings to Firestore:', err);
-        });
+        const timer = setTimeout(() => {
+            setUserSettings(uid, dataToSave).catch(err => {
+                console.error('Error saving settings to Firestore:', err);
+            });
+        }, 500);
+
+        return () => clearTimeout(timer);
     }, [
         settings.aiProvider,
         settings.aiModel,

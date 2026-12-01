@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { getRateLimitData, setRateLimitData } from '../utils/db';
 
 // Rate limit configuration
@@ -18,12 +18,19 @@ export function useRateLimit(userId) {
     const [isLimited, setIsLimited] = useState(false);
     const [timeUntilReset, setTimeUntilReset] = useState(null);
     const [loaded, setLoaded] = useState(false);
+    const isDirtyRef = useRef(false);
 
     // Load usage data from Firestore
     useEffect(() => {
+        isDirtyRef.current = false;
+        setLoaded(false);
+        setUsageData(null);
         if (!userId) return;
 
+        let cancelled = false;
+
         getRateLimitData(userId).then(data => {
+            if (cancelled) return;
             // Clean old data (older than 7 days)
             const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
             if (data.calls) {
@@ -34,15 +41,19 @@ export function useRateLimit(userId) {
             setUsageData(data);
             setLoaded(true);
         }).catch(err => {
+            if (cancelled) return;
             console.error('Error loading rate limit data:', err);
             setUsageData({ calls: [] });
             setLoaded(true);
         });
+
+        return () => { cancelled = true; };
     }, [userId]);
 
-    // Save usage data to Firestore when it changes
+    // Save usage data to Firestore only when mutated locally
     useEffect(() => {
-        if (usageData && loaded && userId) {
+        if (usageData && loaded && userId && isDirtyRef.current) {
+            isDirtyRef.current = false;
             setRateLimitData(userId, usageData).catch(err => {
                 console.error('Error saving rate limit data:', err);
             });
@@ -111,6 +122,7 @@ export function useRateLimit(userId) {
      * Record a new AI call
      */
     const recordCall = useCallback((provider, model) => {
+        isDirtyRef.current = true;
         setUsageData(prev => {
             const base = prev ?? { calls: [] };
             return {
@@ -145,6 +157,7 @@ export function useRateLimit(userId) {
      * Reset usage data
      */
     const resetUsage = useCallback(() => {
+        isDirtyRef.current = true;
         setUsageData({ calls: [] });
     }, []);
 

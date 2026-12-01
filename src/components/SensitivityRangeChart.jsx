@@ -19,6 +19,9 @@ import { findGoalSeekResultForTargetEndBalance } from '../utils/calculators/goal
 import { X, Sparkles, Loader2, ChevronDown, ChevronUp, AlertCircle, WifiOff, KeyRound, CreditCard, FileX } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
 import { getRangeAIInsights, getGlobalRangeAIInsights, classifyAiError } from '../utils/ai-insights';
+import { formatCurrency } from '../utils/formatters';
+
+const RANGE_PLUGINS = [ChartDataLabels];
 
 ChartJS.register(
     CategoryScale,
@@ -163,6 +166,18 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
     const [globalPanelCollapsed, setGlobalPanelCollapsed] = useState(false);
     const aiAbortRef = useRef(null);
     const globalAbortRef = useRef(null);
+
+    React.useEffect(() => {
+        if (!isOpen) {
+            aiAbortRef.current?.abort();
+            globalAbortRef.current?.abort();
+        }
+    }, [isOpen]);
+
+    React.useEffect(() => () => {
+        aiAbortRef.current?.abort();
+        globalAbortRef.current?.abort();
+    }, []);
     const aiCacheRef = useRef({}); // keyed by parameterType
     const globalCacheRef = useRef(null);
     const [parameterType, setParameterType] = useState(() => {
@@ -525,7 +540,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
     }, [rangeResults]);
 
     // Chart options
-    const options = {
+    const options = useMemo(() => ({
         responsive: true,
         maintainAspectRatio: false,
         layout: {
@@ -541,11 +556,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                 callbacks: {
                     label: (context) => {
                         const value = context.parsed.y;
-                        const formatted = new Intl.NumberFormat(language === 'he' ? 'he-IL' : 'en-US', {
-                            style: 'currency',
-                            currency: language === 'he' ? 'ILS' : 'USD',
-                            maximumFractionDigits: 0
-                        }).format(value);
+                        const formatted = formatCurrency(value, language);
                         const labelText = parameterType === PARAMETER_TYPES.TARGET_END_BALANCE
                             ? (t('requiredWithdrawal') || 'Required Withdrawal')
                             : (t('balanceAtEndShort') || 'End Balance');
@@ -605,7 +616,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                 }
             }
         }
-    };
+    }), [language, parameterType, rangeResults, t, theme]);
 
     const parameterOptions = inputs.enableBuckets ? [
         { value: PARAMETER_TYPES.ACCUMULATION_RATE, label: t('accumulationRate') || 'Accumulation Rate' },
@@ -903,7 +914,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
 
                     {/* Chart */}
                     <div className="h-72">
-                        <Bar data={chartData} options={options} plugins={[ChartDataLabels]} />
+                        <Bar data={chartData} options={options} plugins={RANGE_PLUGINS} />
                     </div>
 
                     {/* Per-param AI Panel */}

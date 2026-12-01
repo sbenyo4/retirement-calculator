@@ -27,13 +27,20 @@ const FETCH_TIMEOUT_MS = 15_000;
 async function fetchPage(url, signal) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    const combinedSignal = signal || controller.signal;
+    const onExternalAbort = () => controller.abort();
+    if (signal) {
+        if (signal.aborted) {
+            controller.abort();
+        } else {
+            signal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+    }
 
     try {
         const errors = [];
         for (const proxy of PROXIES) {
             try {
-                const res = await fetch(proxy(url), { signal: combinedSignal });
+                const res = await fetch(proxy(url), { signal: controller.signal });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const text = await res.text();
                 if (text.length < 500) throw new Error('Response too short - likely blocked');
@@ -45,6 +52,7 @@ async function fetchPage(url, signal) {
         throw new Error(errors.join(' / '));
     } finally {
         clearTimeout(timer);
+        if (signal) signal.removeEventListener('abort', onExternalAbort);
     }
 }
 

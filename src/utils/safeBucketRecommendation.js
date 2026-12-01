@@ -75,6 +75,7 @@ export function computeDualCurve({
 
     const stressScenario = stressPreset ? buildCrashScenario(stressPreset, retirementStartYear) : null;
     const points = [];
+    let fastOpts = null;
 
     for (const yrs of yearStops) {
         const isMax = Math.abs(yrs - roundedMax) <= 0.05;
@@ -88,7 +89,11 @@ export function computeDualCurve({
                 bucketSafeWeakOrder: weakOrder,
                 bucketSafeRefill: refill,
                 bucketSafeRefillTaxable: refillTaxable,
-            });
+            }, null, fastOpts);
+
+            if (!fastOpts && normalProj?._accumResult) {
+                fastOpts = { precomputedAccum: normalProj._accumResult, skipValidation: true, skipNI: true };
+            }
 
             let stressEnd = normalProj?.balanceAtEnd || 0;
             let stressRanOut = normalProj?.ranOutAtAge ?? null;
@@ -103,7 +108,7 @@ export function computeDualCurve({
                     bucketSafeWeakOrder: weakOrder,
                     bucketSafeRefill: refill,
                     bucketSafeRefillTaxable: refillTaxable,
-                });
+                }, null, fastOpts);
                 stressEnd = stressProj?.balanceAtEnd || 0;
                 stressRanOut = stressProj?.ranOutAtAge ?? null;
             }
@@ -214,6 +219,7 @@ export function evaluateResilienceMatrix({
     retirementStartYear,
 }) {
     if (!inputs) return [];
+    let fastOpts = null;
 
     return HISTORICAL_CRASH_PRESETS.map((preset) => {
         const scenario = buildCrashScenario(preset, retirementStartYear);
@@ -227,7 +233,10 @@ export function evaluateResilienceMatrix({
                 bucketSafeWeakOrder: weakOrder,
                 bucketSafeRefill: refill,
                 bucketSafeRefillTaxable: refillTaxable,
-            });
+            }, null, fastOpts);
+            if (!fastOpts && curProj?._accumResult) {
+                fastOpts = { precomputedAccum: curProj._accumResult, skipValidation: true, skipNI: true };
+            }
             const zeroProj = calculateRetirementProjection({
                 ...inputs,
                 scenarioEnabled: true,
@@ -237,7 +246,7 @@ export function evaluateResilienceMatrix({
                 bucketSafeWeakOrder: weakOrder,
                 bucketSafeRefill: refill,
                 bucketSafeRefillTaxable: refillTaxable,
-            });
+            }, null, fastOpts);
 
             const endBalance = curProj?.balanceAtEnd || 0;
             const zeroEndBalance = zeroProj?.balanceAtEnd || 0;
@@ -304,6 +313,7 @@ export function computeCrashTimingSweep({
     if (years.length === 0) return null;
 
     let normalEnd = 0;
+    let fastOpts = null;
     try {
         const normProj = calculateRetirementProjection({
             ...inputs,
@@ -315,6 +325,9 @@ export function computeCrashTimingSweep({
             bucketSafeRefillTaxable: refillTaxable,
         });
         normalEnd = normProj?.balanceAtEnd || 0;
+        if (normProj?._accumResult) {
+            fastOpts = { precomputedAccum: normProj._accumResult, skipValidation: true, skipNI: true };
+        }
     } catch {
         normalEnd = 0;
     }
@@ -332,7 +345,7 @@ export function computeCrashTimingSweep({
                 bucketSafeWeakOrder: weakOrder,
                 bucketSafeRefill: refill,
                 bucketSafeRefillTaxable: refillTaxable,
-            });
+            }, null, fastOpts);
             const zeroProj = calculateRetirementProjection({
                 ...inputs,
                 scenarioEnabled: true,
@@ -342,7 +355,7 @@ export function computeCrashTimingSweep({
                 bucketSafeWeakOrder: weakOrder,
                 bucketSafeRefill: refill,
                 bucketSafeRefillTaxable: refillTaxable,
-            });
+            }, null, fastOpts);
             const curEnd = curProj?.balanceAtEnd || 0;
             const zeroEnd = zeroProj?.balanceAtEnd || 0;
             points.push({

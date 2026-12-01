@@ -189,43 +189,61 @@ export default function SafeBucketAmountModal({
         });
     }, [debouncedCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const comparison = useMemo(() => {
+    const autoProjMemo = useMemo(() => {
         if (!isOpen || !baseInputs) return null;
         try {
-            const commonBucketOpts = {
+            return calculateRetirementProjection({
+                ...baseInputs,
+                bucketSafeAmount: null,
                 bucketSafeDrawMode: drawMode,
                 bucketSafeWeakOrder: weakOrder,
                 bucketSafeRefill: refillEnabled,
                 bucketSafeRefillTaxable: refillTaxable,
-            };
-            const autoProj = calculateRetirementProjection({ ...baseInputs, bucketSafeAmount: null, ...commonBucketOpts });
-            const curProj = effectiveCustomValue === null
-                ? autoProj
-                : calculateRetirementProjection({ ...baseInputs, bucketSafeAmount: effectiveCustomValue, ...commonBucketOpts });
-
-            const retBal = curProj?.balanceAtRetirement || 0;
-            const autoReq = autoProj?.safeBucketAutoRequired || 0;
-            const safeBal = effectiveCustomValue === null
-                ? Math.min(retBal, autoReq)
-                : Math.min(retBal, effectiveCustomValue);
-            const surplusBal = Math.max(0, retBal - safeBal);
-            const approxYears = yearsForAmount(safeBal);
-
-            return {
-                retBal,
-                autoReq,
-                safeBal,
-                surplusBal,
-                approxYears,
-                endBalance: curProj?.balanceAtEnd || 0,
-                autoEndBalance: autoProj?.balanceAtEnd || 0,
-                deltaEnd: (curProj?.balanceAtEnd || 0) - (autoProj?.balanceAtEnd || 0),
-                ranOutAtAge: curProj?.ranOutAtAge ?? null,
-            };
+            });
         } catch {
             return null;
         }
-    }, [isOpen, baseInputs, effectiveCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, yearsForAmount]);
+    }, [isOpen, baseInputs, drawMode, weakOrder, refillEnabled, refillTaxable]);
+
+    const curProjMemo = useMemo(() => {
+        if (!isOpen || !baseInputs) return null;
+        if (debouncedCustomValue === null) return autoProjMemo;
+        try {
+            return calculateRetirementProjection({
+                ...baseInputs,
+                bucketSafeAmount: debouncedCustomValue,
+                bucketSafeDrawMode: drawMode,
+                bucketSafeWeakOrder: weakOrder,
+                bucketSafeRefill: refillEnabled,
+                bucketSafeRefillTaxable: refillTaxable,
+            });
+        } catch {
+            return null;
+        }
+    }, [isOpen, baseInputs, autoProjMemo, debouncedCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable]);
+
+    const comparison = useMemo(() => {
+        if (!isOpen || !baseInputs || !autoProjMemo || !curProjMemo) return null;
+        const retBal = curProjMemo.balanceAtRetirement || 0;
+        const autoReq = autoProjMemo.safeBucketAutoRequired || 0;
+        const safeBal = effectiveCustomValue === null
+            ? Math.min(retBal, autoReq)
+            : Math.min(retBal, effectiveCustomValue);
+        const surplusBal = Math.max(0, retBal - safeBal);
+        const approxYears = yearsForAmount(safeBal);
+
+        return {
+            retBal,
+            autoReq,
+            safeBal,
+            surplusBal,
+            approxYears,
+            endBalance: curProjMemo.balanceAtEnd || 0,
+            autoEndBalance: autoProjMemo.balanceAtEnd || 0,
+            deltaEnd: (curProjMemo.balanceAtEnd || 0) - (autoProjMemo.balanceAtEnd || 0),
+            ranOutAtAge: curProjMemo.ranOutAtAge ?? null,
+        };
+    }, [isOpen, baseInputs, autoProjMemo, curProjMemo, effectiveCustomValue, yearsForAmount]);
 
     // Dual-curve data: Normal Market vs Stress Crash as a function of Safe Bucket years
     const curvePoints = useMemo(() => {

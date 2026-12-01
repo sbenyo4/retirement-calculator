@@ -41,10 +41,33 @@ export const TIP_META = {
 export const WORLD_ATLAS_URL = 'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json';
 let _worldCache = null;
 let _worldPromise = null;
+let _countryFeatureMap = null;
 export function loadWorld() {
     if (_worldCache) return Promise.resolve(_worldCache);
-    if (!_worldPromise) _worldPromise = fetch(WORLD_ATLAS_URL).then(r => r.json()).then(d => { _worldCache = d; return d; });
+    if (!_worldPromise) {
+        _worldPromise = fetch(WORLD_ATLAS_URL)
+            .then(r => {
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                return r.json();
+            })
+            .then(d => {
+                _worldCache = d;
+                return d;
+            })
+            .catch(err => {
+                _worldPromise = null;
+                throw err;
+            });
+    }
     return _worldPromise;
+}
+
+function getCountryFeature(world, numericId) {
+    if (!_countryFeatureMap) {
+        const countries = topoFeature(world, world.objects.countries);
+        _countryFeatureMap = new Map(countries.features.map(f => [String(f.id), f]));
+    }
+    return _countryFeatureMap.get(numericId) || null;
 }
 
 export const ALPHA2_TO_NUMERIC = {
@@ -76,8 +99,7 @@ export function CountryShape({ code, size = 36, isLight }) {
         let cancelled = false;
         loadWorld().then(world => {
             if (cancelled) return;
-            const countries = topoFeature(world, world.objects.countries);
-            const geo = countries.features.find(f => String(f.id) === numericId);
+            const geo = getCountryFeature(world, numericId);
             if (!geo) return;
             const projection = geoMercator().fitExtent([[2, 2], [size - 2, size - 2]], geo);
             const d = d3GeoPath().projection(projection)(geo);

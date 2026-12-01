@@ -133,6 +133,10 @@ export function calculateSimulation(inputs, type) {
         const accumulationYears = uniqueYearsForRange(1, monthsToRetirement);
         const retirementYears = uniqueYearsForRange(monthsToRetirement + 1, monthsToRetirement + monthsInRetirement);
 
+        // Run the standard calculation once up-front to validate inputs and build the base structure
+        const baseResult = calculateRetirementProjection(baseInputs);
+        const fastOpts = { skipValidation: true, skipNI: true };
+
         for (let i = 0; i < iterations; i++) {
             // Generate year-by-year returns for accumulation and retirement phases
             const accumReturns = generateYearlyReturns(meanReturn, volatility, accumulationYears.length);
@@ -172,7 +176,7 @@ export function calculateSimulation(inputs, type) {
 
             // Run through the real pipeline with randomized rates
             // This accounts for life events, bucket strategy, realistic tax, and pension sources
-            const simResult = calculateRetirementProjection(simInputs);
+            const simResult = calculateRetirementProjection(simInputs, null, fastOpts);
             results.push(simResult);
         }
 
@@ -185,9 +189,6 @@ export function calculateSimulation(inputs, type) {
         const p25 = results[Math.floor(iterations * 0.25)];
         const median = results[Math.floor(iterations * 0.5)];
         const p75 = results[Math.floor(iterations * 0.75)];
-
-        // Also run the standard calculation to get full result structure
-        const baseResult = calculateRetirementProjection(baseInputs);
 
         // Merge median simulation results consistently (history, surplus, withdrawals, tax)
         const sanitizedMedian = {

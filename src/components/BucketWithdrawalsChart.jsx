@@ -317,6 +317,8 @@ export default function BucketWithdrawalsChart({
         },
     }), [rows, view, isHe, isLight]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    const chartPlugins = useMemo(() => [crashHighlightPlugin], [crashHighlightPlugin]);
+
     if (rows.length === 0) return null;
 
     const hoveredRow = hoveredIdx !== null ? rows[hoveredIdx] : null;
@@ -450,7 +452,7 @@ export default function BucketWithdrawalsChart({
 
             {/* Stacked Bar Chart */}
             <div className={`h-44 ${onSelectCrashYear ? 'cursor-pointer' : ''}`}>
-                <Bar data={chartData} options={chartOptions} plugins={[crashHighlightPlugin]} />
+                <Bar data={chartData} options={chartOptions} plugins={chartPlugins} />
             </div>
         </div>
     );

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 
 let topZ = 10000;
 let nextInstanceId = 1;
@@ -75,34 +75,18 @@ export function useDraggable(isOpen, options = {}) {
         };
     }, [options.constrainToViewport, options.viewportMargin]);
 
-    // Attach mousemove / mouseup to document once — never recreated
+    const dragCleanupRef = useRef(null);
+
+    // Clean up any active drag listeners on unmount or when modal closes
     useEffect(() => {
-        let rafId = null;
-        const onMove = (e) => {
-            if (!dragging.current) return;
-            const p = {
-                x: e.clientX - origin.current.x,
-                y: e.clientY - origin.current.y,
-            };
-            posRef.current = clampPos(p);
-            if (rafId) return;
-            rafId = requestAnimationFrame(() => {
-                rafId = null;
-                setPos({ ...posRef.current });
-            });
-        };
-        const onUp = () => {
-            dragging.current = false;
-            if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-        };
-        document.addEventListener('mousemove', onMove);
-        document.addEventListener('mouseup',   onUp);
-        return () => {
-            document.removeEventListener('mousemove', onMove);
-            document.removeEventListener('mouseup',   onUp);
-            if (rafId) cancelAnimationFrame(rafId);
-        };
-    }, [clampPos]);
+        if (!isOpen) {
+            dragCleanupRef.current?.();
+        }
+    }, [isOpen]);
+
+    useEffect(() => () => {
+        dragCleanupRef.current?.();
+    }, []);
 
     const bringToFront = useCallback(() => {
         if (!isFloating && activeStack.length > 0 && activeStack[activeStack.length - 1] !== instanceIdRef.current) {
@@ -129,16 +113,45 @@ export function useDraggable(isOpen, options = {}) {
             const rect = modal.getBoundingClientRect();
             boundsRef.current = { width: rect.width, height: rect.height };
         }
+        dragCleanupRef.current?.();
         dragging.current = true;
         origin.current = {
             x: e.clientX - posRef.current.x,
             y: e.clientY - posRef.current.y,
         };
-    }, [bringToFront, isFloating]);
+
+        let rafId = null;
+        const onMove = (ev) => {
+            if (!dragging.current) return;
+            const p = {
+                x: ev.clientX - origin.current.x,
+                y: ev.clientY - origin.current.y,
+            };
+            posRef.current = clampPos(p);
+            if (rafId) return;
+            rafId = requestAnimationFrame(() => {
+                rafId = null;
+                setPos({ ...posRef.current });
+            });
+        };
+        const cleanup = () => {
+            dragging.current = false;
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', cleanup);
+            if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+            dragCleanupRef.current = null;
+        };
+        dragCleanupRef.current = cleanup;
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', cleanup);
+    }, [bringToFront, isFloating, clampPos]);
+
+    const dragStyle = useMemo(() => ({ transform: `translate(${pos.x}px, ${pos.y}px)` }), [pos.x, pos.y]);
+    const overlayStyle = useMemo(() => ({ zIndex }), [zIndex]);
 
     return {
-        dragStyle:    { transform: `translate(${pos.x}px, ${pos.y}px)` },
-        overlayStyle: { zIndex },
+        dragStyle,
+        overlayStyle,
         bringToFront,
         onDragMouseDown,
     };
