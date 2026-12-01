@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useDraggable } from '../hooks/useDraggable';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { X, BarChart2, TrendingDown, TrendingUp, Plus, Trash2, Info, Sparkles, Loader2 } from 'lucide-react';
@@ -195,8 +196,8 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
     }, [effectiveInputs]);
 
     const { dragStyle, onDragMouseDown } = useDraggable(isOpen);
-    const { dragStyle: detailDragStyle, onDragMouseDown: onDetailDragMouseDown } = useDraggable(selectedYear !== null);
-    const { dragStyle: aiDragStyle, onDragMouseDown: onAIDragMouseDown } = useDraggable(aiInsight !== null);
+    const { dragStyle: detailDragStyle, onDragMouseDown: onDetailDragMouseDown } = useDraggable(selectedYear !== null, { floating: true });
+    const { dragStyle: aiDragStyle, onDragMouseDown: onAIDragMouseDown } = useDraggable(aiInsight !== null, { floating: true });
 
     // Reset when closed
     useEffect(() => {
@@ -574,7 +575,7 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
 
     if (!isOpen) return null;
 
-    return (
+    return createPortal(
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100000] p-4">
             <div
                 className={`relative w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-gray-300 text-gray-900' : 'ring-1 ring-white/30 text-white'
@@ -1085,6 +1086,7 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
                                             </div>
                                         </div>
             )}
-                                    </div>
+                                    </div>,
+                                    document.body
                                 );
 }

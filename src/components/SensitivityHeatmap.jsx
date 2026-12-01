@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
+import { useDraggable } from '../hooks/useDraggable';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { applyChartScenarioInput } from '../utils/chartScenarioInputs';
 import { X, ExternalLink, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, RotateCcw, BarChart3, ShieldCheck, Gem } from 'lucide-react';
@@ -25,6 +26,7 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
     const { theme } = useTheme();
     const isLight = theme === 'light';
     const isRTL = language === 'he';
+    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
 
     // Local state for "What-If" scenarios inside the modal
     const [localInputs, setLocalInputs] = useState(inputs);
@@ -59,8 +61,8 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
     };
 
     return createPortal(
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200" dir={isRTL ? 'rtl' : 'ltr'}>
-            <div className={`relative w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col rounded-2xl border shadow-2xl animate-in zoom-in-95 duration-200 ${isLight ? 'bg-white border-slate-300 text-slate-800' : 'border-white/30 text-white'}`}>
+        <div className="fixed inset-0 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200" style={overlayStyle} dir={isRTL ? 'rtl' : 'ltr'}>
+            <div data-draggable-modal style={dragStyle} className={`relative w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col rounded-2xl border shadow-2xl animate-in zoom-in-95 duration-200 ${isLight ? 'bg-white border-slate-300 text-slate-800' : 'border-white/30 text-white'}`}>
                 {!isLight && (
                     <>
                         <div className="absolute inset-0 bg-gradient-to-br from-gray-900 to-blue-900" />
@@ -69,7 +71,7 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
                 )}
 
                 {/* Header */}
-                <div className={`flex items-center justify-between p-3 border-b shrink-0 relative z-10 ${isLight ? 'border-slate-300' : 'border-white/10'}`}>
+                <div onMouseDown={onDragMouseDown} className={`flex items-center justify-between p-3 border-b shrink-0 relative z-10 cursor-grab active:cursor-grabbing select-none ${isLight ? 'border-slate-300' : 'border-white/10'}`}>
                     <div>
                         <h2 className="text-lg font-bold flex items-center gap-2">
                             <span>🔥</span>

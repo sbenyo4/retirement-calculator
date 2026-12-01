@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { RefreshCw, Check, X, AlertCircle, Download, Upload, RotateCcw, ChevronDown, KeyRound, Loader2, Lock } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { fetchAllAvailableModels, compareModels } from '../utils/ai-models-fetcher';
@@ -487,12 +488,13 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
         ? { position: 'fixed', left: dragPos.x, top: dragPos.y, transform: 'none', zIndex: 50 }
         : { position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: 50 };
 
-    return (
+    return createPortal(
         <>
         <div className={`fixed inset-0 z-40 ${isLight ? 'bg-black/50' : 'bg-black/70'}`} onClick={onClose} />
         <div
             ref={modalRef}
             style={modalStyle}
+            dir={language === 'he' ? 'rtl' : 'ltr'}
             className={`w-full max-w-3xl max-h-[85vh] flex flex-col rounded-2xl overflow-hidden shadow-2xl ${isLight ? 'bg-white' : 'bg-gray-900 border border-white/20'}`}
         >
                 {/* Header - draggable */}
@@ -1005,7 +1007,8 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
                 onConfirm={confirmRestoreBackup}
                 onCancel={() => setPendingImportParsed(null)}
             />
-        </>
+        </>,
+        document.body
     );
 }
 

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense } from 'react';
+import { createPortal } from 'react-dom';
 import { useTheme } from '../contexts/ThemeContext';
+import { useDraggable } from '../hooks/useDraggable';
 import { getAvailableProviders, getAvailableModels, generatePrompt } from '../utils/ai-calculator';
 import { calculateAgeFromDate, getProjectedYear as getProjectedYearUtil } from '../utils/dateUtils';
 import { generateBalancedVariableRates, computeAverageRate } from '../utils/variableRatesUtils';
@@ -69,6 +71,7 @@ export default function InputForm({
     const [showCapitalPreservationBtn, setShowCapitalPreservationBtn] = useState(false);
     const [showApiKey, setShowApiKey] = useState(false);
     const [promptText, setPromptText] = useState(null);
+    const { dragStyle: promptDragStyle, overlayStyle: promptOverlayStyle, onDragMouseDown: onPromptDragMouseDown } = useDraggable(Boolean(promptText), { constrainToViewport: true, viewportMargin: 16 });
     const [showAdditionalIncome, setShowAdditionalIncome] = useState(false);
     const [showIncomeSchedule, setShowIncomeSchedule] = useState(false);
     const [showVariableRates, setShowVariableRates] = useState(false);
@@ -1178,10 +1181,10 @@ export default function InputForm({
                     />
 
                     {/* Prompt Preview Overlay */}
-                    {promptText && (
-                        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => setPromptText(null)}>
-                            <div className={`relative w-full max-w-lg mx-4 rounded-xl overflow-hidden shadow-2xl border max-h-[70vh] flex flex-col ${isLight ? 'bg-white border-gray-200' : 'bg-gray-900 border-white/20'}`} onClick={e => e.stopPropagation()}>
-                                <div className={`flex items-center justify-between p-3 border-b ${isLight ? 'border-gray-200' : 'border-white/10'}`}>
+                    {promptText && createPortal(
+                        <div className="fixed inset-0 flex items-center justify-center bg-black/50 backdrop-blur-sm" style={promptOverlayStyle} dir={language === 'he' ? 'rtl' : 'ltr'} onClick={() => setPromptText(null)}>
+                            <div data-draggable-modal style={promptDragStyle} className={`relative w-full max-w-lg mx-4 rounded-xl overflow-hidden shadow-2xl border max-h-[70vh] flex flex-col ${isLight ? 'bg-white border-gray-200' : 'bg-gray-900 border-white/20'}`} onClick={e => e.stopPropagation()}>
+                                <div onMouseDown={onPromptDragMouseDown} className={`flex items-center justify-between p-3 border-b cursor-grab active:cursor-grabbing select-none ${isLight ? 'border-gray-200' : 'border-white/10'}`}>
                                     <span className={`text-sm font-bold ${isLight ? 'text-gray-900' : 'text-white'}`}>AI Prompt</span>
                                     <button onClick={() => setPromptText(null)} className={`p-1 rounded-lg transition-colors ${isLight ? 'hover:bg-gray-100' : 'hover:bg-white/10'}`}>
                                         <X size={16} className={isLight ? 'text-gray-500' : 'text-gray-400'} />
@@ -1189,7 +1192,8 @@ export default function InputForm({
                                 </div>
                                 <pre className={`p-3 text-xs overflow-auto custom-scrollbar scrollbar-right flex-1 whitespace-pre-wrap font-mono ${isLight ? 'text-gray-700' : 'text-gray-300'}`}>{promptText}</pre>
                             </div>
-                        </div>
+                        </div>,
+                        document.body
                     )}
                 </div>
             );

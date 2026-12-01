@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { logger } from '../utils/logger';
 import { useDraggable } from '../hooks/useDraggable';
 import { useDebouncedValue } from '../hooks/useDebounce';
@@ -488,7 +489,7 @@ const handleSave = () => {
 
 if (!isOpen) return null;
 
-return (
+return createPortal(
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[99999] p-4" onClick={onCancel ?? onClose}>
         <div
             className={`rounded-2xl w-full max-w-sm h-[640px] shadow-xl flex flex-col relative overflow-hidden ${isLight ? 'bg-white text-slate-900 ring-1 ring-gray-300' : 'text-white ring-1 ring-white/30'}`}
@@ -827,6 +828,7 @@ return (
                 </button>
             </div>
         </div>
-    </div >
+    </div>,
+    document.body
 );
 }

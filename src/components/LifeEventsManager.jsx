@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useThemeClasses } from '../hooks/useThemeClasses';
+import { useDraggable } from '../hooks/useDraggable';
 import { EVENT_TYPES } from '../constants';
 import { Calendar, Plus, Edit2, Trash2, ToggleLeft, ToggleRight, TrendingUp, TrendingDown, DollarSign, BarChart3, ChevronUp, ChevronDown, Copy, Bell } from 'lucide-react';
 import AddEventModal from './AddEventModal';
@@ -34,6 +36,7 @@ export default function LifeEventsManager({
     const [showTimelineModal, setShowTimelineModal] = useState(false);
     const [editingEvent, setEditingEvent] = useState(null);
     const [copyingEvent, setCopyingEvent] = useState(null);
+    const { dragStyle: copyDragStyle, overlayStyle: copyOverlayStyle, onDragMouseDown: onCopyDragMouseDown } = useDraggable(Boolean(copyingEvent), { constrainToViewport: true, viewportMargin: 16 });
     const [copyError, setCopyError] = useState(null);
     const [copySelectedIds, setCopySelectedIds] = useState([]);
     const [copyAction, setCopyAction] = useState('copy'); // 'copy' | 'delete'
@@ -494,9 +497,9 @@ export default function LifeEventsManager({
                 const toggleAll = () => setCopySelectedIds(allSelected ? [] : eligibleProfiles.map(p => p.id));
                 const toggleOne = (id) => setCopySelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
                 const isDelete = copyAction === 'delete';
-                return (
-                    <div className="fixed inset-0 bg-black/60 z-[10000] flex items-center justify-center backdrop-blur-sm" onClick={() => { setCopyingEvent(null); setCopySelectedIds([]); setCopyAction('copy'); }}>
-                        <div className={`relative overflow-hidden w-full max-w-sm rounded-xl shadow-2xl border ${classes.isLight ? 'bg-white border-gray-200' : 'border-white/20'}`} onClick={e => e.stopPropagation()} dir={language === 'he' ? 'rtl' : 'ltr'}>
+                return createPortal(
+                    <div className="fixed inset-0 bg-black/60 flex items-center justify-center backdrop-blur-sm" style={copyOverlayStyle} onClick={() => { setCopyingEvent(null); setCopySelectedIds([]); setCopyAction('copy'); }}>
+                        <div data-draggable-modal style={copyDragStyle} className={`relative overflow-hidden w-full max-w-sm rounded-xl shadow-2xl border ${classes.isLight ? 'bg-white border-gray-200' : 'border-white/20'}`} onClick={e => e.stopPropagation()} dir={language === 'he' ? 'rtl' : 'ltr'}>
                             {!classes.isLight && (
                                 <>
                                     <div className="absolute inset-0 bg-gradient-to-br from-slate-900 to-indigo-950" />
@@ -505,7 +508,7 @@ export default function LifeEventsManager({
                             )}
                             <div className="relative z-10 flex flex-col p-5">
                                 {/* Event summary */}
-                                <div className={`p-3 rounded-xl mb-4 ${classes.isLight ? 'bg-gray-50 border border-gray-100' : 'bg-black/20 border border-white/10'}`}>
+                                <div onMouseDown={onCopyDragMouseDown} className={`p-3 rounded-xl mb-4 cursor-grab active:cursor-grabbing select-none ${classes.isLight ? 'bg-gray-50 border border-gray-100' : 'bg-black/20 border border-white/10'}`}>
                                     <p className={`text-sm font-bold ${classes.headerLabel}`}>{copyingEvent.description || getEventTypeLabel(copyingEvent.type)}</p>
                                     <p className={`text-sm mt-1 ${classes.isLight ? 'text-blue-600' : 'text-blue-400'} font-bold`}>{formatAmount(copyingEvent)}</p>
                                 </div>
@@ -568,7 +571,8 @@ export default function LifeEventsManager({
                                 </div>
                             </div>
                         </div>
-                    </div>
+                    </div>,
+                    document.body
                 );
             })()}
         </div >

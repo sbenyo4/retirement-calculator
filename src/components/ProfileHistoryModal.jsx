@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { X, History, Trash2, RotateCcw, TrendingUp, Clock, Loader2, Pencil, Check, Plus } from 'lucide-react';
 import { Line } from 'react-chartjs-2';
 import {
@@ -567,7 +568,7 @@ export default function ProfileHistoryModal({
             : (isLight ? 'text-gray-600 hover:bg-gray-200' : 'text-gray-300 hover:bg-white/10')
         }`;
 
-    return (
+    return createPortal(
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100000] p-4">
             <div
                 data-draggable-modal
@@ -952,6 +953,7 @@ export default function ProfileHistoryModal({
                     onConfirm={() => confirmState?.onConfirm?.()}
                     onCancel={() => setConfirmState(null)}
                 />
-            </div>
+            </div>,
+            document.body
             );
 }

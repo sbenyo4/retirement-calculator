@@ -2,6 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { X, Table } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
+import { useDraggable } from '../hooks/useDraggable';
 
 // Button to open the amortization table modal
 export function AmortizationTableButton({ onClick, t }) {
@@ -22,6 +23,7 @@ export function AmortizationTableModal({ isOpen, onClose, history, t, language }
     // Fallback: check document class if context theme is undefined
     const theme = themeContext?.theme || (document.documentElement.classList.contains('light') ? 'light' : 'dark');
     const isLight = theme === 'light';
+    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
 
     if (!isOpen || !history || history.length === 0) return null;
 
@@ -83,7 +85,7 @@ export function AmortizationTableModal({ isOpen, onClose, history, t, language }
     };
 
     return createPortal(
-        <div className="fixed inset-0 flex items-center justify-center p-4" style={{ zIndex: 50000 }}>
+        <div className="fixed inset-0 flex items-center justify-center p-4" style={overlayStyle} dir={language === 'he' ? 'rtl' : 'ltr'}>
             {/* Backdrop */}
             <div
                 className="absolute inset-0 backdrop-blur-md bg-black/50"
@@ -91,9 +93,9 @@ export function AmortizationTableModal({ isOpen, onClose, history, t, language }
             />
 
             {/* Modal */}
-            <div className={`relative ${modalBg} border ${borderColor} rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden`}>
+            <div data-draggable-modal style={dragStyle} className={`relative ${modalBg} border ${borderColor} rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden`}>
                 {/* Header */}
-                <div className={`flex items-center justify-between p-4 border-b ${headerBorder}`}>
+                <div onMouseDown={onDragMouseDown} className={`flex items-center justify-between p-4 border-b cursor-grab active:cursor-grabbing select-none ${headerBorder}`}>
                     <h2 className={`text-lg font-bold ${textColor}`}>
                         📊 {t('showYearlyProgress') || 'Year-by-Year Progress'}
                     </h2>

@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 
 let topZ = 10000;
+let nextInstanceId = 1;
+const activeStack = [];
 
 /**
  * Makes a modal draggable from its header.
@@ -13,8 +15,14 @@ let topZ = 10000;
  *   // Call bringToFront() on overlay mousedown to promote this window
  *
  * Position resets to center whenever isOpen changes to true.
+ * When nested modals are open, only the topmost non-floating modal can be dragged.
  */
 export function useDraggable(isOpen, options = {}) {
+    const isFloating = Boolean(options.floating);
+    const instanceIdRef = useRef(null);
+    if (instanceIdRef.current === null) {
+        instanceIdRef.current = nextInstanceId++;
+    }
     const [pos, setPos] = useState({ x: 0, y: 0 });
     const [zIndex, setZIndex] = useState(topZ);
     const posRef    = useRef({ x: 0, y: 0 });
@@ -22,16 +30,25 @@ export function useDraggable(isOpen, options = {}) {
     const origin    = useRef({ x: 0, y: 0 });
     const boundsRef = useRef(null);
 
-    // Reset to center and claim top z-index every time the modal opens
+    // Reset to center, claim top z-index, and track active modal stack
     useEffect(() => {
-        if (isOpen) {
-            const zero = { x: 0, y: 0 };
-            setPos(zero);
-            posRef.current = zero;
-            topZ += 1;
-            setZIndex(topZ);
+        if (!isOpen) return;
+        const id = instanceIdRef.current;
+        const zero = { x: 0, y: 0 };
+        setPos(zero);
+        posRef.current = zero;
+        topZ += 1;
+        setZIndex(topZ);
+        if (!isFloating) {
+            const existingIdx = activeStack.indexOf(id);
+            if (existingIdx !== -1) activeStack.splice(existingIdx, 1);
+            activeStack.push(id);
+            return () => {
+                const idx = activeStack.indexOf(id);
+                if (idx !== -1) activeStack.splice(idx, 1);
+            };
         }
-    }, [isOpen]);
+    }, [isOpen, isFloating]);
 
     const clampPos = useCallback((p) => {
         if (!options.constrainToViewport || !boundsRef.current) return p;
@@ -75,16 +92,24 @@ export function useDraggable(isOpen, options = {}) {
     }, [clampPos]);
 
     const bringToFront = useCallback(() => {
+        if (!isFloating && activeStack.length > 0 && activeStack[activeStack.length - 1] !== instanceIdRef.current) {
+            return;
+        }
         topZ += 1;
         setZIndex(topZ);
-    }, []);
+    }, [isFloating]);
 
     const onDragMouseDown = useCallback((e) => {
+        // Don't allow dragging an underlying modal when another modal is open above it
+        if (!isFloating && activeStack.length > 0 && activeStack[activeStack.length - 1] !== instanceIdRef.current) {
+            return;
+        }
         // Don't hijack clicks on interactive elements inside the header
         if (e.target.closest(
             'button, input, select, textarea, a, label, [role="switch"], [role="slider"]'
         )) return;
         e.preventDefault();
+        e.stopPropagation();
         bringToFront();
         const modal = e.currentTarget.closest('[data-draggable-modal]');
         if (modal) {
@@ -96,7 +121,7 @@ export function useDraggable(isOpen, options = {}) {
             x: e.clientX - posRef.current.x,
             y: e.clientY - posRef.current.y,
         };
-    }, [bringToFront]);
+    }, [bringToFront, isFloating]);
 
     return {
         dragStyle:    { transform: `translate(${pos.x}px, ${pos.y}px)` },

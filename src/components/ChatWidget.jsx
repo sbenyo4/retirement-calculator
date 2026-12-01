@@ -44,7 +44,7 @@ export function ChatWidget({ inputs, results, language, aiProvider, aiModel, api
     const [copiedIdx, setCopiedIdx] = useState(null);
 
     // Panel drag
-    const { dragStyle: panelDragStyle, onDragMouseDown: onPanelDragMouseDown } = useDraggable(open);
+    const { dragStyle: panelDragStyle, onDragMouseDown: onPanelDragMouseDown } = useDraggable(open, { floating: true });
 
     const [listening, setListening] = useState(false);
     const [hasSpeech, setHasSpeech] = useState(false);

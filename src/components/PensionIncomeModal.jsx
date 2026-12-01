@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import ReactDOM from 'react-dom';
+import ReactDOM, { createPortal } from 'react-dom';
 import { Bar } from 'react-chartjs-2';
 import {
     Chart as ChartJS,
@@ -2197,9 +2197,9 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
         ? 'bg-white border-slate-200'
         : 'bg-white/5 border-white/10';
 
-    return (
+    return createPortal(
         <>
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4" dir={language === 'he' ? 'rtl' : 'ltr'}>
                 {/* Backdrop */}
                 <div className="absolute inset-0 bg-black/50" onClick={onClose} />
 
@@ -2277,6 +2277,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                     {/* Tooltip via Portal - rendered at body level */}
                                     {showRateTooltip && rateTooltipRef.current && ReactDOM.createPortal(
                                         <div
+                                            dir={language === 'he' ? 'rtl' : 'ltr'}
                                             style={{
                                                 position: 'fixed',
                                                 zIndex: 99999,
@@ -3537,7 +3538,8 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                     </div>
                 )}
             </div>
-        </>
+        </>,
+        document.body
     );
 }
 

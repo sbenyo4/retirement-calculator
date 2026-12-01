@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
@@ -14,7 +15,7 @@ export function IdleWarningModal({ secondsLeft, onStayLoggedIn, language }) {
     const unit = isHe ? 'שניות' : 'seconds';
     const btnLabel = isHe ? 'הישאר מחובר' : 'Stay Logged In';
 
-    return (
+    return createPortal(
         <div className="fixed inset-0 z-[210000] flex items-center justify-center bg-black/60 backdrop-blur-sm">
             <div className={`w-full max-w-sm mx-4 rounded-2xl shadow-2xl p-6 flex flex-col items-center gap-5 ${isLight ? 'bg-white' : 'bg-gray-900 border border-white/20'}`}
                 dir={isHe ? 'rtl' : 'ltr'}
@@ -58,6 +59,7 @@ export function IdleWarningModal({ secondsLeft, onStayLoggedIn, language }) {
                     {btnLabel}
                 </button>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }

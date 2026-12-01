@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
+import { useDraggable } from '../hooks/useDraggable';
 import { createPortal } from 'react-dom';
 import { Coffee, Car, Plane, Ticket, ShoppingCart, Beer, X, Rocket } from 'lucide-react';
 
@@ -32,6 +33,7 @@ export function InflationModal({ isOpen, onClose, t, language }) {
     const { theme } = useTheme();
     const isLight = theme === 'light';
     const isRTL = language === 'he';
+    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
 
     // Local State
     const [rate, setRate] = useState(2.5);
@@ -59,8 +61,8 @@ export function InflationModal({ isOpen, onClose, t, language }) {
     if (!isOpen) return null;
 
     return createPortal(
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200" dir={isRTL ? 'rtl' : 'ltr'}>
-            <div className={`relative w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col rounded-2xl border shadow-2xl animate-in zoom-in-95 duration-200 ${isLight ? 'bg-white border-slate-300 text-slate-800' : 'border-white/30 text-white'}`}>
+        <div className="fixed inset-0 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200" style={overlayStyle} dir={isRTL ? 'rtl' : 'ltr'}>
+            <div data-draggable-modal style={dragStyle} className={`relative w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col rounded-2xl border shadow-2xl animate-in zoom-in-95 duration-200 ${isLight ? 'bg-white border-slate-300 text-slate-800' : 'border-white/30 text-white'}`}>
                 {!isLight && (
                     <>
                         <div className="absolute inset-0 bg-gradient-to-br from-gray-900 to-blue-900" />
@@ -69,7 +71,7 @@ export function InflationModal({ isOpen, onClose, t, language }) {
                 )}
 
                 {/* Header */}
-                <div className={`flex items-center justify-between p-4 border-b shrink-0 relative z-10 ${isLight ? 'border-slate-300' : 'border-white/10'}`}>
+                <div onMouseDown={onDragMouseDown} className={`flex items-center justify-between p-4 border-b shrink-0 relative z-10 cursor-grab active:cursor-grabbing select-none ${isLight ? 'border-slate-300' : 'border-white/10'}`}>
                     <div>
                         <h2 className="text-xl font-bold flex items-center gap-2">
                             <span>🚀</span>

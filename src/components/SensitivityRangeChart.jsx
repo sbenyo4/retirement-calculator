@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useTheme } from '../contexts/ThemeContext';
+import { useDraggable } from '../hooks/useDraggable';
 import { Bar } from 'react-chartjs-2';
 import {
     Chart as ChartJS,
@@ -149,6 +151,7 @@ export function SensitivityRangeButton({ onClick, t }) {
 export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, aiProvider, aiModel, apiKeyOverride }) {
     const { theme } = useTheme();
     const isLight = theme === 'light';
+    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
     const [aiInsights, setAiInsights] = useState({}); // keyed by parameterType
     const [isLoadingAI, setIsLoadingAI] = useState(false);
     const [aiError, setAiError] = useState(null);
@@ -696,8 +699,8 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
     const inputBg = theme === 'light' ? 'bg-white' : 'bg-white/10';
     const inputBorder = theme === 'light' ? 'border-slate-400 shadow-sm' : 'border-white/20';
     const inputText = theme === 'light' ? 'text-gray-900' : 'text-white';
-    return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    return createPortal(
+        <div className="fixed inset-0 flex items-center justify-center p-4" style={overlayStyle} dir={language === 'he' ? 'rtl' : 'ltr'}>
             {/* Backdrop */}
             <div
                 className="absolute inset-0 backdrop-blur-md bg-black/50"
@@ -705,7 +708,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
             />
 
             {/* Modal */}
-            <div className={`relative ${modalBg} border ${borderColor} rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden`}>
+            <div data-draggable-modal style={dragStyle} className={`relative ${modalBg} border ${borderColor} rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden`}>
                 {theme !== 'light' && (
                     <>
                         <div className="absolute inset-0 bg-gradient-to-br from-gray-900 to-blue-900" />
@@ -713,7 +716,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                     </>
                 )}
                 {/* Header */}
-                <div className={`flex flex-col p-4 border-b ${headerBorder} relative z-10 shrink-0`}>
+                <div onMouseDown={onDragMouseDown} className={`flex flex-col p-4 border-b ${headerBorder} relative z-10 shrink-0 cursor-grab active:cursor-grabbing select-none`}>
                     {/* Title row with buttons */}
                     <div className="flex items-center justify-between">
                         <h2 className={`text-lg font-semibold ${titleColor} flex items-center gap-2`}>
@@ -1045,7 +1048,8 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                     )}
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }
 
