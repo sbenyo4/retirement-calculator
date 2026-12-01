@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import { normalizeDateToISO } from './dateUtils.js';
 
 const PRODUCTS_SHEET = 'פרטי המוצרים שלי';
@@ -298,7 +297,8 @@ export function projectMaslekaSummaryToYears(summary, selectedYears) {
     };
 }
 
-export function parseMaslekaWorkbook(arrayBuffer, manualAsOfDate = '') {
+export async function parseMaslekaWorkbook(arrayBuffer, manualAsOfDate = '') {
+    const XLSX = await import('xlsx');
     const workbook = XLSX.read(arrayBuffer, { type: 'array', cellDates: false });
     const sheetName = workbook.SheetNames.find(name => name === PRODUCTS_SHEET) || workbook.SheetNames[0];
     const sheet = workbook.Sheets[sheetName];

@@ -35,8 +35,8 @@ function createWorkbookBuffer() {
 }
 
 describe('parseMaslekaWorkbook', () => {
-    it('summarizes pension, provident, investment provident, and managers insurance', () => {
-        const parsed = parseMaslekaWorkbook(createWorkbookBuffer(), '2026-05-27');
+    it('summarizes pension, provident, investment provident, and managers insurance', async () => {
+        const parsed = await parseMaslekaWorkbook(createWorkbookBuffer(), '2026-05-27');
         const byKey = Object.fromEntries(parsed.categories.map(category => [category.key, category]));
 
         expect(parsed.products).toHaveLength(4);
@@ -48,8 +48,8 @@ describe('parseMaslekaWorkbook', () => {
         expect(parsed.total.monthlyDeposits).toBe(500);
     });
 
-    it('calculates implied no-deposit and with-deposit annual rates', () => {
-        const parsed = addImpliedRatesToMaslekaSummary(parseMaslekaWorkbook(createWorkbookBuffer()), 10);
+    it('calculates implied no-deposit and with-deposit annual rates', async () => {
+        const parsed = addImpliedRatesToMaslekaSummary(await parseMaslekaWorkbook(createWorkbookBuffer()), 10);
         const pension = parsed.categories.find(category => category.key === 'newPensionFunds');
 
         expect(pension.impliedNoDepositRate).toBeCloseTo(4.14, 1);
@@ -57,8 +57,8 @@ describe('parseMaslekaWorkbook', () => {
         expect(parsed.products[0].impliedNoDepositRate).toBeCloseTo(pension.impliedNoDepositRate, 5);
     });
 
-    it('projects retirement balances using a selected number of additional deposit years', () => {
-        const parsed = addImpliedRatesToMaslekaSummary(parseMaslekaWorkbook(createWorkbookBuffer()), 10);
+    it('projects retirement balances using a selected number of additional deposit years', async () => {
+        const parsed = addImpliedRatesToMaslekaSummary(await parseMaslekaWorkbook(createWorkbookBuffer()), 10);
         const projected = projectMaslekaSummaryToYears(parsed, 5);
 
         expect(projected.selectedYearsToRetirement).toBe(5);
@@ -69,8 +69,8 @@ describe('parseMaslekaWorkbook', () => {
         expect(projected.categories[0].projectedWithContribAnnuity).toBeGreaterThan(0);
     });
 
-    it('uses zero additional deposit years as stopping deposits today', () => {
-        const parsed = addImpliedRatesToMaslekaSummary(parseMaslekaWorkbook(createWorkbookBuffer()), 10);
+    it('uses zero additional deposit years as stopping deposits today', async () => {
+        const parsed = addImpliedRatesToMaslekaSummary(await parseMaslekaWorkbook(createWorkbookBuffer()), 10);
         const projected = projectMaslekaSummaryToYears(parsed, 0);
 
         expect(projected.selectedYearsToRetirement).toBe(0);
@@ -80,8 +80,8 @@ describe('parseMaslekaWorkbook', () => {
         expect(projected.total.projectedWithContribAnnuity).toBe(parsed.total.projectedNoContribAnnuity);
     });
 
-    it('also recalculates the target year instead of returning raw file values', () => {
-        const parsed = addImpliedRatesToMaslekaSummary(parseMaslekaWorkbook(createWorkbookBuffer()), 10);
+    it('also recalculates the target year instead of returning raw file values', async () => {
+        const parsed = addImpliedRatesToMaslekaSummary(await parseMaslekaWorkbook(createWorkbookBuffer()), 10);
         const projected = projectMaslekaSummaryToYears(parsed, 10);
 
         expect(projected.total.selectedDepositYears).toBe(10);

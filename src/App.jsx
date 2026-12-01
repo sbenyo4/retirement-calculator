@@ -3,7 +3,6 @@ import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense, sta
 import InputForm from './components/InputForm';
 // ResultsDashboard is lazy-loaded below with ModelsManager
 import { ProfileManager } from './components/ProfileManager';
-import { calculateRetirementWithAI } from './utils/ai-calculator';
 import { getAvailableModels } from './config/ai-models';
 import { translations } from './utils/translations';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -12,11 +11,8 @@ import { UserMenu } from './components/UserMenu';
 import { ThemeToggle } from './components/ThemeToggle';
 import { LoginPage } from './components/LoginPage';
 import { PinGate } from './components/PinGate';
-import { ScreenLockOverlay } from './components/ScreenLockOverlay';
 import { ZoomToggle } from './components/ZoomToggle';
 import ErrorBoundary from './components/common/ErrorBoundary';
-import { IdleWarningModal } from './components/IdleWarningModal';
-import { ChatWidget } from './components/ChatWidget';
 import CommandPalette from './components/CommandPalette';
 import { useIdleTimer } from './hooks/useIdleTimer';
 import { useScreenLockTimer } from './hooks/useScreenLockTimer';
@@ -27,6 +23,9 @@ const ResultsDashboard = React.lazy(() => import('./components/ResultsDashboard'
 const ModelsManager = React.lazy(() => import('./components/ModelsManager').then(m => ({ default: m.ModelsManager })));
 const RetirementChecklist = React.lazy(() => import('./components/RetirementChecklist'));
 const ProfileHistoryModal = React.lazy(() => import('./components/ProfileHistoryModal'));
+const ChatWidget = React.lazy(() => import('./components/ChatWidget').then(m => ({ default: m.ChatWidget })));
+const ScreenLockOverlay = React.lazy(() => import('./components/ScreenLockOverlay').then(m => ({ default: m.ScreenLockOverlay })));
+const IdleWarningModal = React.lazy(() => import('./components/IdleWarningModal').then(m => ({ default: m.IdleWarningModal })));
 
 // Preload ResultsDashboard chunk on first user interaction
 let _preloaded = false;
@@ -47,7 +46,6 @@ import { normalizeInputs } from './utils/profileUtils';
 import { runProjectionWithGoalSeek } from './utils/calculators/goalSeek';
 import { WITHDRAWAL_STRATEGIES } from './constants';
 import { getUserSettings } from './utils/db';
-import { importFullAccountBackup } from './utils/backupUtils';
 import { Settings, AlertTriangle, Info, X, MessageCircle, ChevronLeft, ChevronRight } from 'lucide-react';
 import { ReminderBell } from './components/ReminderBell';
 import { ReminderAlert } from './components/ReminderAlert';
@@ -153,6 +151,8 @@ function MainApp() {
   const [hasCompletedInitialLoad, setHasCompletedInitialLoad] = useState(false);
 
   const [chatOpen, setChatOpen] = useState(false);
+  const chatMountedRef = useRef(false);
+  if (chatOpen) chatMountedRef.current = true;
   const [triggeredSmartAlerts, setTriggeredSmartAlerts] = useState([]);
 
   // Alert bar carousel
@@ -219,6 +219,7 @@ function MainApp() {
 
   const [capeRatio, setCapeRatio] = useState(33.5);
   const [capeIsLive, setCapeIsLive] = useState(false);
+  const chatInputs = useMemo(() => ({ ...inputs, capeRatio, capeIsLive }), [inputs, capeRatio, capeIsLive]);
   useEffect(() => {
     import('./utils/cape').then(({ fetchCurrentCAPE }) => {
       fetchCurrentCAPE().then(({ value, live }) => {
@@ -816,6 +817,7 @@ function MainApp() {
     setAiLoading(true);
     setAiError(null);
     try {
+      const { calculateRetirementWithAI } = await import('./utils/ai-calculator');
       const result = await calculateRetirementWithAI(inputs, settings.aiProvider, settings.aiModel, settings.apiKeyOverride, results, t, { signal: controller.signal });
 
       // Record successful call
@@ -1179,19 +1181,23 @@ function MainApp() {
       {/* Command Palette (Ctrl+K) */}
       {!screenLocked && <CommandPalette language={language} />}
 
-      {/* Chat Widget */}
-      <ErrorBoundary t={t}>
-        <ChatWidget
-          inputs={{ ...inputs, capeRatio, capeIsLive }}
-          results={results}
-          language={language}
-          aiProvider={settings.aiProvider}
-          aiModel={settings.aiModel}
-          apiKeyOverride={settings.apiKeyOverride}
-          open={chatOpen}
-          setOpen={setChatOpen}
-        />
-      </ErrorBoundary>
+      {/* Chat Widget — lazy-loaded on first open, kept mounted afterward to preserve conversation */}
+      {(chatOpen || chatMountedRef.current) && (
+        <ErrorBoundary t={t}>
+          <Suspense fallback={null}>
+            <ChatWidget
+              inputs={chatInputs}
+              results={results}
+              language={language}
+              aiProvider={settings.aiProvider}
+              aiModel={settings.aiModel}
+              apiKeyOverride={settings.apiKeyOverride}
+              open={chatOpen}
+              setOpen={setChatOpen}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
 
       {/* Global Reminder Sync — loads reminders on login and syncs confirmation to db */}
       <GlobalRemindersSync
@@ -1207,21 +1213,25 @@ function MainApp() {
       {!screenLocked && splashRemoved && <ReminderAlert language={language} isLight={theme === 'light'} sessionKey={currentUser.uid} />}
 
       {screenLocked && (
-        <ScreenLockOverlay
-          uid={currentUser.uid}
-          t={t}
-          onUnlock={unlockScreen}
-          onLogout={logout}
-        />
+        <Suspense fallback={null}>
+          <ScreenLockOverlay
+            uid={currentUser.uid}
+            t={t}
+            onUnlock={unlockScreen}
+            onLogout={logout}
+          />
+        </Suspense>
       )}
 
       {/* Idle Warning Modal */}
       {warningActive && (
-        <IdleWarningModal
-          secondsLeft={secondsLeft}
-          onStayLoggedIn={handleStayLoggedIn}
-          language={language}
-        />
+        <Suspense fallback={null}>
+          <IdleWarningModal
+            secondsLeft={secondsLeft}
+            onStayLoggedIn={handleStayLoggedIn}
+            language={language}
+          />
+        </Suspense>
       )}
 
       {/* Profile Change History Modal */}
@@ -1299,6 +1309,7 @@ function MainApp() {
               currentInputs={inputs}
               onImportBackup={async (backup) => {
                 if (currentUser?.uid) {
+                  const { importFullAccountBackup } = await import('./utils/backupUtils');
                   return importFullAccountBackup(currentUser.uid, backup, {
                     setInputs,
                     onSettingsRestored: (merged) => {

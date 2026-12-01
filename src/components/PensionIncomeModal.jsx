@@ -1755,7 +1755,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
         try {
             setMaslekaError(null);
             const arrayBuffer = await file.arrayBuffer();
-            const parsed = parseMaslekaWorkbook(arrayBuffer, maslekaAsOfDate);
+            const parsed = await parseMaslekaWorkbook(arrayBuffer, maslekaAsOfDate);
             setMaslekaSummary({ ...parsed, fileName: file.name });
             setShowMaslekaSummary(true);
         } catch (err) {
