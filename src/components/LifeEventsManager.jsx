@@ -265,7 +265,7 @@ export default function LifeEventsManager({
             return `${currency}${event.amount.toLocaleString()}`;
         }
         if (event.monthlyChange != null) {
-            const sign = event.monthlyChange >= 0 ? '+' : '';
+            const sign = event.monthlyChange >= 0 ? '+' : '-';
             return `${sign}${currency}${Math.abs(event.monthlyChange).toLocaleString()}${perMonthText}`;
         }
         return '';

@@ -50,7 +50,7 @@ export function ConfirmDialog({
 
     return createPortal(
         <div
-            className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
+            className="fixed inset-0 z-[150000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
             onClick={onCancel}
         >
             <div

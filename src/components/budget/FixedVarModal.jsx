@@ -27,7 +27,7 @@ export function FixedVarModal({
     retirementEndYear,
     getResolvedItemsForYear
 }) {
-    const { dragStyle, onDragMouseDown } = useDraggable(isOpen);
+    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
     const [selectedYear, setSelectedYear] = useState(CURRENT_YEAR);
     const [showLocations, setShowLocations] = useState(false);
 
@@ -200,6 +200,7 @@ export function FixedVarModal({
         {createPortal(
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
             <div
+                data-draggable-modal
                 className={`relative w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden ${isLight ? 'bg-white border-slate-300 text-slate-800' : 'border-white/30 text-white'}`}
                 style={dragStyle}
                 dir={isHe ? 'rtl' : 'ltr'}
@@ -215,12 +216,12 @@ export function FixedVarModal({
                     {/* Year navigation */}
                     <div className="flex items-center gap-1 shrink-0" onMouseDown={e => e.stopPropagation()}>
                         <button
-                            onClick={() => setSelectedYear(y => y <= CURRENT_YEAR ? maxYear : y - 1)}
+                            onClick={() => setSelectedYear(y => y >= maxYear ? CURRENT_YEAR : y + 1)}
                             className={`p-1 rounded transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-white/10 text-gray-400'}`}
                         ><ChevronUp size={14} /></button>
                         <span className={`text-sm font-semibold tabular-nums w-10 text-center ${isLight ? 'text-slate-700' : 'text-gray-200'}`}>{selectedYear}</span>
                         <button
-                            onClick={() => setSelectedYear(y => y >= maxYear ? CURRENT_YEAR : y + 1)}
+                            onClick={() => setSelectedYear(y => y <= CURRENT_YEAR ? maxYear : y - 1)}
                             className={`p-1 rounded transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-white/10 text-gray-400'}`}
                         ><ChevronDown size={14} /></button>
                     </div>
@@ -280,7 +281,7 @@ export function FixedVarModal({
                                         <span>{spare >= 0 ? (isHe ? 'עודף' : 'Surplus') : (isHe ? 'פער' : 'Gap')}</span>
                                         <span className="inline-grid grid-cols-[auto_1.25rem] items-center gap-1.5" dir="ltr">
                                             <span className={`font-bold text-right ${spare >= 0 ? (isLight ? 'text-green-600' : 'text-green-400') : (isLight ? 'text-red-500' : 'text-red-400')}`}>
-                                                {spare >= 0 ? '+' : ''}{fmt(spare ?? 0)}
+                                                {spare >= 0 ? '+' : '-'}{fmt(spare ?? 0)}
                                             </span>
                                             <span className="w-5 flex items-center justify-center">
                                                 {spare !== null && spare > 0 && LocationSuggestModal && (

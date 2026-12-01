@@ -99,10 +99,11 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
     }, [analysisInputs, currentYear]);
 
     // ── Helpers ────────────────────────────────────────────────────────────
+    const curr = he ? '₪' : '$';
     const fmt = (v) => {
-        if (Math.abs(v) >= 1_000_000) return `₪${(v / 1_000_000).toFixed(2)}M`;
-        if (Math.abs(v) >= 1_000) return `₪${(v / 1_000).toFixed(0)}K`;
-        return `₪${Math.round(v).toLocaleString()}`;
+        if (Math.abs(v) >= 1_000_000) return `${v < 0 ? '-' : ''}${curr}${(Math.abs(v) / 1_000_000).toFixed(2)}M`;
+        if (Math.abs(v) >= 1_000) return `${v < 0 ? '-' : ''}${curr}${(Math.abs(v) / 1_000).toFixed(0)}K`;
+        return `${v < 0 ? '-' : ''}${curr}${Math.round(Math.abs(v)).toLocaleString()}`;
     };
     const fmtDiff = (pct) => `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
 
@@ -482,7 +483,7 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
         };
     }, [selectedYear, sweepResults, activeSweep, analysisInputs, currentYear, retirementEndYear, retirementStartYear]);
 
-    const makeChartOptions = useCallback((getTooltipItems, onClick) => {
+    const makeChartOptions = useCallback((getTooltipItems, onClick, allowSecondDataset = false) => {
         const textColor = isLight ? '#374151' : '#d1d5db';
         const gridColor = isLight ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.07)';
         return {
@@ -491,10 +492,10 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
             plugins: {
                 legend: { display: false },
                 tooltip: {
-                    filter: (item) => item.datasetIndex === 0,
+                    filter: (item) => item.datasetIndex === 0 || (allowSecondDataset && item.datasetIndex === 1),
                     callbacks: {
-                        title: (items) => getTooltipItems(items[0]?.dataIndex)?.title ?? '',
-                        label: (item) => getTooltipItems(item.dataIndex)?.lines ?? []
+                        title: (items) => getTooltipItems(items[0]?.dataIndex, items[0]?.datasetIndex)?.title ?? '',
+                        label: (item) => getTooltipItems(item.dataIndex, item.datasetIndex)?.lines ?? []
                     }
                 }
             },
@@ -503,14 +504,18 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
                 y: { ticks: { color: textColor, font: { size: 10 }, callback: (v) => fmt(v) }, grid: { color: gridColor } }
             }
         };
-    }, [isLight]);
+    }, [isLight, he]);
 
-    const sweepOptions = useMemo(() => makeChartOptions((idx) => {
-        const r = activeSweep?.[idx];
+    const sweepOptions = useMemo(() => makeChartOptions((idx, datasetIndex = 0) => {
+        const isAffectedBar = sweepResults?.hasAlt && localAffectsSafe && datasetIndex === 1;
+        const series = sweepResults?.hasAlt
+            ? (isAffectedBar ? sweepResults.sweepAffected : sweepResults.sweepShielded)
+            : activeSweep;
+        const r = series?.[idx];
         if (!r) return null;
         const sign = r.diff >= 0 ? '+' : '';
         const phase = r.isPreRetirement ? (he ? ' (צבירה)' : ' (accum.)') : (he ? ' (פרישה)' : ' (retire.)');
-        const label = sweepResults?.hasAlt ? ` — ${localAffectsSafe ? (he ? 'מושפע' : 'Affected') : (he ? 'מוגן' : 'Shielded')}` : '';
+        const label = sweepResults?.hasAlt ? ` — ${isAffectedBar ? (he ? 'מושפע' : 'Affected') : (he ? 'מוגן' : 'Shielded')}` : '';
         return {
             title: `${r.year}${phase}${label}`,
             lines: [
@@ -518,7 +523,7 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
                 `${he ? 'הפרש' : 'Diff'}: ${sign}${fmt(r.diff)} (${sign}${r.pctDiff.toFixed(1)}%)`
             ]
         };
-    }, handleSweepChartClick), [makeChartOptions, activeSweep, sweepResults, localAffectsSafe, he, handleSweepChartClick]);
+    }, handleSweepChartClick, Boolean(sweepResults?.hasAlt && localAffectsSafe)), [makeChartOptions, activeSweep, sweepResults, localAffectsSafe, he, handleSweepChartClick]);
 
     const compareOptions = useMemo(() => makeChartOptions((idx) => {
         const row = compareRows[idx];

@@ -48,6 +48,14 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
         }));
     }, [entries]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    const handleCancel = () => {
+        setInputs(prev => ({
+            ...prev,
+            additionalYearlyIncome: initialEntriesRef.current
+        }));
+        onClose();
+    };
+
     const retirementYear = useMemo(() => {
         const retAge = parseFloat(inputs.retirementStartAge) || 67;
         return getProjectedYear(retAge, inputs.currentAge || 30, inputs.birthdate, inputs.manualAge);
@@ -211,7 +219,7 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
                             {t('additionalIncome')}
                         </h2>
                     </div>
-                    <button onClick={onClose} className={`p-1 rounded-lg transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-white/10 text-gray-400'}`}>
+                    <button onClick={handleCancel} className={`p-1 rounded-lg transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-white/10 text-gray-400'}`}>
                         <X size={20} />
                     </button>
                 </div>
@@ -441,7 +449,7 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
 
                         <div className="flex gap-2">
                             <button
-                                onClick={onClose}
+                                onClick={handleCancel}
                                 className={`text-xs px-3 py-1.5 rounded-lg transition-colors ${isLight ? 'text-gray-600 hover:bg-gray-100' : 'text-gray-400 hover:bg-white/10'}`}
                             >
                                 {t('cancel')}

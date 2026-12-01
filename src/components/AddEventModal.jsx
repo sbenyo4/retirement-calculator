@@ -563,7 +563,7 @@ export default function AddEventModal({
                                         onChange={(e) => isOneTime ? setAmount(e.target.value) : setMonthlyChange(e.target.value)}
                                         placeholder={isOneTime ? '100000' : isRecurring ? '1500' : ''}
                                         className={`w-full rounded-lg py-1 px-2 text-xs transition-all text-right focus:outline-none focus:ring-2 focus:ring-blue-500 no-spinner 
-                                                ${language === 'he' ? `pl-[${!isOneTime ? '85px' : '30px'}] pr-2` : `pl-6 ${!isOneTime ? 'pr-16' : 'pr-2'}`}
+                                                ${language === 'he' ? (!isOneTime ? 'pl-[85px] pr-2' : 'pl-[30px] pr-2') : `pl-6 ${!isOneTime ? 'pr-16' : 'pr-2'}`}
                                                 ${isLight ? 'bg-white border border-gray-300 text-gray-900 placeholder-gray-400' : 'bg-black/20 border border-white/50 text-white placeholder-gray-500'}`}
                                     />
 
@@ -631,7 +631,7 @@ export default function AddEventModal({
                                             <div className="flex items-center gap-2">
                                                 <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{language === 'he' ? 'כל ה-' : 'Day'}</span>
                                                 <input type="number" min={1} max={28} value={reminderDay} onChange={e => setReminderDay(Math.min(28, Math.max(1, parseInt(e.target.value) || 1)))}
-                                                    className={`w-14 px-1.5 py-1 text-xs rounded border outline-none text-center ${isLight ? 'border-slate-200 bg-white' : 'border-white/20 bg-white/10 text-gray-200'}`} />
+                                                    className={`w-14 px-1.5 py-1 text-xs rounded border outline-none text-center ${isLight ? 'border-slate-200 bg-white text-slate-900' : 'border-white/20 bg-white/10 text-gray-200'}`} />
                                                 <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{language === 'he' ? 'לחודש' : 'of month'}</span>
                                             </div>
                                         )}
@@ -639,7 +639,7 @@ export default function AddEventModal({
                                             <div className="flex items-center gap-2">
                                                 <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{language === 'he' ? 'כל' : 'Every'}</span>
                                                 <input type="number" min={1} max={365} value={reminderInterval} onChange={e => setReminderInterval(Math.min(365, Math.max(1, parseInt(e.target.value) || 1)))}
-                                                    className={`w-14 px-1.5 py-1 text-xs rounded border outline-none text-center ${isLight ? 'border-slate-200 bg-white' : 'border-white/20 bg-white/10 text-gray-200'}`} />
+                                                    className={`w-14 px-1.5 py-1 text-xs rounded border outline-none text-center ${isLight ? 'border-slate-200 bg-white text-slate-900' : 'border-white/20 bg-white/10 text-gray-200'}`} />
                                                 <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{language === 'he' ? 'ימים' : 'days'}</span>
                                             </div>
                                         )}

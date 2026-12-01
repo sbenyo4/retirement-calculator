@@ -28,12 +28,13 @@ export function AmortizationTableModal({ isOpen, onClose, history, t, language }
     const formatCurrency = (value) => {
         const num = parseFloat(value);
         if (isNaN(num)) return '-';
+        const sign = num < 0 ? '-' : '';
         const formatted = Math.abs(num).toLocaleString(language === 'he' ? 'he-IL' : 'en-US', {
             minimumFractionDigits: 0,
             maximumFractionDigits: 0
         });
         const currency = language === 'he' ? '₪' : '$';
-        return `${formatted}\u00A0${currency}`;
+        return language === 'he' ? `${sign}${formatted}\u00A0${currency}` : `${sign}${currency}${formatted}`;
     };
 
     // Calculate yearly data with interest earned
@@ -130,7 +131,7 @@ export function AmortizationTableModal({ isOpen, onClose, history, t, language }
                                 return (
                                     <tr
                                         key={idx}
-                                        className={`hover:bg-gray-500/10 ${row.phase === 'withdrawal' ? (isLight ? 'bg-orange-50' : 'bg-orange-500/5') : ''} amortization-row`}
+                                        className={`hover:bg-gray-500/10 ${(row.phase === 'decumulation' || row.phase === 'withdrawal') ? (isLight ? 'bg-orange-50' : 'bg-orange-500/5') : ''} amortization-row`}
                                     >
                                         <td className={`p-3 text-center amortization-cell-age ${isLight ? 'text-gray-800' : 'text-gray-200'}`}>{row.age.toFixed(0)}</td>
                                         <td className={`p-3 text-center amortization-cell-year ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>{row.year}</td>
@@ -169,12 +170,13 @@ export function AmortizationTable({ history, t, language }) {
     const formatCurrency = (value) => {
         const num = parseFloat(value);
         if (isNaN(num)) return '-';
+        const sign = num < 0 ? '-' : '';
         const formatted = Math.abs(num).toLocaleString(language === 'he' ? 'he-IL' : 'en-US', {
             minimumFractionDigits: 0,
             maximumFractionDigits: 0
         });
         const currency = language === 'he' ? '₪' : '$';
-        return `${formatted}\u00A0${currency}`;
+        return language === 'he' ? `${sign}${formatted}\u00A0${currency}` : `${sign}${currency}${formatted}`;
     };
 
     const yearlyData = history.map((point, idx) => {
@@ -232,7 +234,7 @@ export function AmortizationTable({ history, t, language }) {
                                 {yearlyData.map((row, idx) => (
                                     <tr
                                         key={idx}
-                                        className={`hover:bg-white/5 ${row.phase === 'withdrawal' ? 'bg-orange-500/5' : ''}`}
+                                        className={`hover:bg-white/5 ${(row.phase === 'decumulation' || row.phase === 'withdrawal') ? 'bg-orange-500/5' : ''}`}
                                     >
                                         <td className="p-2 text-gray-300">{row.age.toFixed(0)}</td>
                                         <td className="p-2 text-gray-400">{row.year}</td>

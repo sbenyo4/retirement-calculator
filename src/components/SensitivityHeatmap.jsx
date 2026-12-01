@@ -131,7 +131,7 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
                             <input
                                 type="range"
                                 min={Math.ceil(inputs.currentAge || 20)}
-                                max="70"
+                                max={Math.max(85, Math.ceil(inputs.retirementStartAge || 75))}
                                 step="1"
                                 value={localInputs.retirementStartAge}
                                 onChange={handleAgeChange}
@@ -148,7 +148,7 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
                             <input
                                 type="range"
                                 min={Math.floor(localInputs.retirementStartAge) + 1}
-                                max="70"
+                                max={Math.max(100, Math.ceil(inputs.retirementEndAge || 100))}
                                 step="1"
                                 value={localInputs.retirementEndAge}
                                 onChange={handleEndAgeChange}
@@ -402,6 +402,7 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
                                         // Combine
                                         const tooltipPositionClass = `${tooltipYPosition} ${tooltipXPosition}`;
 
+                                        const isLightPaleCell = isLight && (bgClass === 'bg-emerald-100' || bgClass === 'bg-emerald-300' || bgClass === 'bg-red-300');
                                         return (
                                             <div
                                                 key={`cell-${rowIndex}-${colIndex}`}
@@ -409,7 +410,7 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
                                                 relative h-9 md:h-12 flex flex-col items-center justify-center p-0.5
                                                 transition-all hover:brightness-110 cursor-help group hover:z-[60]
                                                 ${bgClass} ${borderClass}
-                                                ${isLight ? (isCurrentInput ? 'text-slate-900' : 'text-white') : (isCurrentInput ? 'text-white' : 'text-white/60')}
+                                                ${isLight ? (isCurrentInput || isLightPaleCell ? 'text-slate-900' : 'text-white') : (isCurrentInput ? 'text-white' : 'text-white/60')}
                                             `}
                                             >
                                                 <span

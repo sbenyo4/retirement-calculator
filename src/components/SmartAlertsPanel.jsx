@@ -70,7 +70,7 @@ function ParseForm({ inputVal, onInputChange, onParse, parsing, parseError, pars
 function buildTestRows(alert, appState, isHe) {
     const txt = (en, he) => isHe ? he : en;
     const c = normalizeAlertCondition(alert);
-    const fmt = (n) => typeof n === 'number' ? `₪${Math.round(n).toLocaleString()}` : String(n ?? '—');
+    const fmt = (n) => typeof n === 'number' ? `${isHe ? '₪' : '$'}${Math.round(n).toLocaleString()}` : String(n ?? '—');
     const pct = (n) => typeof n === 'number' ? `${Math.round(n * 100)}%` : '—';
     const rows = [];
     if (c.type === 'budget_pct_of_target') {
@@ -357,7 +357,7 @@ export function SmartAlertsPanel({ isHe, isLight, appState, aiProvider, aiModel,
                                 labelHe: 'Lean FIRE — תקציב נמוך מדי',
                                 labelEn: 'Lean FIRE — budget too low',
                                 summaryHe: 'מתריע כשסך ההוצאות החודשיות נמוך מ-₪10,000 — מינימום FIRE בישראל',
-                                summaryEn: 'Fires when total monthly expenses fall below ₪10,000 — Israeli Lean FIRE minimum',
+                                summaryEn: 'Fires when total monthly expenses fall below $10,000 — Lean FIRE minimum',
                                 condition: { type: 'budget_absolute', amount: 10000, operator: '<' },
                             },
                             {

@@ -3,7 +3,7 @@ import { Calculator } from 'lucide-react';
 import { MaintenanceCalcPanel } from '../MaintenanceCalcPanel';
 import { BudgetItemRow } from './BudgetItemRow';
 
-export function MaintenanceCalcItemRow({ item, isHe, isLight, currency, t, onChange, onDelete, onToggleEnabled, projFactor, showInflation, householdSize, aiProvider, aiModel, apiKeyOverride }) {
+export function MaintenanceCalcItemRow({ item, isHe, isLight, currency, t, onChange, onDelete, onToggleEnabled, projFactor, showInflation, householdSize, aiProvider, aiModel, apiKeyOverride, currentAge, retirementEndAge, labelAdornment }) {
     const [showCalc, setShowCalc] = useState(false);
 
     const calcButton = (
@@ -35,7 +35,9 @@ export function MaintenanceCalcItemRow({ item, isHe, isLight, currency, t, onCha
                 onToggleEnabled={onToggleEnabled}
                 projFactor={projFactor}
                 showInflation={showInflation}
-                labelAdornment={calcButton}
+                currentAge={currentAge}
+                retirementEndAge={retirementEndAge}
+                labelAdornment={<>{calcButton}{labelAdornment}</>}
             />
             {showCalc && (
                 <MaintenanceCalcPanel

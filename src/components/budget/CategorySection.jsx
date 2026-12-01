@@ -118,13 +118,13 @@ export function CategorySection({ category, items, isHe, isLight, currency, t, o
                             <span className={`shrink-0 flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold ${isLight ? 'bg-amber-100 text-amber-700 border border-amber-300' : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'}`} dir="ltr">
                                 🔮 +{currency}{Math.round(incAmount).toLocaleString()}
                                 {inc.increasePercent ? ` (+${inc.increasePercent}%)` : ''}
-                                {inc.annualGrowthPercent ? ` · ${inc.annualGrowthPercent}%/שנה` : ''}
+                                {inc.annualGrowthPercent ? ` · ${inc.annualGrowthPercent}%${isHe ? '/שנה' : '/yr'}` : ''}
                             </span>
                         ) : mutedInc && item.enabled !== false ? (
                             <span className={`shrink-0 flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${isLight ? 'bg-slate-50 text-slate-400 border-slate-200' : 'bg-white/5 text-gray-500 border-white/10'}`} title={isHe ? 'נשאר בפער לחלוקה ידנית' : 'Kept in the gap for manual allocation'} dir="ltr">
                                 🔮 +{currency}{Math.round(mutedIncAmount).toLocaleString()}
                                 {mutedInc.increasePercent ? ` (+${mutedInc.increasePercent}%)` : ''}
-                                {mutedInc.annualGrowthPercent ? ` · ${mutedInc.annualGrowthPercent}%/שנה` : ''}
+                                {mutedInc.annualGrowthPercent ? ` · ${mutedInc.annualGrowthPercent}%${isHe ? '/שנה' : '/yr'}` : ''}
                             </span>
                         ) : null;
                         if (item.type === 'loan') return (
@@ -164,6 +164,9 @@ export function CategorySection({ category, items, isHe, isLight, currency, t, o
                                 aiProvider={aiProvider}
                                 aiModel={aiModel}
                                 apiKeyOverride={apiKeyOverride}
+                                currentAge={currentAge}
+                                retirementEndAge={retirementEndAge}
+                                labelAdornment={retBadge}
                             />
                         );
                         return (

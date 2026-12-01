@@ -142,7 +142,7 @@ export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
     const canSubmit = Boolean(pinLock && isValidPin(pin) && !busy && !locked);
 
     return (
-        <div className={`fixed inset-0 z-[190] flex items-center justify-center p-4 ${isLight ? 'bg-slate-100/95' : 'bg-slate-950/95'} backdrop-blur-md`}>
+        <div className={`fixed inset-0 z-[200000] flex items-center justify-center p-4 ${isLight ? 'bg-slate-100/95' : 'bg-slate-950/95'} backdrop-blur-md`}>
             <div className={`w-full max-w-sm rounded-2xl border p-6 shadow-2xl ${isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-white/10 border-white/20 text-white'}`} dir={t('dir') === 'rtl' ? 'rtl' : 'ltr'}>
                 <div className="mb-5 flex items-start gap-3">
                     <div className={`rounded-xl p-2.5 ${isLight ? 'bg-blue-100 text-blue-600' : 'bg-blue-500/20 text-blue-300'}`}>

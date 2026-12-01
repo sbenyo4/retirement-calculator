@@ -53,7 +53,7 @@ export function BudgetStatsModal({
     defaultRetirementModeStartYear,
     retirementEndYear
 }) {
-    const { dragStyle, onDragMouseDown } = useDraggable(isOpen);
+    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
     const [localShowInflation, setLocalShowInflation] = useState(showInflationProp);
     const [selectedYearIdx, setSelectedYearIdx] = useState(null);
     const [showSavings, setShowSavings] = useState(false);
@@ -813,6 +813,7 @@ export function BudgetStatsModal({
     return createPortal(
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
             <div
+                data-draggable-modal
                 className={`relative w-full max-w-2xl max-h-[94vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden ring-1 ${isLight ? 'bg-white ring-gray-300' : 'ring-white/20'}`}
                 style={dragStyle}
                 dir={isHe ? 'rtl' : 'ltr'}
@@ -904,10 +905,10 @@ export function BudgetStatsModal({
                                     <span dir="ltr" className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full flex items-baseline gap-1.5 ${isPos
                                         ? (isLight ? 'bg-green-50 text-green-600 border border-green-300' : 'bg-green-900/20 text-green-400 border border-green-700')
                                         : (isLight ? 'bg-red-50 text-red-600 border border-red-300' : 'bg-red-900/20 text-red-400 border border-red-700')}`}>
-                                        <span>{isPos ? '+' : ''}{currency}{Math.abs(Math.round(gap)).toLocaleString()}</span>
+                                        <span>{isPos ? '+' : '-'}{currency}{Math.abs(Math.round(gap)).toLocaleString()}</span>
                                         <span className="font-normal opacity-70">/ {isHe ? 'חו׳' : 'mo'}</span>
                                         <span className="opacity-40">·</span>
-                                        <span>{isPos ? '+' : ''}{currency}{Math.abs(Math.round(gap * 12)).toLocaleString()}</span>
+                                        <span>{isPos ? '+' : '-'}{currency}{Math.abs(Math.round(gap * 12)).toLocaleString()}</span>
                                         <span className="font-normal opacity-70">/ {isHe ? 'שנה' : 'yr'}</span>
                                     </span>
                                 );

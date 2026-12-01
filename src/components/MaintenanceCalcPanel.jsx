@@ -499,7 +499,7 @@ export function MaintenanceCalcPanel({ item, isHe, isLight, currency, onApply, h
                     <div>
                         <label className={`text-[11px] font-medium block mb-1 ${isLight ? 'text-teal-700' : 'text-teal-300'}`}>
                             {txt('AC units', 'מזגנים')}
-                            <span className={`font-normal ms-1 ${isLight ? 'text-teal-400' : 'text-teal-600'}`}>{txt('(+₪600/unit)', '(+₪600/יח׳)')}</span>
+                            <span className={`font-normal ms-1 ${isLight ? 'text-teal-400' : 'text-teal-400/70'}`}>{txt(`(+${currency}600/unit)`, `(+${currency}600/יח׳)`)}</span>
                         </label>
                         <input type="number" min="0" value={acUnits} onChange={e => setAcUnits(e.target.value)} placeholder="0" className={fieldClass} />
                     </div>
@@ -521,12 +521,12 @@ export function MaintenanceCalcPanel({ item, isHe, isLight, currency, onApply, h
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                     <label className="flex items-center gap-2 cursor-pointer select-none">
                         <input type="checkbox" checked={hasGarden} onChange={e => setHasGarden(e.target.checked)} className="rounded accent-teal-500 w-3.5 h-3.5" />
-                        <span className={`text-xs ${isLight ? 'text-teal-700' : 'text-teal-300'}`}>{txt('Garden / balcony (+₪2,500)', 'גינה / מרפסת (+₪2,500)')}</span>
+                        <span className={`text-xs ${isLight ? 'text-teal-700' : 'text-teal-300'}`}>{txt(`Garden / balcony (+${currency}2,500)`, `גינה / מרפסת (+${currency}2,500)`)}</span>
                     </label>
                     {isHouseType && (
                         <label className="flex items-center gap-2 cursor-pointer select-none">
                             <input type="checkbox" checked={hasPool} onChange={e => setHasPool(e.target.checked)} className="rounded accent-teal-500 w-3.5 h-3.5" />
-                            <span className={`text-xs ${isLight ? 'text-teal-700' : 'text-teal-300'}`}>{txt('Pool (+₪8,000)', 'בריכה (+₪8,000)')}</span>
+                            <span className={`text-xs ${isLight ? 'text-teal-700' : 'text-teal-300'}`}>{txt(`Pool (+${currency}8,000)`, `בריכה (+${currency}8,000)`)}</span>
                         </label>
                     )}
                     {calc && (

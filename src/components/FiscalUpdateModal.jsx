@@ -499,7 +499,7 @@ Re-search the web and double-check:
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
-            <div className={`relative w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden ${theme === 'light' ? 'bg-white' : ''} ring-1 ${theme === 'light' ? 'ring-gray-300' : 'ring-white/30'} flex flex-col`} style={dragStyle}>
+            <div className={`relative w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden ${theme === 'light' ? 'bg-white text-slate-900' : 'text-white'} ring-1 ${theme === 'light' ? 'ring-gray-300' : 'ring-white/30'} flex flex-col`} style={dragStyle}>
                 {theme !== 'light' && (
                     <>
                         <div className="absolute inset-0 bg-gradient-to-br from-gray-900 to-blue-900" />

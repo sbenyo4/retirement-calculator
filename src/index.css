@@ -119,11 +119,16 @@ input[type="number"] {
       position: relative;
     }
 
-    input[type="date"]::-webkit-calendar-picker-indicator {
-      filter: invert(1);
+    input[type="date"]::-webkit-calendar-picker-indicator,
+    input[type="datetime-local"]::-webkit-calendar-picker-indicator {
       cursor: pointer;
       opacity: 0.8;
       transition: opacity 0.2s;
+    }
+
+    .dark input[type="date"]::-webkit-calendar-picker-indicator,
+    .dark input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+      filter: invert(1);
     }
 
     input[type="date"]::-webkit-calendar-picker-indicator:hover {

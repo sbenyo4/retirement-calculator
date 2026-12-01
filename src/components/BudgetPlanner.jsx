@@ -2062,7 +2062,7 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                                     </span>
                                                 )}
                                                 <span className={`text-xs tabular-nums ${surplus >= 0 ? (isLight ? 'text-green-700' : 'text-green-300') : (isLight ? 'text-rose-600' : 'text-rose-300')}`} dir="ltr">
-                                                    {surplus >= 0 ? '+' : ''}{fmtAmt(surplus)}
+                                                    {surplus >= 0 ? '+' : '-'}{fmtAmt(surplus)}
                                                 </span>
                                             </div>
                                         )}
@@ -2103,7 +2103,7 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                             <div className={`flex items-center justify-between pt-1.5 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
                                                 <span className={`text-sm font-bold ${isLight ? 'text-slate-700' : 'text-gray-200'}`}>{isHe ? 'הפרש' : 'Difference'}</span>
                                                 <span className={`text-sm font-black tabular-nums ${surplus >= 0 ? (isLight ? 'text-green-700' : 'text-green-300') : (isLight ? 'text-rose-600' : 'text-rose-300')}`} dir="ltr">
-                                                    {surplus >= 0 ? '+' : ''}{fmtAmt(surplus)}
+                                                    {surplus >= 0 ? '+' : '-'}{fmtAmt(surplus)}
                                                 </span>
                                             </div>
                                         </div>
@@ -3806,21 +3806,21 @@ Gap vs target and what can be optimized.`;
                         </div>
                         <div className="flex items-baseline justify-end gap-2" dir="ltr">
                             <span className={`text-lg font-semibold ${gap >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
-                                {gap >= 0 ? '+' : ''}{currency}{Math.round(gap).toLocaleString()}
+                                {gap >= 0 ? '+' : '-'}{currency}{Math.abs(Math.round(gap)).toLocaleString()}
                             </span>
                             {showInflation && (
                                 <span className={`text-xs ${isLight ? 'text-amber-600' : 'text-amber-400'}`}>
-                                    → {`${projectedGap >= 0 ? '+' : ''}${currency}${Math.abs(Math.round(projectedGap)).toLocaleString()}`}
+                                    → {`${projectedGap >= 0 ? '+' : '-'}${currency}${Math.abs(Math.round(projectedGap)).toLocaleString()}`}
                                 </span>
                             )}
                         </div>
                         <div className="flex items-baseline justify-end gap-1.5 mt-0.5" dir="ltr">
                             <span className={`text-xs ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>
-                                {currency}{Math.round(Math.abs(gap * 12)).toLocaleString()}{gap >= 0 ? '+' : '-'} {isHe ? '/ שנה' : '/ yr'}
+                                {gap >= 0 ? '+' : '-'}{currency}{Math.round(Math.abs(gap * 12)).toLocaleString()} {isHe ? '/ שנה' : '/ yr'}
                             </span>
                             {showInflation && (
                                 <span className={`text-xs ${isLight ? 'text-amber-600' : 'text-amber-400'}`}>
-                                    → {currency}{Math.round(Math.abs(projectedGap * 12)).toLocaleString()}{projectedGap >= 0 ? '+' : '-'}
+                                    → {projectedGap >= 0 ? '+' : '-'}{currency}{Math.round(Math.abs(projectedGap * 12)).toLocaleString()}
                                 </span>
                             )}
                         </div>

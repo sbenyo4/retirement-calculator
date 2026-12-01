@@ -332,7 +332,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     const chartData = useMemo(() => {
         try {
             return {
-                labels: activeResults?.history?.map(h => `Age ${Math.floor(h.age)}`) || [],
+                labels: activeResults?.history?.map(h => `${language === 'he' ? 'גיל' : 'Age'} ${Math.floor(h.age)}`) || [],
                 datasets: [
                     // In compare mode, use orderedColumns for datasets
                     ...(isCompareMode ? orderedColumns.map((col, i) => ({
@@ -683,11 +683,11 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
         scales: {
             x: {
                 grid: { display: false },
-                ticks: { color: '#9ca3af', maxTicksLimit: 8 }
+                ticks: { color: isLight ? '#475569' : '#9ca3af', maxTicksLimit: 8 }
             },
             y: {
-                grid: { color: 'rgba(255, 255, 255, 0.1)' },
-                ticks: { color: '#9ca3af', callback: (val) => (val / 1000) + 'k' }
+                grid: { color: isLight ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.1)' },
+                ticks: { color: isLight ? '#475569' : '#9ca3af', callback: (val) => (val / 1000) + 'k' }
             }
         },
         interaction: {
@@ -695,7 +695,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             axis: 'x',
             intersect: false
         }
-    }), [formatCurrency]);
+    }), [formatCurrency, isLight]);
 
     // NOW we can have early returns (after all hooks are called)
     // Loading State
@@ -1129,15 +1129,15 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                                     <React.Fragment key={col.type === 'profile' ? col.id : col.type}>
                                                         {/* Sensitivity -1 (Only for first column and if canShowMinus) */}
                                                         {i === 0 && sensitivityResults && sensitivityResults.canShowMinus && sensitivityResults.minus && (
-                                                            <td className={`p-2 text-sm font-medium ${valueTextClass} bg-white/5 opacity-70`}>
-                                                                {formatCurrency(row.key === 'surplus' ? Math.abs(sensitivityResults.minus[row.key]) : sensitivityResults.minus[row.key])}
+                                                            <td className={`p-2 text-sm font-medium ${row.key === 'surplus' ? (sensitivityResults.minus[row.key] >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-red-600' : 'text-red-400')) : valueTextClass} bg-white/5 opacity-70`} dir="ltr">
+                                                                {formatCurrency(sensitivityResults.minus[row.key])}
                                                             </td>
                                                         )}
 
                                                         {/* Column Data */}
-                                                        <td className={`p-2 text-sm font-medium ${valueTextClass} ${col.bgClass}`}>
+                                                        <td className={`p-2 text-sm font-medium ${row.key === 'surplus' && col.data ? (col.data[row.key] >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-red-600' : 'text-red-400')) : valueTextClass} ${col.bgClass}`} dir="ltr">
                                                             {col.data ? (
-                                                                formatCurrency(row.key === 'surplus' ? Math.abs(col.data[row.key]) : col.data[row.key])
+                                                                formatCurrency(col.data[row.key])
                                                             ) : (
                                                                 <span className="text-gray-600">-</span>
                                                             )}
@@ -1145,8 +1145,8 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
 
                                                         {/* Sensitivity +1% (Only for first column) */}
                                                         {i === 0 && sensitivityResults && (
-                                                            <td className={`p-2 text-sm font-medium ${valueTextClass} bg-white/5 opacity-70`}>
-                                                                {formatCurrency(row.key === 'surplus' ? Math.abs(sensitivityResults.plus[row.key]) : sensitivityResults.plus[row.key])}
+                                                            <td className={`p-2 text-sm font-medium ${row.key === 'surplus' ? (sensitivityResults.plus[row.key] >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-red-600' : 'text-red-400')) : valueTextClass} bg-white/5 opacity-70`} dir="ltr">
+                                                                {formatCurrency(sensitivityResults.plus[row.key])}
                                                             </td>
                                                         )}
                                                     </React.Fragment>
@@ -1185,7 +1185,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                 extraContent={(() => {
                                     const currentSavings = parseFloat(inputs.currentSavings || 0);
                                     const monthlyContribution = parseFloat(inputs.monthlyContribution || 0);
-                                    const yearsUntilRetirement = parseFloat(inputs.retirementStartAge || 67) - parseFloat(inputs.currentAge || 30);
+                                    const yearsUntilRetirement = Math.max(0, parseFloat(inputs.retirementStartAge || 67) - parseFloat(inputs.currentAge || 30));
                                     const totalContributions = monthlyContribution * 12 * yearsUntilRetirement;
                                     const accumulatedFromToday = balanceAtRetirement - currentSavings;
                                     const interestEarned = accumulatedFromToday - totalContributions;
@@ -1786,7 +1786,7 @@ function RetirementTargetModal({ isOpen, onClose, inputs, results, language, cur
         const required  = Math.round(results?.requiredCapitalAtRetirement || 0);
         const yearsToRet = Math.max(0, parseFloat(inputs?.retirementStartAge) - parseFloat(inputs?.currentAge));
         const inf = parseFloat(inputs?.inflationRate) || 0;
-        const netFallback = Math.round((parseFloat(inputs?.monthlyNetIncomeDesired) || 0) * Math.pow(1 + inf, yearsToRet));
+        const netFallback = Math.round((parseFloat(inputs?.monthlyNetIncomeDesired) || 0) * Math.pow(1 + inf / 100, yearsToRet));
         const net = Math.round(results?.initialNetWithdrawal ?? netFallback);
         const gap  = projected - required;
         const isOk = gap >= 0;

@@ -548,7 +548,7 @@ export default function LifeEventsTimelineModal({
                                             <span className="text-[9px] opacity-70">{language === 'he' ? 'גיל פרישה' : 'Ret Age'}</span>
                                         </div>
                                         <input
-                                            type="range"
+                                            type="range" dir="ltr"
                                             min={Math.ceil(currentAge)}
                                             max={70}
                                             value={retirementAge}
@@ -576,7 +576,7 @@ export default function LifeEventsTimelineModal({
                                             <span className="text-[10px] font-bold text-blue-500 tabular-nums w-4 text-center">{retirementEndAge}</span>
                                         </div>
                                         <input
-                                            type="range"
+                                            type="range" dir="ltr"
                                             min={Math.ceil(currentAge)}
                                             max={95}
                                             value={retirementEndAge}
@@ -842,7 +842,7 @@ export default function LifeEventsTimelineModal({
                                                                     <div className={`w-1 h-1 rounded-full ${event.colorClass.replace('text-', 'bg-')}`} />
                                                                 </div>
                                                                 <div className={`absolute top-1/2 -translate-y-1/2 right-0 w-3 h-3 rounded-full border-2 bg-white dark:bg-gray-800 ${event.colorClass.replace('text-', 'border-')} flex items-center justify-center`}>
-                                                                    {event.endDate ? <div className={`w-1 h-1 rounded-full ${event.colorClass.replace('text-', 'bg-')}`} /> : (isRtl ? <ArrowLeft size={8} className={event.colorClass} /> : <ArrowRight size={8} className={event.colorClass} />)}
+                                                                    {event.endDate ? <div className={`w-1 h-1 rounded-full ${event.colorClass.replace('text-', 'bg-')}`} /> : <ArrowRight size={8} className={event.colorClass} />}
                                                                 </div>
                                                                 <div className={`absolute -top-4 left-0 text-[10px] font-bold whitespace-nowrap opacity-90 ${event.colorClass}`}>{formatDateShort(event.startDate)}</div>
                                                                 {event.yearSpan > 1.5 && (
@@ -1050,7 +1050,7 @@ export default function LifeEventsTimelineModal({
                         language={language}
                         currentAge={currentAge}
                         retirementAge={retirementAge}
-                        retirementEndAge={retirementEndAge}
+                        retirementEndAge={retirementEndAge} birthDate={birthDate} events={events}
                         onDelete={(id) => {
                             onDeleteWrapper(id);
                         }}

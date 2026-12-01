@@ -297,7 +297,7 @@ function buildItems(inputs, results, language) {
                     timing: before(5),
                     title: txt(
                         inflationRate === 0 ? '⚠ Inflation NOT Modeled in Your Plan' : 'Inflation Risk Over Retirement',
-                        inflationRate === 0 ? '⚠ אינפלציה לא מוסרת בתוכניתך' : 'סיכון אינפלציה לאורך הפרישה'
+                        inflationRate === 0 ? '⚠ אינפלציה אינה כלולה בתוכניתך' : 'סיכון אינפלציה לאורך הפרישה'
                     ),
                     desc: txt(
                         inflationRate === 0
@@ -305,7 +305,7 @@ function buildItems(inputs, results, language) {
                             : `With ${inflationRate}% annual inflation, purchasing power halves in ${Math.round(70 / inflationRate)} years. Your investment returns must exceed inflation to maintain real living standards.`,
                         inflationRate === 0
                             ? `תוכניתך מניחה כרגע 0% אינפלציה. באינפלציה שנתית של 3%, ₪10,000 היום שווים רק ₪5,500 ברכישה בעוד 20 שנה. שקלו להוסיף הנחת אינפלציה למודל.`
-                            : `עם ${inflationRate}% אינפלציה שנתית, כוח הקנייה מ減半 תוך ${Math.round(70 / inflationRate)} שנה. תשואת ההשקעות חייבת לעלות על האינפלציה לשמירת רמת חיים ריאלית.`
+                            : `עם ${inflationRate}% אינפלציה שנתית, כוח הקנייה נחתך בחצי תוך ${Math.round(70 / inflationRate)} שנה. תשואת ההשקעות חייבת לעלות על האינפלציה לשמירת רמת חיים ריאלית.`
                     ),
                     details: txt(
                         'Two-phase inflation planning: in active retirement (65–75) lifestyle inflation is high (more travel, activities). In passive retirement (75+) personal care and healthcare inflation dominates (5–7%/year).',
@@ -541,7 +541,7 @@ function buildItems(inputs, results, language) {
                     ),
                     details: txt(
                         'Rule of thumb: Active phase spending is 110–120% of your base retirement budget. Passive phase spending on lifestyle decreases to 80–90%, but healthcare adds 20–40%. Total spending pattern often forms a "smile curve".',
-                        'כלל אצבע: הוצאות שלב פעיל הן 110–120% מתקציב הפרישה הבסיסי. הוצאות אורח חיים בשלב פסיבי יורדות ל-80–90%, אך בריאות מוסיפה 20–40%. דפוס ההוצאות הכולל מצייר לעיתות "עקומת חיוך".'
+                        'כלל אצבע: הוצאות שלב פעיל הן 110–120% מתקציב הפרישה הבסיסי. הוצאות אורח חיים בשלב פסיבי יורדות ל-80–90%, אך בריאות מוסיפה 20–40%. דפוס ההוצאות הכולל מצייר לעיתים "עקומת חיוך".'
                     ),
                     relevant: retirementYears > 15,
                 },
@@ -556,7 +556,7 @@ function buildItems(inputs, results, language) {
                     ),
                     details: txt(
                         'Options: volunteering, senior clubs (מועדון גמלאים), continuing education (אוניברסיטה לגיל השלישי), religious community, hobby groups, grandchildren involvement, travel groups. Budget for social activities — this is a health investment.',
-                        'אפשרויות: התנדבות, מועדון גמלאים, לימוד מתמשך (אוניברסיטה לגיל השלישי), קהילה דתית, חוגים, מעורבות עם נכדים, קבוצות נסיעות. תקצבו לפעילויות חברתיות — זהו השקעה בריאותית.'
+                        'אפשרויות: התנדבות, מועדון גמלאים, לימוד מתמשך (אוניברסיטה לגיל השלישי), קהילה דתית, חוגים, מעורבות עם נכדים, קבוצות נסיעות. תקצבו לפעילויות חברתיות — זוהי השקעה בריאותית.'
                     ),
                     relevant: true,
                 },
@@ -570,7 +570,7 @@ function buildItems(inputs, results, language) {
                             ? 'Your plan shows a shortfall. Even a small part-time income (₪2,000–4,000/month) can significantly extend your portfolio longevity and reduce the depletion rate in critical early years.'
                             : 'Part-time work is not just for income — it provides structure, purpose, social connection, and cognitive stimulation. Many retirees find it more fulfilling than full retirement.',
                         isDeficit
-                            ? 'תוכניתך מראה גירעון. אפילו הכנסה חלקית קטנה (₪2,000–4,000 לחודש) יכולה לארך משמעותית את חיי התיק ולהפחית את שיעור ההתרוקנות בשנים הראשונות הקריטיות.'
+                            ? 'תוכניתך מראה גירעון. אפילו הכנסה חלקית קטנה (₪2,000–4,000 לחודש) יכולה להאריך משמעותית את חיי התיק ולהפחית את שיעור ההתרוקנות בשנים הראשונות הקריטיות.'
                             : 'תעסוקה חלקית אינה רק להכנסה — היא מספקת מבנה, מטרה, קשרים חברתיים וגירוי קוגניטיבי. גמלאים רבים מוצאים אותה מספקת יותר מפרישה מלאה.'
                     ),
                     details: txt(
@@ -2628,7 +2628,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                             type="text"
                             value={searchQuery}
                             onChange={e => setSearchQuery(e.target.value)}
-                            placeholder={txt('חיפוש…', 'חיפוש…')}
+                            placeholder={txt('Search…', 'חיפוש…')}
                             className={`flex-1 bg-transparent text-xs outline-none placeholder:text-gray-400 min-w-0 ${isLight ? 'text-gray-800' : 'text-white'}`}
                             dir={isRtl ? 'rtl' : 'ltr'}
                         />
@@ -2641,10 +2641,10 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                     {/* Timing badges */}
                     <div className="flex items-center gap-1 shrink-0">
                         {[
-                            { key: 'overdue', label: 'באיחור', color: timingFilter === 'overdue' ? 'bg-red-500 text-white' : (isLight ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-red-500/15 text-red-400 hover:bg-red-500/25') },
-                            { key: 'urgent', label: 'דחוף', color: timingFilter === 'urgent' ? 'bg-amber-500 text-white' : (isLight ? 'bg-amber-50 text-amber-600 hover:bg-amber-100' : 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25') },
-                            { key: 'soon', label: 'בקרוב', color: timingFilter === 'soon' ? 'bg-yellow-500 text-white' : (isLight ? 'bg-yellow-50 text-yellow-600 hover:bg-yellow-100' : 'bg-yellow-500/15 text-yellow-400 hover:bg-yellow-500/25') },
-                            { key: 'ongoing', label: 'שוטף', color: timingFilter === 'ongoing' ? 'bg-blue-500 text-white' : (isLight ? 'bg-blue-50 text-blue-600 hover:bg-blue-100' : 'bg-blue-500/15 text-blue-400 hover:bg-blue-500/25') },
+                            { key: 'overdue', label: txt('Overdue', 'באיחור'), color: timingFilter === 'overdue' ? 'bg-red-500 text-white' : (isLight ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-red-500/15 text-red-400 hover:bg-red-500/25') },
+                            { key: 'urgent', label: txt('Urgent', 'דחוף'), color: timingFilter === 'urgent' ? 'bg-amber-500 text-white' : (isLight ? 'bg-amber-50 text-amber-600 hover:bg-amber-100' : 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25') },
+                            { key: 'soon', label: txt('Soon', 'בקרוב'), color: timingFilter === 'soon' ? 'bg-yellow-500 text-white' : (isLight ? 'bg-yellow-50 text-yellow-600 hover:bg-yellow-100' : 'bg-yellow-500/15 text-yellow-400 hover:bg-yellow-500/25') },
+                            { key: 'ongoing', label: txt('Ongoing', 'שוטף'), color: timingFilter === 'ongoing' ? 'bg-blue-500 text-white' : (isLight ? 'bg-blue-50 text-blue-600 hover:bg-blue-100' : 'bg-blue-500/15 text-blue-400 hover:bg-blue-500/25') },
                         ].map(({ key, label, color }) => {
                             const count = timingCounts[key];
                             if (count === 0 && timingFilter !== key) return null;

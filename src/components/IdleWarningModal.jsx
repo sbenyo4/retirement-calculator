@@ -15,7 +15,7 @@ export function IdleWarningModal({ secondsLeft, onStayLoggedIn, language }) {
     const btnLabel = isHe ? 'הישאר מחובר' : 'Stay Logged In';
 
     return (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[210000] flex items-center justify-center bg-black/60 backdrop-blur-sm">
             <div className={`w-full max-w-sm mx-4 rounded-2xl shadow-2xl p-6 flex flex-col items-center gap-5 ${isLight ? 'bg-white' : 'bg-gray-900 border border-white/20'}`}
                 dir={isHe ? 'rtl' : 'ltr'}
             >

@@ -89,6 +89,7 @@ export default function CommandPalette({ language }) {
             if (e.key === 'Escape') { setOpen(false); return; }
             if (e.key === 'ArrowDown') {
                 e.preventDefault();
+                if (!filtered.length) return;
                 setSelected(s => {
                     const next = (s + 1) % filtered.length;
                     listRef.current?.children[next]?.scrollIntoView({ block: 'nearest' });
@@ -97,6 +98,7 @@ export default function CommandPalette({ language }) {
             }
             if (e.key === 'ArrowUp') {
                 e.preventDefault();
+                if (!filtered.length) return;
                 setSelected(s => {
                     const next = (s - 1 + filtered.length) % filtered.length;
                     listRef.current?.children[next]?.scrollIntoView({ block: 'nearest' });

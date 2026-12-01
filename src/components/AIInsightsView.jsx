@@ -214,7 +214,7 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
 
                         {/* Retirement Age Recommendation */}
                         {insights.retirementAgeRecommendation && (
-                            <div className={`${cardClass} rounded-xl p-5 border-l-4 border-l-blue-500`}>
+                            <div className={`${cardClass} rounded-xl p-5 border-s-4 border-s-blue-500`}>
                                 <div className="flex items-start gap-4">
                                     <div className="p-3 bg-blue-500/10 rounded-lg text-blue-500 shrink-0">
                                         <TrendingUp size={24} />
@@ -243,7 +243,7 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
                         {insights.analysis && (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             {/* Strengths */}
-                            <div className={`${cardClass} rounded-xl p-4 border-l-4 border-l-green-500`}>
+                            <div className={`${cardClass} rounded-xl p-4 border-s-4 border-s-green-500`}>
                                 <h3 className={`flex items-center gap-2 font-semibold ${textPrimary} mb-3`}>
                                     <CheckCircle size={18} className="text-green-500" />
                                     {safeT('strengths', 'Strengths')}
@@ -259,7 +259,7 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
                             </div>
 
                             {/* Weaknesses */}
-                            <div className={`${cardClass} rounded-xl p-4 border-l-4 border-l-red-500`}>
+                            <div className={`${cardClass} rounded-xl p-4 border-s-4 border-s-red-500`}>
                                 <h3 className={`flex items-center gap-2 font-semibold ${textPrimary} mb-3`}>
                                     <AlertTriangle size={18} className="text-red-500" />
                                     {safeT('attentionNeeded', 'Attention Needed')}
@@ -278,7 +278,7 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
 
                         {/* Sensitivity Analysis (New) */}
                         {insights.analysis?.sensitivityAnalysis && (
-                            <div className={`${cardClass} rounded-xl p-4 border-l-4 border-l-purple-500`}>
+                            <div className={`${cardClass} rounded-xl p-4 border-s-4 border-s-purple-500`}>
                                 <div className="flex items-center gap-2 mb-2">
                                     <Sparkles size={18} className="text-purple-500" />
                                     <h3 className={`font-semibold ${textPrimary}`}>

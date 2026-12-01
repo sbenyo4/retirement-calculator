@@ -503,10 +503,11 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
                     <div className={`flex items-center justify-between mt-3 p-3 rounded-xl ${isLight ? 'bg-gray-50' : 'bg-white/5'} ${!enabled ? 'opacity-40 pointer-events-none' : ''}`}>
                         <span className="text-sm">{he ? 'הדלי הבטוח מושפע מהקריסה' : 'Safe bucket affected by crash'}</span>
                         <button
+                            dir="ltr"
                             onClick={() => setAffectsSafeBucket(v => !v)}
                             className={`relative w-11 h-6 rounded-full transition-colors ${affectsSafeBucket ? 'bg-orange-500' : (isLight ? 'bg-gray-300' : 'bg-gray-600')}`}
                         >
-                            <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${he ? (affectsSafeBucket ? 'translate-x-0.5' : 'translate-x-5') : (affectsSafeBucket ? 'translate-x-5' : 'translate-x-0.5')}`} />
+                            <span className={`absolute top-0.5 left-0 w-5 h-5 bg-white rounded-full shadow transition-transform ${affectsSafeBucket ? 'translate-x-5' : 'translate-x-0.5'}`} />
                         </button>
                     </div>
                 )}

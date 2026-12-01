@@ -870,10 +870,11 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
                                                 {language === 'he' ? alert.labelHe : alert.labelEn}
                                             </span>
                                             <button
+                                                dir="ltr"
                                                 onClick={() => onToggleAlert?.(alert.id)}
                                                 className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${!isDisabled ? 'bg-blue-600' : (isLight ? 'bg-gray-300' : 'bg-gray-600')}`}
                                             >
-                                                <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${!isDisabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                                                <span className={`absolute top-0.5 left-0 w-4 h-4 bg-white rounded-full shadow transition-transform ${!isDisabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
                                             </button>
                                         </div>
                                     );

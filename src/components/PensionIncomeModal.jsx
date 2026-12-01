@@ -528,7 +528,7 @@ function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultReturnRat
                         placeholder={t('description') || 'Description'}
                     />
                     <div className="flex items-center gap-1">
-                        <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>₪</span>
+                        <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{language === 'he' ? '₪' : '$'}</span>
                         <input
                             type="text"
                             inputMode="numeric"
@@ -2397,7 +2397,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                             <div className={`p-3 rounded-lg ${isLight ? 'bg-emerald-50 border border-emerald-100' : 'bg-emerald-500/10 border border-emerald-500/20'}`}>
                                 <div className={`text-xs ${isLight ? 'text-emerald-600' : 'text-emerald-400'}`}>
                                     {t('totalGrossPension') || 'קצבה ברוטו'}
-                                    <span className="text-[10px] opacity-60 ms-1 font-normal">(ברוטו)</span>
+                                    <span className="text-[10px] opacity-60 ms-1 font-normal">{language === 'he' ? '(ברוטו)' : '(Gross)'}</span>
                                 </div>
                                 <div className={`text-lg font-bold ${isLight ? 'text-emerald-700' : 'text-emerald-300'}`}>{formatCurrency(incomeAtPensionAge.totalGross)}</div>
                             </div>
@@ -3473,7 +3473,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                                 <span>{language === 'he' ? 'תוספת ותק:' : 'Seniority Bonus:'}</span>
                                                 <span dir="ltr" className="font-bold flex items-center gap-1.5">
                                                     <span>{Math.round(niCalc.seniorityBonusPercent)}%</span>
-                                                    <span className="opacity-70 text-[10px] font-normal">(₪ {Math.round(niCalc.seniorityBonus).toLocaleString()})</span>
+                                                    <span className="opacity-70 text-[10px] font-normal">({formatCurrency(niCalc.seniorityBonus)})</span>
                                                 </span>
                                             </div>
 
@@ -3505,27 +3505,33 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                 </div>
 
                                 {/* Ptor Mezake Exemption */}
-                                <div className="mt-2">
-                                    <h4 className="text-sm font-bold mb-3 flex items-center gap-2 text-emerald-500">
-                                        <Shield size={14} />
-                                        {language === 'he' ? 'פטור מזכה (מעודכן 2026)' : 'Qualified Exemption (2026)'}
-                                    </h4>
-                                    <div className={`p-3 rounded-lg text-xs ${isLight ? 'bg-emerald-50 text-emerald-800' : 'bg-emerald-500/10 text-emerald-300'}`}>
-                                        <p className="mb-2">
-                                            {language === 'he'
-                                                ? 'החל מגיל פרישה, 57.5% מקצבת הפנסיה פטורים ממס, עד לתקרה חודשית.'
-                                                : 'Starting at retirement age, 57.5% of pension income is tax-exempt, up to a monthly cap.'}
-                                        </p>
-                                        <div className="flex justify-between mb-1">
-                                            <span>{language === 'he' ? 'שיעור פטור:' : 'Exemption Rate:'}</span>
-                                            <span className="font-bold">57.5%</span>
+                                {(() => {
+                                    const exRatePct = Math.round((fiscalParameters?.pensionExemption?.rate ?? 0.575) * 1000) / 10;
+                                    const exMaxMonthly = fiscalParameters?.pensionExemption?.maxMonthly ?? 5422;
+                                    return (
+                                        <div className="mt-2">
+                                            <h4 className="text-sm font-bold mb-3 flex items-center gap-2 text-emerald-500">
+                                                <Shield size={14} />
+                                                {language === 'he' ? 'פטור מזכה (מעודכן 2026)' : 'Qualified Exemption (2026)'}
+                                            </h4>
+                                            <div className={`p-3 rounded-lg text-xs ${isLight ? 'bg-emerald-50 text-emerald-800' : 'bg-emerald-500/10 text-emerald-300'}`}>
+                                                <p className="mb-2">
+                                                    {language === 'he'
+                                                        ? `החל מגיל פרישה, ${exRatePct}% מקצבת הפנסיה פטורים ממס, עד לתקרה חודשית.`
+                                                        : `Starting at retirement age, ${exRatePct}% of pension income is tax-exempt, up to a monthly cap.`}
+                                                </p>
+                                                <div className="flex justify-between mb-1">
+                                                    <span>{language === 'he' ? 'שיעור פטור:' : 'Exemption Rate:'}</span>
+                                                    <span className="font-bold">{exRatePct}%</span>
+                                                </div>
+                                                <div className="flex justify-between">
+                                                    <span>{language === 'he' ? 'תקרת פטור חודשית:' : 'Monthly Cap:'}</span>
+                                                    <span className="font-bold">{formatCurrency(exMaxMonthly)}</span>
+                                                </div>
+                                            </div>
                                         </div>
-                                        <div className="flex justify-between">
-                                            <span>{language === 'he' ? 'תקרת פטור חודשית:' : 'Monthly Cap:'}</span>
-                                            <span className="font-bold">{formatCurrency(5422)}</span>
-                                        </div>
-                                    </div>
-                                </div>
+                                    );
+                                })()}
                             </div>
                         </div>
                     </div>

@@ -138,7 +138,7 @@ export function InflationModal({ isOpen, onClose, t, language }) {
                                     key={item.id}
                                     className={`relative group overflow-hidden rounded-xl border p-4 transition-all hover:scale-105 hover:shadow-xl ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/5'}`}
                                 >
-                                    <div className={`absolute top-2 right-2 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isLight ? 'bg-slate-200 text-slate-600' : 'bg-black/30 text-gray-400'}`}>
+                                    <div className={`absolute top-2 end-2 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isLight ? 'bg-slate-200 text-slate-600' : 'bg-black/30 text-gray-400'}`}>
                                         x{(item.futurePrice / item.displayPrice).toFixed(1)}
                                     </div>
 

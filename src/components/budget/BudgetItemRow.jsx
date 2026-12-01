@@ -124,12 +124,12 @@ export function BudgetItemRow({ item, isHe, isLight, currency, t, onChange, onDe
                 />
                 {showInflation && monthly > 0 && (
                     <span className={`text-xs ${isLight ? 'text-amber-600' : 'text-amber-400'}`}>
-                        → {Math.round(monthly * projFactor)}
+                        → {currency}{Math.round(monthly * projFactor).toLocaleString()}
                     </span>
                 )}
                 {showMonthlyHint && (
                     <span className={`text-[10px] ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>
-                        ≈{Math.round(monthly)}/{t('budgetMonthly')}
+                        ≈{currency}{Math.round(monthly).toLocaleString()}/{t('budgetMonthly')}
                     </span>
                 )}
             </div>
@@ -396,7 +396,8 @@ export function BudgetItemRow({ item, isHe, isLight, currency, t, onChange, onDe
                                             e.preventDefault();
                                             setContinuousDraft(d => {
                                                 const currentYear = new Date().getFullYear();
-                                                const maxYear = currentYear + Math.max(1, Math.round(retirementEndAge - currentAge));
+                                                const ageDiff = retirementEndAge - currentAge;
+                                                const maxYear = currentYear + Math.max(1, Number.isFinite(ageDiff) ? Math.round(ageDiff) : 50);
                                                 let current = d.endYear ? parseInt(d.endYear) : currentYear;
                                                 return { ...d, endYear: Math.min(maxYear, current + 1) };
                                             });

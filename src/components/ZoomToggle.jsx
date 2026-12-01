@@ -18,7 +18,7 @@ export function ZoomToggle() {
             <button onClick={zoomOut} disabled={zoomLevel <= 50} className={btnClass} title="Zoom Out">
                 <ZoomOut size={15} />
             </button>
-            <span className="text-xs font-semibold tabular-nums px-2 select-none" style={{ minWidth: '3rem', textAlign: 'center' }}>
+            <span className={`text-xs font-semibold tabular-nums px-2 select-none ${isLight ? 'text-slate-700' : 'text-slate-100'}`} style={{ minWidth: '3rem', textAlign: 'center' }}>
                 {zoomLevel}%
             </span>
             <button onClick={zoomIn} disabled={zoomLevel >= 150} className={btnClass} title="Zoom In">

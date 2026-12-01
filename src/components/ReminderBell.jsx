@@ -206,7 +206,7 @@ export function ReminderBell({ id, t: _t, language, isLight, activeProfileId }) 
             </button>
 
             {open && (
-                <div className={`absolute top-full mt-2 end-0 w-72 rounded-xl border shadow-xl z-[9998] overflow-hidden ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-white/20'}`}
+                <div className={`absolute top-full mt-2 end-0 w-72 rounded-xl border shadow-xl z-[9998] overflow-hidden ${isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-slate-900 border-white/20 text-slate-100'}`}
                     dir={isHe ? 'rtl' : 'ltr'}>
                     {/* Header */}
                     <div className={`flex items-center justify-between px-3 py-2.5 border-b ${isLight ? 'border-slate-100 bg-slate-50' : 'border-white/10 bg-white/5'}`}>

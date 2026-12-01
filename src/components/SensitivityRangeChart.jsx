@@ -538,7 +538,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                 textAlign: 'center',
                 color: (context) => {
                     const idx = context.dataIndex;
-                    if (rangeResults[idx]?.isCurrent) return '#facc15'; // Yellow for current
+                    if (rangeResults[idx]?.isCurrent) return theme === 'light' ? '#b45309' : '#facc15';
                     return theme === 'light' ? '#1f2937' : '#f3f4f6';
                 },
                 font: {
@@ -554,8 +554,8 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                 ticks: {
                     color: (context) => {
                         const idx = context.index;
-                        if (rangeResults[idx]?.isCurrent) return '#facc15'; // Yellow for current
-                        return '#9ca3af';
+                        if (rangeResults[idx]?.isCurrent) return theme === 'light' ? '#b45309' : '#facc15';
+                        return theme === 'light' ? '#475569' : '#9ca3af';
                     },
                     font: (context) => {
                         const idx = context.index;
@@ -567,9 +567,9 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                 }
             },
             y: {
-                grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                grid: { color: theme === 'light' ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.1)' },
                 ticks: {
-                    color: '#9ca3af',
+                    color: theme === 'light' ? '#475569' : '#9ca3af',
                     callback: (val) => formatCompactNumber(val)
                 }
             }
@@ -907,14 +907,21 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                                             network: { Icon: WifiOff,     color: 'red',    title: isHe ? 'שגיאת תקשורת'      : 'Network Error',            body: isHe ? 'בדוק את החיבור לאינטרנט'                     : 'Check your internet connection' },
                                             unknown: { Icon: AlertCircle, color: 'red',    title: isHe ? 'שגיאה'             : 'Error',                    body: aiError.raw },
                                         }[aiError.type] || { Icon: AlertCircle, color: 'red', title: 'Error', body: aiError.raw };
+                                        const colorMap = {
+                                            amber:  { box: isLight ? 'bg-amber-50 border-amber-300'   : 'bg-amber-500/10 border-amber-500/30',   icon: isLight ? 'text-amber-600'  : 'text-amber-400',  title: isLight ? 'text-amber-800'  : 'text-amber-300',  body: isLight ? 'text-amber-700'  : 'text-amber-400',  close: isLight ? 'text-amber-600 hover:text-amber-800'   : 'text-amber-500 hover:text-amber-300' },
+                                            orange: { box: isLight ? 'bg-orange-50 border-orange-300' : 'bg-orange-500/10 border-orange-500/30', icon: isLight ? 'text-orange-600' : 'text-orange-400', title: isLight ? 'text-orange-800' : 'text-orange-300', body: isLight ? 'text-orange-700' : 'text-orange-400', close: isLight ? 'text-orange-600 hover:text-orange-800' : 'text-orange-500 hover:text-orange-300' },
+                                            purple: { box: isLight ? 'bg-purple-50 border-purple-300' : 'bg-purple-500/10 border-purple-500/30', icon: isLight ? 'text-purple-600' : 'text-purple-400', title: isLight ? 'text-purple-800' : 'text-purple-300', body: isLight ? 'text-purple-700' : 'text-purple-400', close: isLight ? 'text-purple-600 hover:text-purple-800' : 'text-purple-500 hover:text-purple-300' },
+                                            red:    { box: isLight ? 'bg-red-50 border-red-300'       : 'bg-red-500/10 border-red-500/30',       icon: isLight ? 'text-red-600'    : 'text-red-400',    title: isLight ? 'text-red-800'    : 'text-red-300',    body: isLight ? 'text-red-700'    : 'text-red-400',    close: isLight ? 'text-red-600 hover:text-red-800'       : 'text-red-500 hover:text-red-300' },
+                                        };
+                                        const c = colorMap[cfg.color] || colorMap.red;
                                         return (
-                                            <div className={`rounded-lg border px-3 py-2 flex items-start gap-2 bg-${cfg.color}-500/10 border-${cfg.color}-500/30`}>
-                                                <cfg.Icon size={14} className={`mt-0.5 shrink-0 text-${cfg.color}-400`} />
+                                            <div className={`rounded-lg border px-3 py-2 flex items-start gap-2 ${c.box}`}>
+                                                <cfg.Icon size={14} className={`mt-0.5 shrink-0 ${c.icon}`} />
                                                 <div className="min-w-0 flex-1">
-                                                    <p className={`text-xs font-semibold text-${cfg.color}-300`}>{cfg.title}</p>
-                                                    <p className={`text-[11px] text-${cfg.color}-400 mt-0.5 break-words`}>{cfg.body}</p>
+                                                    <p className={`text-xs font-semibold ${c.title}`}>{cfg.title}</p>
+                                                    <p className={`text-[11px] mt-0.5 break-words ${c.body}`}>{cfg.body}</p>
                                                 </div>
-                                                <button onClick={() => setAiError(null)} className={`shrink-0 text-${cfg.color}-500 hover:text-${cfg.color}-300`}><X size={12} /></button>
+                                                <button onClick={() => setAiError(null)} className={`shrink-0 ${c.close}`}><X size={12} /></button>
                                             </div>
                                         );
                                     })()}
@@ -980,14 +987,21 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                                             network: { Icon: WifiOff,     color: 'red',    title: isHe ? 'שגיאת תקשורת'      : 'Network Error',            body: isHe ? 'בדוק את החיבור לאינטרנט'                     : 'Check your internet connection' },
                                             unknown: { Icon: AlertCircle, color: 'red',    title: isHe ? 'שגיאה'             : 'Error',                    body: globalError.raw },
                                         }[globalError.type] || { Icon: AlertCircle, color: 'red', title: 'Error', body: globalError.raw };
+                                        const colorMap = {
+                                            amber:  { box: isLight ? 'bg-amber-50 border-amber-300'   : 'bg-amber-500/10 border-amber-500/30',   icon: isLight ? 'text-amber-600'  : 'text-amber-400',  title: isLight ? 'text-amber-800'  : 'text-amber-300',  body: isLight ? 'text-amber-700'  : 'text-amber-400',  close: isLight ? 'text-amber-600 hover:text-amber-800'   : 'text-amber-500 hover:text-amber-300' },
+                                            orange: { box: isLight ? 'bg-orange-50 border-orange-300' : 'bg-orange-500/10 border-orange-500/30', icon: isLight ? 'text-orange-600' : 'text-orange-400', title: isLight ? 'text-orange-800' : 'text-orange-300', body: isLight ? 'text-orange-700' : 'text-orange-400', close: isLight ? 'text-orange-600 hover:text-orange-800' : 'text-orange-500 hover:text-orange-300' },
+                                            purple: { box: isLight ? 'bg-purple-50 border-purple-300' : 'bg-purple-500/10 border-purple-500/30', icon: isLight ? 'text-purple-600' : 'text-purple-400', title: isLight ? 'text-purple-800' : 'text-purple-300', body: isLight ? 'text-purple-700' : 'text-purple-400', close: isLight ? 'text-purple-600 hover:text-purple-800' : 'text-purple-500 hover:text-purple-300' },
+                                            red:    { box: isLight ? 'bg-red-50 border-red-300'       : 'bg-red-500/10 border-red-500/30',       icon: isLight ? 'text-red-600'    : 'text-red-400',    title: isLight ? 'text-red-800'    : 'text-red-300',    body: isLight ? 'text-red-700'    : 'text-red-400',    close: isLight ? 'text-red-600 hover:text-red-800'       : 'text-red-500 hover:text-red-300' },
+                                        };
+                                        const c = colorMap[cfg.color] || colorMap.red;
                                         return (
-                                            <div className={`rounded-lg border px-3 py-2 flex items-start gap-2 bg-${cfg.color}-500/10 border-${cfg.color}-500/30`}>
-                                                <cfg.Icon size={14} className={`mt-0.5 shrink-0 text-${cfg.color}-400`} />
+                                            <div className={`rounded-lg border px-3 py-2 flex items-start gap-2 ${c.box}`}>
+                                                <cfg.Icon size={14} className={`mt-0.5 shrink-0 ${c.icon}`} />
                                                 <div className="min-w-0 flex-1">
-                                                    <p className={`text-xs font-semibold text-${cfg.color}-300`}>{cfg.title}</p>
-                                                    <p className={`text-[11px] text-${cfg.color}-400 mt-0.5 break-words`}>{cfg.body}</p>
+                                                    <p className={`text-xs font-semibold ${c.title}`}>{cfg.title}</p>
+                                                    <p className={`text-[11px] mt-0.5 break-words ${c.body}`}>{cfg.body}</p>
                                                 </div>
-                                                <button onClick={() => setGlobalError(null)} className={`shrink-0 text-${cfg.color}-500 hover:text-${cfg.color}-300`}><X size={12} /></button>
+                                                <button onClick={() => setGlobalError(null)} className={`shrink-0 ${c.close}`}><X size={12} /></button>
                                             </div>
                                         );
                                     })()}

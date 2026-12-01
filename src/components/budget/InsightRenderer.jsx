@@ -9,12 +9,12 @@ function renderInline(text, isLight) {
 }
 
 const SECTION_COLORS = [
-    { border: 'border-l-purple-500', dot: 'bg-purple-400' },
-    { border: 'border-l-blue-500',   dot: 'bg-blue-400' },
-    { border: 'border-l-green-500',  dot: 'bg-green-400' },
-    { border: 'border-l-amber-500',  dot: 'bg-amber-400' },
-    { border: 'border-l-rose-500',   dot: 'bg-rose-400' },
-    { border: 'border-l-cyan-500',   dot: 'bg-cyan-400' },
+    { border: 'border-s-purple-500', dot: 'bg-purple-400' },
+    { border: 'border-s-blue-500',   dot: 'bg-blue-400' },
+    { border: 'border-s-green-500',  dot: 'bg-green-400' },
+    { border: 'border-s-amber-500',  dot: 'bg-amber-400' },
+    { border: 'border-s-rose-500',   dot: 'bg-rose-400' },
+    { border: 'border-s-cyan-500',   dot: 'bg-cyan-400' },
 ];
 
 export function InsightRenderer({ text, isLight }) {
@@ -55,7 +55,7 @@ export function InsightRenderer({ text, isLight }) {
             {sections.map((section, si) => {
                 const { border, dot } = SECTION_COLORS[si % SECTION_COLORS.length];
                 return (
-                    <div key={si} className={`${cardBase} rounded-xl p-4 border-l-4 ${border}`}>
+                    <div key={si} className={`${cardBase} rounded-xl p-4 border-s-4 ${border}`}>
                         {section.heading && (
                             <h3 className={`font-semibold text-sm mb-2.5 ${isLight ? 'text-slate-800' : 'text-gray-200'}`}>
                                 {renderInline(section.heading, isLight)}

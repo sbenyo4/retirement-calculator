@@ -1176,7 +1176,7 @@ function MainApp() {
       )}
 
       {/* Command Palette (Ctrl+K) */}
-      <CommandPalette language={language} />
+      {!screenLocked && <CommandPalette language={language} />}
 
       {/* Chat Widget */}
       <ErrorBoundary t={t}>
