@@ -78,11 +78,32 @@ export default function InputForm({
     const [activeVRType, setActiveVRType] = useState('accumulation'); // 'accumulation' | 'safe' | 'surplus'
     const [showScenario, setShowScenario] = useState(false);
     const [showSafeBucketAmount, setShowSafeBucketAmount] = useState(false);
+    const [safeTaxPopoverPos, setSafeTaxPopoverPos] = useState(null);
+    const safeTaxBtnRef = useRef(null);
+    const safeTaxPopoverRef = useRef(null);
     const [showTaxExemptRow, setShowTaxExemptRow] = useState(false);
     const scenarioSnapshotRef = useRef(null);
     const variableRatesSnapshotRef = useRef(null);
     const safeBucketSnapshotRef = useRef(null);
 
+
+    // Close Safe Bucket tax popover on outside click or Escape
+    useEffect(() => {
+        if (!safeTaxPopoverPos) return;
+        const onMouseDown = (e) => {
+            if (safeTaxPopoverRef.current?.contains(e.target) || safeTaxBtnRef.current?.contains(e.target)) return;
+            setSafeTaxPopoverPos(null);
+        };
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') setSafeTaxPopoverPos(null);
+        };
+        document.addEventListener('mousedown', onMouseDown);
+        document.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.removeEventListener('mousedown', onMouseDown);
+            document.removeEventListener('keydown', onKeyDown);
+        };
+    }, [safeTaxPopoverPos]);
 
     // Update button visibility based on values (once shown, never hidden)
     useEffect(() => {
@@ -954,7 +975,7 @@ export default function InputForm({
                                 icon={<ShieldCheck size={14} className={inputs.enableBuckets ? 'text-emerald-500' : 'text-gray-400'} />}
                                 prefix="%"
                                 endAction={
-                                    <div className="flex h-full">
+                                    <div className="flex items-center h-full">
                                         <button
                                             onClick={() => {
                                                 variableRatesSnapshotRef.current = { variableRates: inputs.variableRates, safeVariableRates: inputs.safeVariableRates, surplusVariableRates: inputs.surplusVariableRates, variableRatesEnabled: inputs.variableRatesEnabled };
@@ -967,9 +988,9 @@ export default function InputForm({
                                                 : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')}`}
                                             title={t ? t('variableRates') : 'Variable Rates'}
                                         >
-                                            <Activity size={16} />
+                                            <Activity size={15} />
                                         </button>
-                                        <div className={`w-px mx-0.5 ${isLight ? 'bg-gray-300' : 'bg-gray-700'}`}></div>
+                                        <div className={`w-px h-4 mx-0.5 ${isLight ? 'bg-gray-300' : 'bg-gray-700'}`}></div>
                                         <button
                                             type="button"
                                             onClick={() => {
@@ -994,8 +1015,45 @@ export default function InputForm({
                                                     : `Safe Bucket: $${Math.round(parseFloat(inputs.bucketSafeAmount) || 0).toLocaleString()}`)
                                                 : (language === 'he' ? 'קביעת סכום לדלי הבטוח (אוטומטי: מקסימום נדרש)' : 'Set Safe Bucket amount (Auto: max required)')}
                                         >
-                                            <SlidersHorizontal size={15} />
+                                            <SlidersHorizontal size={14} />
                                         </button>
+                                        <div className={`w-px h-4 mx-0.5 ${isLight ? 'bg-gray-300' : 'bg-gray-700'}`}></div>
+                                        {(() => {
+                                            const hasCustomTax = inputs.bucketSafeTaxRate !== null && inputs.bucketSafeTaxRate !== undefined && inputs.bucketSafeTaxRate !== '';
+                                            const effectiveTax = hasCustomTax ? parseFloat(inputs.bucketSafeTaxRate) : (parseFloat(inputs.taxRate) || 0);
+                                            const isNominal = inputs.bucketSafeTaxMode === 'nominal';
+                                            const safeVal = Number.isFinite(effectiveTax) ? effectiveTax : 0;
+                                            return (
+                                                <button
+                                                    ref={safeTaxBtnRef}
+                                                    type="button"
+                                                    disabled={!inputs.enableBuckets}
+                                                    onClick={() => {
+                                                        if (safeTaxPopoverPos) {
+                                                            setSafeTaxPopoverPos(null);
+                                                            return;
+                                                        }
+                                                        const rect = safeTaxBtnRef.current?.getBoundingClientRect();
+                                                        if (!rect) return;
+                                                        const popW = 248;
+                                                        const left = Math.max(12, Math.min(window.innerWidth - popW - 12, rect.left + rect.width / 2 - popW / 2));
+                                                        const top = Math.min(window.innerHeight - 230, rect.bottom + 6);
+                                                        setSafeTaxPopoverPos({ top, left });
+                                                    }}
+                                                    title={language === 'he'
+                                                        ? `מס רווחי הון לדלי הבטוח: ${safeVal}% (${isNominal ? 'נומינלי — פיקדון/מק״מ שקלי' : 'ריאלי — צמוד מדד'}) — לחץ לשינוי`
+                                                        : `Safe Bucket capital gains tax: ${safeVal}% (${isNominal ? 'nominal — unindexed shekel' : 'real — CPI-indexed'}) — click to change`}
+                                                    className={`px-1 rounded text-[10px] leading-none font-medium tabular-nums whitespace-nowrap h-full flex items-center justify-center transition-colors ${!inputs.enableBuckets
+                                                        ? 'text-gray-500 cursor-not-allowed opacity-40'
+                                                        : (hasCustomTax || isNominal)
+                                                            ? (isLight ? 'bg-amber-100/90 text-amber-800 hover:bg-amber-200/80' : 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30')
+                                                            : (isLight ? 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/70' : 'text-gray-400 hover:text-gray-200 hover:bg-white/10')
+                                                        }`}
+                                                >
+                                                    {safeVal}%
+                                                </button>
+                                            );
+                                        })()}
                                     </div>
                                 }
                             />
@@ -1220,6 +1278,125 @@ export default function InputForm({
                         startYear={startYear}
                         endYear={endYear}
                     />
+
+                    {/* Safe Bucket Separate Tax Popover */}
+                    {safeTaxPopoverPos && createPortal(
+                        <div
+                            ref={safeTaxPopoverRef}
+                            dir={language === 'he' ? 'rtl' : 'ltr'}
+                            style={{ top: safeTaxPopoverPos.top, left: safeTaxPopoverPos.left, width: 248 }}
+                            className={`fixed z-[120000] rounded-xl p-3 shadow-2xl border space-y-2.5 text-xs ${isLight
+                                ? 'bg-white border-slate-200 text-slate-800'
+                                : 'bg-slate-900 border-white/15 text-gray-100'}`}
+                        >
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold flex items-center gap-1.5">
+                                    <ShieldCheck size={13} className="text-emerald-500" />
+                                    {language === 'he' ? 'מס רווחי הון — דלי בטוח' : 'Safe Bucket Capital Gains Tax'}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setSafeTaxPopoverPos(null)}
+                                    className={`p-0.5 rounded ${isLight ? 'hover:bg-slate-100 text-slate-400' : 'hover:bg-white/10 text-gray-400'}`}
+                                >
+                                    <X size={13} />
+                                </button>
+                            </div>
+
+                            {/* Quick Presets */}
+                            <div className="grid grid-cols-3 gap-1">
+                                {[
+                                    {
+                                        id: 'inherit',
+                                        label: language === 'he' ? `כללי (${parseFloat(inputs.taxRate) || 0}%)` : `General (${parseFloat(inputs.taxRate) || 0}%)`,
+                                        active: (inputs.bucketSafeTaxRate === null || inputs.bucketSafeTaxRate === undefined || inputs.bucketSafeTaxRate === '') && (inputs.bucketSafeTaxMode || 'real') === 'real',
+                                        apply: () => setInputs(prev => ({ ...prev, bucketSafeTaxRate: null, bucketSafeTaxMode: 'real' })),
+                                    },
+                                    {
+                                        id: 'nominal15',
+                                        label: language === 'he' ? '15% נומ׳' : '15% nom',
+                                        active: parseFloat(inputs.bucketSafeTaxRate) === 15 && inputs.bucketSafeTaxMode === 'nominal',
+                                        apply: () => setInputs(prev => ({ ...prev, bucketSafeTaxRate: 15, bucketSafeTaxMode: 'nominal' })),
+                                    },
+                                    {
+                                        id: 'exempt0',
+                                        label: language === 'he' ? '0% פטור' : '0% free',
+                                        active: inputs.bucketSafeTaxRate !== null && inputs.bucketSafeTaxRate !== '' && parseFloat(inputs.bucketSafeTaxRate) === 0,
+                                        apply: () => setInputs(prev => ({ ...prev, bucketSafeTaxRate: 0, bucketSafeTaxMode: 'real' })),
+                                    },
+                                ].map(preset => (
+                                    <button
+                                        key={preset.id}
+                                        type="button"
+                                        onClick={preset.apply}
+                                        className={`px-1.5 py-1.5 rounded-lg text-[10px] font-semibold transition-colors border ${preset.active
+                                            ? (isLight ? 'bg-emerald-50 border-emerald-400 text-emerald-800' : 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200')
+                                            : (isLight ? 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100' : 'bg-white/5 border-white/10 text-gray-300 hover:bg-white/10')}`}
+                                    >
+                                        {preset.label}
+                                    </button>
+                                ))}
+                            </div>
+
+                            {/* Custom rate + Real/Nominal toggle */}
+                            <div className="flex items-center gap-2">
+                                <div className="relative flex-1">
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        max="100"
+                                        step="0.5"
+                                        placeholder={`${parseFloat(inputs.taxRate) || 0}`}
+                                        value={inputs.bucketSafeTaxRate === null || inputs.bucketSafeTaxRate === undefined ? '' : inputs.bucketSafeTaxRate}
+                                        onChange={(e) => {
+                                            const raw = e.target.value;
+                                            if (raw === '') {
+                                                setInputs(prev => ({ ...prev, bucketSafeTaxRate: null }));
+                                            } else {
+                                                const n = Math.min(100, Math.max(0, parseFloat(raw)));
+                                                if (!isNaN(n)) setInputs(prev => ({ ...prev, bucketSafeTaxRate: n }));
+                                            }
+                                        }}
+                                        className={`w-full rounded-lg py-1 px-2 text-xs tabular-nums border ${isLight
+                                            ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                            : 'bg-black/30 border-white/20 text-white'}`}
+                                    />
+                                    <span className={`absolute top-1/2 -translate-y-1/2 text-[10px] pointer-events-none ${language === 'he' ? 'left-2' : 'right-2'} ${isLight ? 'text-slate-400' : 'text-gray-400'}`}>%</span>
+                                </div>
+                                <div className={`flex rounded-lg p-0.5 border text-[10px] ${isLight ? 'bg-slate-100 border-slate-200' : 'bg-black/30 border-white/10'}`}>
+                                    <button
+                                        type="button"
+                                        onClick={() => setInputs(prev => ({ ...prev, bucketSafeTaxMode: 'real' }))}
+                                        className={`px-2 py-0.5 rounded-md font-medium transition-colors ${(inputs.bucketSafeTaxMode || 'real') === 'real'
+                                            ? (isLight ? 'bg-white text-slate-900 shadow-sm' : 'bg-white/15 text-white')
+                                            : (isLight ? 'text-slate-500' : 'text-gray-400')}`}
+                                    >
+                                        {language === 'he' ? 'ריאלי' : 'Real'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setInputs(prev => ({ ...prev, bucketSafeTaxMode: 'nominal' }))}
+                                        className={`px-2 py-0.5 rounded-md font-medium transition-colors ${inputs.bucketSafeTaxMode === 'nominal'
+                                            ? (isLight ? 'bg-white text-amber-800 shadow-sm' : 'bg-amber-500/25 text-amber-200')
+                                            : (isLight ? 'text-slate-500' : 'text-gray-400')}`}
+                                    >
+                                        {language === 'he' ? 'נומינלי' : 'Nom.'}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <p className={`text-[10px] leading-snug ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                {inputs.bucketSafeTaxMode === 'nominal'
+                                    ? (language === 'he'
+                                        ? 'מס נומינלי (למשל 15% בפיקדון/מק״מ/כספית שקלית) חל גם על חלק האינפלציה.'
+                                        : 'Nominal tax (e.g. 15% on unindexed deposits/Makam) taxes inflation gains as well.')
+                                    : (language === 'he'
+                                        ? 'מס ריאלי (למשל 25% צמוד מדד) חל רק על הרווח שמעל האינפלציה.'
+                                        : 'Real tax (e.g. 25% CPI-indexed) applies only to gains above inflation.')}
+                            </p>
+                        </div>,
+                        document.body
+                    )}
 
                     {/* Prompt Preview Overlay */}
                     {promptText && createPortal(

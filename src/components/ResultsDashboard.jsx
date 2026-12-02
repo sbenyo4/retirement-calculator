@@ -13,7 +13,7 @@ import { SensitivityHeatmapButton, SensitivityHeatmapModal } from './Sensitivity
 import { InflationButton, InflationModal } from './InflationRealityCheck';
 import { PensionIncomeButton } from './PensionIncomeButton';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
-import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck } from 'lucide-react';
+import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange } from 'lucide-react';
 import { useDraggable } from '../hooks/useDraggable';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
@@ -21,6 +21,7 @@ const AIInsightsView = React.lazy(() => import('./AIInsightsView'));
 const BudgetPlanner = React.lazy(() => import('./BudgetPlanner'));
 const TaxEfficiencyModal = React.lazy(() => import('./TaxEfficiencyModal'));
 const PensionIncomeModal = React.lazy(() => import('./PensionIncomeModal'));
+const AgeHorizonModal = React.lazy(() => import('./AgeHorizonModal'));
 import { Line } from 'react-chartjs-2';
 import {
     Chart as ChartJS,
@@ -121,6 +122,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     const [showAmortizationModal, setShowAmortizationModal] = useState(false);
     const [showInflationModal, setShowInflationModal] = useState(false);
     const [showPensionModal, setShowPensionModal] = useState(false);
+    const [showAgeHorizonModal, setShowAgeHorizonModal] = useState(false);
     const pensionAiCacheRef = useRef(new Map());
     const [activeTab, setActiveTab] = useState('numerical'); // 'numerical' | 'insights' | 'budget'
     const [showStrategyComparison, setShowStrategyComparison] = useState(false);
@@ -1188,6 +1190,17 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                                     onClick={() => setShowPensionModal(true)}
                                                     t={t}
                                                 />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowAgeHorizonModal(true)}
+                                                    title={language === 'he' ? 'יתרה והכנסה בכל גיל (עד 100)' : 'Balance & income by age (to 100)'}
+                                                    className={`p-2 rounded-lg transition-all flex items-center gap-1.5 text-xs font-medium ${isLight
+                                                        ? 'bg-white border border-slate-200 text-slate-700 hover:bg-cyan-50 hover:border-cyan-300 hover:text-cyan-700 shadow-sm'
+                                                        : 'bg-cyan-600/20 border border-cyan-500/30 text-cyan-300 hover:bg-cyan-600/40 hover:text-cyan-200'}`}
+                                                >
+                                                    <CalendarRange size={14} />
+                                                    <span className="hidden sm:inline">{language === 'he' ? 'לפי גיל' : 'By Age'}</span>
+                                                </button>
                                             </div>
                                         </div>
 
@@ -1651,6 +1664,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                 pensionInterestRate: newInterestRate,
                                 ...(pensionSettings.officialRetirementAge !== undefined ? { pensionOfficialRetirementAge: pensionSettings.officialRetirementAge } : {}),
                                 ...(pensionSettings.managerInsuranceAge !== undefined ? { pensionManagerInsuranceAge: pensionSettings.managerInsuranceAge } : {}),
+                                ...(pensionSettings.form161d !== undefined ? { pensionForm161d: pensionSettings.form161d } : {}),
                                 ...(newAIInsight != null ? { pensionAIInsight: newAIInsight } : {}),
                                 pensionMaslekaSummary: newMaslekaSummary ?? null
                             }));
@@ -1675,6 +1689,19 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                         geminiApiKey={geminiApiKey}
                         getCachedAIAnalysis={(key) => pensionAiCacheRef.current.get(key) || null}
                         onCacheAIAnalysis={(key, analysis) => pensionAiCacheRef.current.set(key, analysis)}
+                    />
+                </Suspense>
+            )}
+            {showAgeHorizonModal && (
+                <Suspense fallback={null}>
+                    <AgeHorizonModal
+                        inputs={selectedProfileIds.length === 1
+                            ? { ...(profiles.find(p => p.id === selectedProfileIds[0])?.data || inputs), pensionIncomeSources: inputs.pensionIncomeSources, pensionForm161d: inputs.pensionForm161d, pensionOfficialRetirementAge: inputs.pensionOfficialRetirementAge, pensionManagerInsuranceAge: inputs.pensionManagerInsuranceAge, pensionInterestRate: inputs.pensionInterestRate }
+                            : inputs
+                        }
+                        onClose={() => setShowAgeHorizonModal(false)}
+                        t={t}
+                        language={language}
                     />
                 </Suspense>
             )}

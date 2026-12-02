@@ -28,6 +28,8 @@ export const DEFAULT_INPUTS = {
     contributionYears: 35,
     bucketSafeRate: 0,
     bucketSurplusRate: 0,
+    bucketSafeTaxRate: null,       // null = inherit general taxRate; number (e.g. 15, 0) = override for Safe Bucket
+    bucketSafeTaxMode: 'real',     // 'real' (CPI-indexed 25%) | 'nominal' (unindexed shekel 15%)
     bucketSafeAmount: null,
     bucketSafeDrawMode: 'weak',
     bucketSafeWeakOrder: 'chronological',

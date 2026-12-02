@@ -94,6 +94,31 @@ const textValue = (value) => String(value ?? '').trim();
 
 const getRowValue = (row, indexByHeader, header) => row[indexByHeader[header]];
 
+const getRowValueByAliases = (row, indexByHeader, aliases) => {
+    for (const h of aliases) {
+        if (indexByHeader[h] !== undefined) {
+            const val = row[indexByHeader[h]];
+            if (val !== undefined && val !== null && String(val).trim() !== '') return val;
+        }
+    }
+    return undefined;
+};
+
+const DEPOSIT_FEE_HEADER_ALIASES = [
+    HEADERS.feesFromDeposits,
+    'שיעור דמי ניהול מפרמיה',
+    'שיעור דמי ניהול מהפקדה',
+    'דמי ניהול מהפקדות',
+    'דמי ניהול מפרמיה',
+];
+
+const BALANCE_FEE_HEADER_ALIASES = [
+    HEADERS.feesFromBalance,
+    'שיעור דמי ניהול מחיסכון צבור',
+    'שיעור דמי ניהול מצבירה',
+    'דמי ניהול מצבירה',
+];
+
 const classifyProduct = (productName, productSubtype) => {
     const name = `${productName || ''} ${productSubtype || ''}`;
     if (/גמל להשקעה/.test(name)) return 'investmentProvident';
@@ -355,8 +380,8 @@ export async function parseMaslekaWorkbook(arrayBuffer, manualAsOfDate = '') {
                 employeeDeposit,
                 employerDeposit,
                 monthlyDeposits: employeeDeposit + employerDeposit,
-                feesFromDeposits: numberValue(getRowValue(row, indexByHeader, HEADERS.feesFromDeposits)),
-                feesFromBalance: numberValue(getRowValue(row, indexByHeader, HEADERS.feesFromBalance)),
+                feesFromDeposits: numberValue(getRowValueByAliases(row, indexByHeader, DEPOSIT_FEE_HEADER_ALIASES)),
+                feesFromBalance: numberValue(getRowValueByAliases(row, indexByHeader, BALANCE_FEE_HEADER_ALIASES)),
                 dataDate: normalizeDateToISO(getRowValue(row, indexByHeader, HEADERS.dataDate)) || textValue(getRowValue(row, indexByHeader, HEADERS.dataDate))
             };
         })

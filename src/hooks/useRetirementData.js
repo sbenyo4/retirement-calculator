@@ -99,6 +99,9 @@ export function useRetirementData() {
                     if (pensionData.managerInsuranceAge !== undefined) {
                         baseInputs.pensionManagerInsuranceAge = pensionData.managerInsuranceAge;
                     }
+                    if (pensionData.form161d !== undefined) {
+                        baseInputs.pensionForm161d = pensionData.form161d;
+                    }
                     if (pensionData.aiInsight != null) {
                         baseInputs.pensionAIInsight = pensionData.aiInsight;
                     }
@@ -202,6 +205,9 @@ export function useRetirementData() {
             }
             if (settings.managerInsuranceAge !== undefined) {
                 dataToSave.managerInsuranceAge = settings.managerInsuranceAge;
+            }
+            if (settings.form161d !== undefined) {
+                dataToSave.form161d = settings.form161d;
             }
             if (aiInsight != null) {
                 dataToSave.aiInsight = JSON.parse(JSON.stringify(aiInsight));

@@ -231,4 +231,40 @@ describe('Separate Buckets Strategy', () => {
         });
         expect(result.balanceAtEnd).toBeCloseTo(fixedResult.balanceAtEnd, 0);
     });
+
+    test('separate Safe Bucket tax rate (0% exempt vs 25% default) reduces tax paid and increases end balance', () => {
+        const common = {
+            ...baseInputs,
+            enableBuckets: true,
+            bucketSafeRate: 4,
+            bucketSurplusRate: 6,
+            taxRate: 25,
+            inflationRate: 0,
+        };
+        const defaultTax = calculateRetirementProjection(common);
+        const exemptSafe = calculateRetirementProjection({
+            ...common,
+            bucketSafeTaxRate: 0,
+            bucketSafeTaxMode: 'real',
+        });
+        expect(exemptSafe.totalTaxPaid).toBeLessThan(defaultTax.totalTaxPaid);
+        expect(exemptSafe.balanceAtEnd).toBeGreaterThan(defaultTax.balanceAtEnd);
+    });
+
+    test('Safe Bucket nominal tax mode (15% nominal) taxes inflation gains when inflation > 0', () => {
+        const common = {
+            ...baseInputs,
+            currentSavings: 2_000_000,
+            enableBuckets: true,
+            bucketSafeRate: 4,
+            bucketSurplusRate: 6,
+            taxRate: 25,
+            inflationRate: 3,
+            bucketSafeTaxRate: 15,
+        };
+        const realMode = calculateRetirementProjection({ ...common, bucketSafeTaxMode: 'real' });
+        const nominalMode = calculateRetirementProjection({ ...common, bucketSafeTaxMode: 'nominal' });
+        expect(nominalMode.totalTaxPaid).toBeGreaterThan(realMode.totalTaxPaid);
+        expect(nominalMode.balanceAtEnd).toBeLessThan(realMode.balanceAtEnd);
+    });
 });

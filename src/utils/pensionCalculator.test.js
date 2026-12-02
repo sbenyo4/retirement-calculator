@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateCapitalDuration, calculateIncomeAtAge, calculateNationalInsurance, calculatePensionTax, calculateRetirementIncomeSummary, projectCurrentPensionSource, buildProjectedPensionSchedule } from './pensionCalculator';
+import { calculateCapitalDuration, calculateIncomeAtAge, calculateNationalInsurance, calculatePensionTax, calculateRetirementIncomeSummary, projectCurrentPensionSource, buildProjectedPensionSchedule, analyzeMaslekaFeeDrag, calculateForm161dOptimization } from './pensionCalculator';
 import { calculateRetirementProjection } from './calculator';
 import { findMonthlyWithdrawalForTargetEndBalance } from './calculators/goalSeek';
 
@@ -544,5 +544,65 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
         });
         expect(Number.isFinite(extremeRate.balanceAtEnd)).toBe(true);
         expect(Number.isFinite(extremeRate.requiredCapitalAtRetirement)).toBe(true);
+    });
+
+    it('analyzeMaslekaFeeDrag quantifies capital and annuity savings for high-fee products only', () => {
+        const res = analyzeMaslekaFeeDrag([
+            {
+                id: 'p1',
+                productName: 'ביטוח מנהלים יקר',
+                company: 'כלל',
+                categoryKey: 'insuranceCompanies',
+                currentBalance: 500_000,
+                monthlyDeposits: 2_000,
+                feesFromBalance: 1.0,
+                feesFromDeposits: 4.0,
+                impliedNoDepositRate: 4.0,
+                projectedNoContribBalance: 900_000,
+                projectedNoContribAnnuity: 4_500,
+            },
+            {
+                id: 'p2',
+                productName: 'פנסיה זולה',
+                company: 'מגדל',
+                categoryKey: 'newPensionFunds',
+                currentBalance: 500_000,
+                monthlyDeposits: 2_000,
+                feesFromBalance: 0.15,
+                feesFromDeposits: 1.0,
+                impliedNoDepositRate: 5.0,
+            },
+        ], { targetBalanceFee: 0.2, targetDepositFee: 1.0, yearsToRetirement: 15 });
+
+        expect(res.highFeeCount).toBe(1);
+        expect(res.totalCapitalSaved).toBeGreaterThan(100_000);
+        expect(res.totalMonthlyAnnuityGain).toBeGreaterThan(500);
+        // Cheap product (0.15% <= 0.2% target) must have 0 savings (never penalized)
+        const cheap = res.products.find(p => p.id === 'p2');
+        expect(cheap.capitalSaved).toBe(0);
+    });
+
+    it('calculateForm161dOptimization models 180-month basket, 1.35x severance offset, and commutation tradeoff', () => {
+        const fullPension = calculateForm161dOptimization({
+            monthlyGrossPension: 15_000,
+            pastExemptSeverance: 0,
+            commutationAmount: 0,
+            yearsInRetirement: 23,
+        });
+        expect(fullPension.totalBasket).toBe(5422 * 180);
+        expect(fullPension.chosenMonthlyExemption).toBe(5422);
+        expect(fullPension.monthlyTaxSaving).toBeGreaterThan(1_000);
+
+        const withSeveranceAndComm = calculateForm161dOptimization({
+            monthlyGrossPension: 15_000,
+            pastExemptSeverance: 100_000, // 135,000 basket reduction
+            commutationAmount: 300_000,
+            yearsInRetirement: 23,
+        });
+        expect(withSeveranceAndComm.severanceImpact).toBe(135_000);
+        expect(withSeveranceAndComm.remainingBasket).toBe(fullPension.totalBasket - 135_000 - 300_000);
+        expect(withSeveranceAndComm.chosenMonthlyExemption).toBeLessThan(fullPension.chosenMonthlyExemption);
+        expect(withSeveranceAndComm.lumpSumTaxSavedToday).toBeGreaterThan(50_000);
+        expect(withSeveranceAndComm.breakEvenYears).toBeGreaterThan(0);
     });
 });

@@ -27,6 +27,8 @@ export function calculatePrePassRequiredCapital({
     additionalIncomeByYear = {},
     bucketSafeRate,
     taxRateDecimal,
+    safeTaxMode = 'real',
+    inflationRate = 0,
     profitRatioAtRetirement,
     // Variable rate support — must mirror the actual safe bucket simulation exactly
     safeVariableRates = {},
@@ -51,6 +53,10 @@ export function calculatePrePassRequiredCapital({
     // Accumulated month-by-month using the ACTUAL safe variable rates so the
     // pre-pass matches the real simulation when affectsSafeBucket is true.
     let cumulativeGrowthFactor = 1;
+    let cumulativeInflationFactor = 1;
+    const monthlyInflation = (safeTaxMode === 'nominal' && inflationRate > 0)
+        ? Math.pow(1 + inflationRate / 100, 1 / 12) - 1
+        : 0;
 
     // Run Pre-Pass Loop to calculate precise liability.
     // Uses stateless per-month recalculation (mirrors decumulation.js) to avoid
@@ -69,11 +75,12 @@ export function calculatePrePassRequiredCapital({
 
         // Advance cumulative growth by this month's actual safe rate
         cumulativeGrowthFactor *= (1 + monthlyRate);
+        if (monthlyInflation > 0) cumulativeInflationFactor *= (1 + monthlyInflation);
 
         // Time-varying principal ratio: interest grows balance but not principal,
-        // so the ratio shrinks by (1+r) each month. Proportional withdrawals
-        // preserve the ratio, so only interest matters.
-        const principalRatio_j = initialPrincipalRatio / cumulativeGrowthFactor;
+        // so the ratio shrinks by (1+r) each month. Under nominal taxation, CPI inflation
+        // also erodes the real purchasing power of the unindexed cost basis.
+        const principalRatio_j = initialPrincipalRatio / (cumulativeGrowthFactor * cumulativeInflationFactor);
 
         // Time-varying effective tax rate: mirrors (safeBalance - safePrincipal)/safeBalance * tax
         const safeEffTaxRate_j = Math.max(0, 1 - principalRatio_j) * taxRateDecimal;

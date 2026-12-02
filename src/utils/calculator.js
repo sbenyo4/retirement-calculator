@@ -36,7 +36,7 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
     // Parse Inputs safely
     const parsedInputs = Object.fromEntries(
         Object.entries(inputs).map(([k, v]) => {
-            if (k === 'variableRates' || k === 'variableRatesEnabled' || k === 'lifeEvents' || k === 'enableBuckets' || k === 'bucketSafeAmount' || k === 'bucketSafeDrawMode' || k === 'bucketSafeWeakOrder' || k === 'bucketSafeRefill' || k === 'bucketSafeRefillTaxable' || k === 'withdrawalStrategy' || k === 'safeVariableRates' || k === 'surplusVariableRates' || k === 'targetEndBalance' || k === 'fourPercentMode' || k === 'autoDisablePastEvents' || k === 'language' || k === 'additionalYearlyIncome' || k === 'yearlyIncomeOverrides' || k === 'capeRatio' || k === 'scenarioEnabled' || k === 'scenario' || k === 'pensionIncomeSources' || k === 'includePensionInProjection' || k === 'familyStatus' || k === 'pensionInterestRate' || k === 'pensionOfficialRetirementAge' || k === 'manualAge' || k === 'birthdate' || k === 'fiscalParameters') return [k, v];
+            if (k === 'variableRates' || k === 'variableRatesEnabled' || k === 'lifeEvents' || k === 'enableBuckets' || k === 'bucketSafeAmount' || k === 'bucketSafeTaxRate' || k === 'bucketSafeTaxMode' || k === 'bucketSafeDrawMode' || k === 'bucketSafeWeakOrder' || k === 'bucketSafeRefill' || k === 'bucketSafeRefillTaxable' || k === 'withdrawalStrategy' || k === 'safeVariableRates' || k === 'surplusVariableRates' || k === 'targetEndBalance' || k === 'fourPercentMode' || k === 'autoDisablePastEvents' || k === 'language' || k === 'additionalYearlyIncome' || k === 'yearlyIncomeOverrides' || k === 'capeRatio' || k === 'scenarioEnabled' || k === 'scenario' || k === 'pensionIncomeSources' || k === 'includePensionInProjection' || k === 'familyStatus' || k === 'pensionInterestRate' || k === 'pensionOfficialRetirementAge' || k === 'pensionForm161d' || k === 'manualAge' || k === 'birthdate' || k === 'fiscalParameters') return [k, v];
             return [k, parseFloat(v) || 0];
         })
     );
@@ -131,6 +131,13 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         ? Math.min(1, Math.max(0, taxExemptBalanceAtRetirement / balanceAtRetirement))
         : 0;
     const effectiveTaxRateDecimal = (taxRate / 100) * (1 - taxExemptRatio);
+    const parsedSafeTax = (parsedInputs.bucketSafeTaxRate !== null && parsedInputs.bucketSafeTaxRate !== undefined && parsedInputs.bucketSafeTaxRate !== '')
+        ? parseFloat(parsedInputs.bucketSafeTaxRate)
+        : NaN;
+    const safeTaxRateDecimal = !isNaN(parsedSafeTax)
+        ? Math.min(1, Math.max(0, parsedSafeTax / 100))
+        : effectiveTaxRateDecimal;
+    const safeTaxMode = parsedInputs.bucketSafeTaxMode === 'nominal' ? 'nominal' : 'real';
 
     const monthsToRetirement = getMonthsBetweenAges(currentAge, retirementStartAge);
     const monthsInRetirement = getMonthsBetweenAges(retirementStartAge, retirementEndAge);
@@ -173,6 +180,9 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         inputs: realInputs,
         annualReturnRate: realReturnRate,
         taxRateDecimal: effectiveTaxRateDecimal,
+        safeTaxRateDecimal,
+        safeTaxMode,
+        inflationRate,
         startYear,
         startMonth,
         parameters: inputs.fiscalParameters || null // Pass dynamic parameters

@@ -16,9 +16,18 @@ export function calculateDecumulation({
     inputs,
     annualReturnRate,
     taxRateDecimal,
+    safeTaxRateDecimal = null,
+    safeTaxMode = 'real',
+    inflationRate = 0,
     startYear,
     startMonth
 }) {
+    const effectiveSafeTaxRateDecimal = safeTaxRateDecimal !== null && safeTaxRateDecimal !== undefined
+        ? safeTaxRateDecimal
+        : taxRateDecimal;
+    const safeMonthlyInflation = (safeTaxMode === 'nominal' && inflationRate > 0)
+        ? Math.pow(1 + inflationRate / 100, 1 / 12) - 1
+        : 0;
     const {
         monthlyNetIncomeDesired,
         withdrawalStrategy = WITHDRAWAL_STRATEGIES.FIXED,
@@ -147,7 +156,9 @@ export function calculateDecumulation({
             yearlyIncomeOverrides: incomeOverrideByYear,
             additionalIncomeByYear: prePassAdditionalIncomeByYear,
             bucketSafeRate,
-            taxRateDecimal,
+            taxRateDecimal: effectiveSafeTaxRateDecimal,
+            safeTaxMode,
+            inflationRate,
             profitRatioAtRetirement,
             safeVariableRates,
             variableRatesEnabled,
@@ -178,6 +189,7 @@ export function calculateDecumulation({
         }
         initialSafeTarget = hasCustomSafeAmount ? safeBalance : 0;
     }
+    let safeNominalPrincipal = safePrincipal;
 
     // Pre-calculate event month ranges — dates never change during the loops
     const eventMonthRanges = lifeEvents.map(event => ({
@@ -226,7 +238,7 @@ export function calculateDecumulation({
                 : 0;
             const estNet = Math.max(0, targetInc - addInc);
             const pRatio = initPrincipalRatio / cumSafeFactor;
-            const effTax = Math.max(0, 1 - pRatio) * taxRateDecimal;
+            const effTax = Math.max(0, 1 - pRatio) * effectiveSafeTaxRateDecimal;
             const estGross = effTax < 1 ? estNet / (1 - effTax) : estNet;
 
             const severity = bucketSafeDrawMode === 'drawdown' ? -preDrawdown : spAnnual;
@@ -388,14 +400,17 @@ export function calculateDecumulation({
             // Growth compounds tax-free (no annual tax deduction)
             safeBalance += safeInterest;
             surplusBalance += surplusInterest;
+            if (safeMonthlyInflation > 0 && safeNominalPrincipal > 0) {
+                safeNominalPrincipal /= (1 + safeMonthlyInflation);
+            }
 
             effectiveInterest = safeInterest + surplusInterest;
         }
 
         // Per-bucket effective tax rates — computed after interest is credited so balances are current.
-        // Needed early for INTEREST_ONLY bucket case; also used in the gross-up section below.
+        // Safe Bucket uses its own tax rate & basis (nominal basis erodes with inflation in 'nominal' mode).
         const safeEffTaxRate = (enableBuckets && safeBalance > 0)
-            ? Math.max(0, Math.min(1, (safeBalance - safePrincipal) / safeBalance)) * taxRateDecimal
+            ? Math.max(0, Math.min(1, (safeBalance - safeNominalPrincipal) / safeBalance)) * effectiveSafeTaxRateDecimal
             : 0;
         const surplusEffTaxRate = (enableBuckets && surplusBalance > 0)
             ? Math.max(0, Math.min(1, (surplusBalance - surplusPrincipal) / surplusBalance)) * taxRateDecimal
@@ -689,11 +704,14 @@ export function calculateDecumulation({
                 usedSafePrimarily = safeBeforeDraw > 0;
                 if (safeBalance >= remainingWithdrawal) {
                     const safePrincipalRatio = safeBalance > 0 ? (safePrincipal / safeBalance) : 0;
+                    const safeNomRatio = safeBalance > 0 ? (safeNominalPrincipal / safeBalance) : 0;
                     safePrincipal = Math.max(0, safePrincipal - remainingWithdrawal * safePrincipalRatio);
+                    safeNominalPrincipal = Math.max(0, safeNominalPrincipal - remainingWithdrawal * safeNomRatio);
                     safeBalance -= remainingWithdrawal;
                     remainingWithdrawal = 0;
                 } else {
                     safePrincipal = 0;
+                    safeNominalPrincipal = 0;
                     remainingWithdrawal -= safeBalance;
                     safeBalance = 0;
 
@@ -721,11 +739,14 @@ export function calculateDecumulation({
 
                     if (safeBalance >= remainingWithdrawal) {
                         const safePrincipalRatio = safeBalance > 0 ? (safePrincipal / safeBalance) : 0;
+                        const safeNomRatio = safeBalance > 0 ? (safeNominalPrincipal / safeBalance) : 0;
                         safePrincipal = Math.max(0, safePrincipal - remainingWithdrawal * safePrincipalRatio);
+                        safeNominalPrincipal = Math.max(0, safeNominalPrincipal - remainingWithdrawal * safeNomRatio);
                         safeBalance = Math.max(0, safeBalance - remainingWithdrawal);
                         remainingWithdrawal = 0;
                     } else {
                         safePrincipal = 0;
+                        safeNominalPrincipal = 0;
                         safeBalance = 0;
                     }
                 }
@@ -845,6 +866,7 @@ export function calculateDecumulation({
                     surplusBalance = Math.max(0, surplusBalance - actualGrossSell);
                     safeBalance += netTransfer;
                     safePrincipal += netTransfer;
+                    safeNominalPrincipal += netTransfer;
                     currentPrincipal = safePrincipal + surplusPrincipal;
                     retirementBalance = safeBalance + surplusBalance;
                     yearSafeRefill = netTransfer;
@@ -862,6 +884,7 @@ export function calculateDecumulation({
                     surplusBalance = Math.max(0, surplusBalance - actualTransfer);
                     safeBalance += actualTransfer;
                     safePrincipal += transferredPrincipal;
+                    safeNominalPrincipal += transferredPrincipal;
                     retirementBalance = safeBalance + surplusBalance;
                     yearSafeRefill = actualTransfer;
                     yearSafeRefillTax = 0;

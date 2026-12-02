@@ -197,8 +197,14 @@ export function calculatePensionTax(qualifiedPension, otherTaxableIncome = 0, pa
     const isPensionAge = age !== null && age >= retirementAge;
 
     if (isPensionAge && qualifiedPension > 0) {
-        // Exemption is 57.5% of the qualified income (capped)
-        exemptionAmount = Math.min(qualifiedPension * exemptionRules.rate, exemptionRules.maxMonthly);
+        // Apply Israeli Form 161d (קיבוע זכויות) exempt capital basket if configured
+        const totalBasket = exemptionRules.maxMonthly * 180;
+        const pastSev = Math.max(0, parseFloat(parameters?.form161d?.pastExemptSeverance) || 0);
+        const commutation = Math.max(0, parseFloat(parameters?.form161d?.commutationAmount) || 0);
+        const remainingBasket = Math.max(0, totalBasket - pastSev * 1.35 - commutation);
+        const effectiveMaxMonthly = Math.min(exemptionRules.maxMonthly, remainingBasket / 180);
+        // Exemption is 57.5% of the qualified income (capped by remaining 161d monthly cap)
+        exemptionAmount = Math.min(qualifiedPension * exemptionRules.rate, effectiveMaxMonthly);
     }
 
     // Total taxable income = (Pension - Exemption) + Other Taxable
@@ -393,7 +399,7 @@ export function projectCurrentPensionSource(source, currentAge, defaultStartAge,
     };
 }
 
-function getIncomeSourcesWithProvidentAnnuities(incomeSources) {
+export function getIncomeSourcesWithProvidentAnnuities(incomeSources) {
     return incomeSources.flatMap(source => {
         const providentAnnuityAmount = !source.derivedFromProvident && source.currentAsset?.kind === 'provident'
             ? parseFloat(source.providentAnnuityAmount) || 0
@@ -473,27 +479,38 @@ export function calculateIncomeAtAge(incomeSources, age, parameters = null) {
         .filter(s => s.isTaxable === false || s.type === 'nationalInsurance')
         .reduce((sum, source) => sum + source.amount, 0);
 
+    // If Form 161d commutation is taken out of the pension fund itself, reduce qualifying monthly annuity at official retirement age+
+    const officialRetAge = parameters?.retirementAge || 67;
+    const pensionCommutation = (parameters?.form161d?.commutationSource === 'pension' && age >= officialRetAge)
+        ? Math.max(0, parseFloat(parameters?.form161d?.commutationAmount) || 0)
+        : 0;
+    const pensionAnnuityReduction = pensionCommutation > 0
+        ? Math.min(qualifiedPension, pensionCommutation / 200)
+        : 0;
+    const effectiveQualifiedPension = Math.max(0, qualifiedPension - pensionAnnuityReduction);
+    const effectiveTotalGross = Math.max(0, totalGross - pensionAnnuityReduction);
+
     const taxCalc = calculatePensionTax(
-        qualifiedPension,
+        effectiveQualifiedPension,
         otherTaxableIncome,
         parameters,
         age,
-        parameters?.retirementAge || 67
+        officialRetAge
     );
 
     return {
         age,
         sources: activeIncome,
-        totalGross,
-        qualifiedPension,
+        totalGross: effectiveTotalGross,
+        qualifiedPension: effectiveQualifiedPension,
         otherTaxableIncome,
         taxExemptIncome,
         nonWorkIncome,
         workIncome,
         tax: taxCalc.taxMonthly,
         totalNet: taxCalc.netMonthly + taxExemptIncome,
-        effectiveTaxRate: totalGross > 0
-            ? Math.round((taxCalc.taxMonthly / totalGross) * 1000) / 10
+        effectiveTaxRate: effectiveTotalGross > 0
+            ? Math.round((taxCalc.taxMonthly / effectiveTotalGross) * 1000) / 10
             : 0
     };
 }
@@ -534,6 +551,11 @@ export function calculateRetirementIncomeSummary({
     // Always include the pension summary baseline and every source change from that point on.
     // A source that already started earlier still affects the baseline income at this age.
     milestoneAges.add(retirementEndAge);
+    const form161dCommutation = Math.max(0, parseFloat(parameters?.form161d?.commutationAmount) || 0);
+    const form161dAge = parseFloat(parameters?.officialRetirementAge ?? parameters?.retirementAge) || 67;
+    if (form161dCommutation > 0 && form161dAge >= retirementEndAge) {
+        milestoneAges.add(form161dAge);
+    }
 
     // Sort ages
     const sortedAges = Array.from(new Set(
@@ -563,6 +585,17 @@ export function calculateRetirementIncomeSummary({
             }
         }
     });
+    if (form161dCommutation > 0) {
+        lumpSumsByAge[form161dAge] = (lumpSumsByAge[form161dAge] || 0) + form161dCommutation;
+        if (!lumpSumItemsByAge[form161dAge]) lumpSumItemsByAge[form161dAge] = [];
+        lumpSumItemsByAge[form161dAge].push({
+            id: 'form161d_commutation',
+            name: 'היוון 161ד (פטור ממס)',
+            nameEn: 'Form 161d Commutation (tax-free)',
+            amount: form161dCommutation,
+            startAge: form161dAge
+        });
+    }
 
     // Calculate income and accumulated capital at each milestone age
     // Start from retirementEndAge (where capital is calculated)
@@ -804,9 +837,10 @@ export function buildProjectedPensionSchedule(inputs, startYear, startMonth, sta
     const contribYears = parseFloat(inputs.contributionYears) || 35;
     const familyStatus = inputs.familyStatus || 'single';
     const ignoreIncomeTest = Boolean(inputs.fiscalParameters?.ignoreIncomeTest);
+    const form161d = inputs.pensionForm161d || null;
     const baseParams = inputs.fiscalParameters
-        ? { ...inputs.fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest }
-        : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest };
+        ? { ...inputs.fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest, ...(form161d ? { form161d } : {}) }
+        : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest, ...(form161d ? { form161d } : {}) };
 
     const projected = inputs.pensionIncomeSources
         .filter(s => s && s.enabled !== false)
@@ -879,6 +913,227 @@ export function buildProjectedPensionSchedule(inputs, startYear, startMonth, sta
 
 export function buildProjectedPensionByYear(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement) {
     return buildProjectedPensionSchedule(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement).byYear;
+}
+
+/**
+ * Simulate management fee drag across Masleka products and calculate how much extra
+ * capital & monthly annuity is preserved by lowering accumulation/deposit fees to target caps.
+ */
+export function analyzeMaslekaFeeDrag(products, {
+    targetBalanceFee = 0.2,
+    targetDepositFee = 1.0,
+    yearsToRetirement = 15,
+    depositYears = null,
+    fallbackReturnRate = 4,
+} = {}) {
+    const validProducts = (Array.isArray(products) ? products : []).filter(p => p && (parseFloat(p.currentBalance) || 0) > 0);
+    const totalYears = Math.max(0, parseFloat(yearsToRetirement) || 0);
+    const depYears = depositYears != null ? Math.max(0, Math.min(totalYears, parseFloat(depositYears) || 0)) : totalYears;
+    const remYears = Math.max(0, totalYears - depYears);
+    const capBalFee = targetBalanceFee === null || targetBalanceFee === undefined ? null : Math.max(0, parseFloat(targetBalanceFee) || 0);
+    const capDepFee = targetDepositFee === null || targetDepositFee === undefined ? null : Math.max(0, parseFloat(targetDepositFee) || 0);
+
+    const simulateFV = (balance, monthlyDeposit, annualNetRatePct, depositFeePct) => {
+        const monthlyRate = Math.pow(1 + Math.max(-99.99, annualNetRatePct) / 100, 1 / 12) - 1;
+        const netDeposit = Math.max(0, monthlyDeposit) * (1 - Math.min(100, Math.max(0, depositFeePct)) / 100);
+        const depMonths = Math.round(depYears * 12);
+        const remMonths = Math.round(remYears * 12);
+        let fv = balance;
+        if (depMonths > 0) {
+            if (Math.abs(monthlyRate) < 1e-9) {
+                fv = balance + netDeposit * depMonths;
+            } else {
+                const factor = Math.pow(1 + monthlyRate, depMonths);
+                fv = balance * factor + netDeposit * ((factor - 1) / monthlyRate);
+            }
+        }
+        if (remMonths > 0) {
+            fv *= Math.pow(1 + monthlyRate, remMonths);
+        }
+        return Math.max(0, fv);
+    };
+
+    let totalCurrentBalance = 0;
+    let weightedCurrentFeeSum = 0;
+    let weightedTargetFeeSum = 0;
+    let totalCurrentFeeDrag = 0;
+    let totalCapitalSaved = 0;
+    let totalMonthlyAnnuityGain = 0;
+
+    const items = validProducts.map((p) => {
+        const balance = parseFloat(p.currentBalance) || 0;
+        const monthlyDep = parseFloat(p.monthlyDeposits) || 0;
+        const curBalFee = Math.max(0, parseFloat(p.feesFromBalance) || 0);
+        const curDepFee = Math.max(0, parseFloat(p.feesFromDeposits) || 0);
+        const newBalFee = capBalFee === null ? curBalFee : Math.min(curBalFee, capBalFee);
+        const newDepFee = capDepFee === null ? curDepFee : Math.min(curDepFee, capDepFee);
+
+        const baseNetRate = Number.isFinite(p.impliedNoDepositRate) ? p.impliedNoDepositRate : fallbackReturnRate;
+        const grossRate = baseNetRate + curBalFee;
+
+        const fvZeroFee = simulateFV(balance, monthlyDep, grossRate, 0);
+        const fvCurrent = simulateFV(balance, monthlyDep, grossRate - curBalFee, curDepFee);
+        const fvTarget = simulateFV(balance, monthlyDep, grossRate - newBalFee, newDepFee);
+
+        const currentFeeDrag = Math.max(0, fvZeroFee - fvCurrent);
+        const capitalSaved = Math.max(0, fvTarget - fvCurrent);
+        const hasAnnuity = (p.projectedNoContribAnnuity || 0) > 0 && (p.projectedNoContribBalance || 0) > 0;
+        const coeff = hasAnnuity
+            ? p.projectedNoContribBalance / p.projectedNoContribAnnuity
+            : (['newPensionFunds', 'insuranceCompanies'].includes(p.categoryKey) ? 200 : null);
+        const monthlyAnnuityGain = coeff ? capitalSaved / coeff : 0;
+
+        totalCurrentBalance += balance;
+        weightedCurrentFeeSum += balance * curBalFee;
+        weightedTargetFeeSum += balance * newBalFee;
+        totalCurrentFeeDrag += currentFeeDrag;
+        totalCapitalSaved += capitalSaved;
+        totalMonthlyAnnuityGain += monthlyAnnuityGain;
+
+        return {
+            id: p.id,
+            productName: p.productName || p.company,
+            company: p.company || '',
+            categoryKey: p.categoryKey,
+            status: p.status,
+            currentBalance: balance,
+            monthlyDeposits: monthlyDep,
+            currentBalanceFee: curBalFee,
+            currentDepositFee: curDepFee,
+            targetBalanceFee: newBalFee,
+            targetDepositFee: newDepFee,
+            currentFeeDrag: Math.round(currentFeeDrag),
+            capitalSaved: Math.round(capitalSaved),
+            monthlyAnnuityGain: Math.round(monthlyAnnuityGain),
+            isHighFee: curBalFee >= 0.5,
+            isModerateFee: curBalFee >= 0.3 && curBalFee < 0.5,
+        };
+    }).sort((a, b) => b.capitalSaved - a.capitalSaved || b.currentBalanceFee - a.currentBalanceFee);
+
+    return {
+        totalCurrentBalance: Math.round(totalCurrentBalance),
+        weightedCurrentFee: totalCurrentBalance > 0 ? weightedCurrentFeeSum / totalCurrentBalance : 0,
+        weightedTargetFee: totalCurrentBalance > 0 ? weightedTargetFeeSum / totalCurrentBalance : 0,
+        totalCurrentFeeDrag: Math.round(totalCurrentFeeDrag),
+        totalCapitalSaved: Math.round(totalCapitalSaved),
+        totalMonthlyAnnuityGain: Math.round(totalMonthlyAnnuityGain),
+        highFeeCount: items.filter(i => i.isHighFee).length,
+        products: items,
+    };
+}
+
+/**
+ * Israeli Form 161d (קיבוע זכויות) optimization simulator:
+ * Models the statutory 180-month exempt capital basket split between:
+ *   1. Past tax-exempt severance withdrawn (reduces basket by 1.35x)
+ *   2. Tax-exempt lump-sum commutation (reduces basket 1:1)
+ *   3. Remaining monthly pension exemption (up to 57.5% / maxMonthly cap)
+ */
+export function calculateForm161dOptimization({
+    monthlyGrossPension = 0,
+    otherTaxableMonthlyIncome = 0,
+    pastExemptSeverance = 0,
+    commutationAmount = 0,
+    commutationSource = 'provident', // 'provident' (separate lump-sum fund) | 'pension' (reduces pension annuity by /200)
+    pensionCoefficient = 200,
+    portfolioRealReturnPct = 4,
+    yearsInRetirement = 23,
+    parameters = {},
+} = {}) {
+    const exemption = parameters?.pensionExemption || PENSION_EXEMPTION;
+    const maxMonthlyCap = Number(exemption.maxMonthly) || PENSION_EXEMPTION.maxMonthly;
+    const totalBasket = Math.round(maxMonthlyCap * 180);
+
+    const grossPension = Math.max(0, parseFloat(monthlyGrossPension) || 0);
+    const otherIncome = Math.max(0, parseFloat(otherTaxableMonthlyIncome) || 0);
+    const severance = Math.max(0, parseFloat(pastExemptSeverance) || 0);
+    const years = Math.max(1, parseFloat(yearsInRetirement) || 23);
+    const coeff = Math.max(100, parseFloat(pensionCoefficient) || 200);
+    const realPortfolioRate = Math.max(-50, parseFloat(portfolioRealReturnPct) || 0) / 100;
+
+    // Statutory 1.35x reduction for past tax-exempt severance
+    const severanceImpact = Math.min(totalBasket, Math.round(severance * 1.35));
+    const basketAfterSeverance = Math.max(0, totalBasket - severanceImpact);
+
+    // Commutation (lump sum) consumes remaining basket 1:1
+    const effectiveCommutation = Math.min(basketAfterSeverance, Math.max(0, parseFloat(commutationAmount) || 0));
+    const remainingBasket = Math.max(0, basketAfterSeverance - effectiveCommutation);
+
+    // If commutation comes out of the pension fund itself, gross monthly pension decreases by commutation / coeff
+    const pensionAnnuityReductionGross = commutationSource === 'pension' && effectiveCommutation > 0
+        ? Math.min(grossPension, effectiveCommutation / coeff)
+        : 0;
+    const effectiveGrossPension = Math.max(0, grossPension - pensionAnnuityReductionGross);
+
+    // Monthly exemption caps (full after severance vs after chosen commutation)
+    const fullMonthlyExemptionCap = Math.min(maxMonthlyCap, basketAfterSeverance / 180);
+    const chosenMonthlyExemptionCap = Math.min(maxMonthlyCap, remainingBasket / 180);
+
+    const fullMonthlyExemption = Math.min(grossPension, fullMonthlyExemptionCap);
+    const chosenMonthlyExemption = Math.min(effectiveGrossPension, chosenMonthlyExemptionCap);
+
+    // Income tax calculations using exact brackets & credit points (age=null skips auto-exemption so we apply exact 161d exemption)
+    const brackets = parameters?.taxBrackets || PENSION_TAX_BRACKETS;
+    const getMarginalRate = (taxable) => {
+        for (const b of brackets) {
+            if (b.limit === null || taxable <= b.limit) return b.rate;
+        }
+        return brackets[brackets.length - 1]?.rate || 0.31;
+    };
+    const taxableWithout161d = grossPension + otherIncome;
+    const taxWithout161d = calculatePensionTax(0, taxableWithout161d, parameters, null, 67).taxMonthly;
+    const taxFullPension = calculatePensionTax(0, Math.max(0, grossPension - fullMonthlyExemption) + otherIncome, parameters, null, 67).taxMonthly;
+    const taxWithSplit = calculatePensionTax(0, Math.max(0, effectiveGrossPension - chosenMonthlyExemption) + otherIncome, parameters, null, 67).taxMonthly;
+    const taxOnReducedWithout161d = calculatePensionTax(0, effectiveGrossPension + otherIncome, parameters, null, 67).taxMonthly;
+
+    const monthlyTaxSaving = Math.max(0, taxOnReducedWithout161d - taxWithSplit);
+    const monthlyTaxSavingFullPension = Math.max(0, taxWithout161d - taxFullPension);
+    const monthlyNetFullPension = Math.round(grossPension + otherIncome - taxFullPension);
+    const monthlyNetWithSplit = Math.round(effectiveGrossPension + otherIncome - taxWithSplit);
+    const monthlyLossVsFullPension = Math.max(0, monthlyNetFullPension - monthlyNetWithSplit);
+
+    // Marginal tax rate applied to lump-sum commutation
+    const marginalRate = Math.max(0.1, getMarginalRate(taxableWithout161d));
+    const lumpSumTaxSavedToday = Math.round(effectiveCommutation * marginalRate);
+
+    const lifetimePensionTaxSaved = Math.round(monthlyTaxSaving * 12 * years);
+    const lifetimeFullPensionTaxSaved = Math.round(monthlyTaxSavingFullPension * 12 * years);
+    const totalTaxBenefitWithSplit = lumpSumTaxSavedToday + lifetimePensionTaxSaved;
+
+    // Portfolio compounding & 4% withdrawal boost when the tax-free commutation is invested in the liquid portfolio
+    const lumpSumMonthly4Pct = Math.round((effectiveCommutation * 0.04) / 12);
+    const lumpSumFutureValue = Math.round(effectiveCommutation * Math.pow(1 + realPortfolioRate, years));
+
+    // Break-even years: how long until higher monthly net pension surpasses immediate lump-sum value/tax benefit
+    const immediateAdvantage = commutationSource === 'pension' ? effectiveCommutation : lumpSumTaxSavedToday;
+    const breakEvenYears = monthlyLossVsFullPension > 0
+        ? immediateAdvantage / (monthlyLossVsFullPension * 12)
+        : (effectiveCommutation > 0 ? Infinity : 0);
+
+    return {
+        totalBasket,
+        severanceImpact,
+        basketAfterSeverance,
+        effectiveCommutation: Math.round(effectiveCommutation),
+        commutationSource,
+        pensionAnnuityReductionGross: Math.round(pensionAnnuityReductionGross),
+        remainingBasket: Math.round(remainingBasket),
+        fullMonthlyExemption: Math.round(fullMonthlyExemption),
+        chosenMonthlyExemption: Math.round(chosenMonthlyExemption),
+        monthlyNetWithout161d: Math.round(grossPension + otherIncome - taxWithout161d),
+        monthlyNetFullPension,
+        monthlyNetWithSplit,
+        monthlyTaxSaving: Math.round(monthlyTaxSaving),
+        monthlyLossVsFullPension: Math.round(monthlyLossVsFullPension),
+        marginalRate,
+        lumpSumTaxSavedToday,
+        lumpSumMonthly4Pct,
+        lumpSumFutureValue,
+        lifetimePensionTaxSaved,
+        lifetimeFullPensionTaxSaved,
+        totalTaxBenefitWithSplit,
+        breakEvenYears,
+    };
 }
 
 export { NATIONAL_INSURANCE_RATES, PENSION_TAX_BRACKETS, CAPITAL_TAX_RATES, PENSION_EXEMPTION };
