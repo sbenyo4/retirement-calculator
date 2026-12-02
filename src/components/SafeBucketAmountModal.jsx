@@ -1804,10 +1804,8 @@ export default function SafeBucketAmountModal({
                                                 {optimalByCrash[item.id] && (() => {
                                                     const opt = optimalByCrash[item.id];
                                                     const label = opt.isZero
-                                                        ? (isHe ? 'מומלץ: בלי דלי' : 'Best: None (0)')
-                                                        : opt.isMax
-                                                            ? (isHe ? `מומלץ: מקס׳ (${opt.years} ש׳)` : `Best: Max (${opt.years}y)`)
-                                                            : (isHe ? `מומלץ: ${opt.years} ש׳ (${fmtShort(opt.amount)})` : `Best: ${opt.years}y (${fmtShort(opt.amount)})`);
+                                                        ? (isHe ? 'מומלץ: בלי דלי' : 'Best: None')
+                                                        : (isHe ? `מומלץ: ${opt.years} ש׳` : `Best: ${opt.years}y`);
                                                     const applyOpt = (e) => {
                                                         e.stopPropagation();
                                                         hasEditedRef.current = true;
@@ -1832,11 +1830,11 @@ export default function SafeBucketAmountModal({
                                                                 }
                                                             }}
                                                             title={isHe
-                                                                ? `לחץ להחלת הדלי האופטימלי עבור ${item.he} (יתרה סופית: ${fmtShort(opt.endBalance)})`
-                                                                : `Click to apply optimal Safe Bucket for ${item.en} (end balance: ${fmtShort(opt.endBalance)})`}
-                                                            className={`mt-1.5 px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold truncate transition-colors border ${opt.isZero
-                                                                ? (isLight ? 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100' : 'bg-amber-500/15 border-amber-400/30 text-amber-300 hover:bg-amber-500/25')
-                                                                : (isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100' : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300 hover:bg-emerald-500/25')}`}
+                                                                ? `לחץ להחלת הדלי האופטימלי עבור ${item.he}: ${opt.isZero ? 'בלי דלי' : `${opt.years} ש׳ (${fmtShort(opt.amount)})`} · יתרה סופית: ${fmtShort(opt.endBalance)}`
+                                                                : `Click to apply optimal Safe Bucket for ${item.en}: ${opt.isZero ? 'None' : `${opt.years}y (${fmtShort(opt.amount)})`} · End balance: ${fmtShort(opt.endBalance)}`}
+                                                            className={`mt-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold truncate transition-colors border ${opt.isZero
+                                                                ? (isLight ? 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100' : 'bg-amber-500/15 border-amber-400/35 text-amber-200 hover:bg-amber-500/25')
+                                                                : (isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100' : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200 hover:bg-emerald-500/25')}`}
                                                         >
                                                             {label}
                                                         </div>
