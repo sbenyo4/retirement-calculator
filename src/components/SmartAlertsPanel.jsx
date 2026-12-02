@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Sparkles, Plus, Trash2, ToggleRight, ToggleLeft, Loader2, AlertTriangle, CheckCircle, Pencil, X, FlaskConical, ChevronDown, ChevronUp } from 'lucide-react';
 import { parseAlertWithAI, isAlertTriggered, getAlertStatus, normalizeAlertCondition } from '../utils/smartAlerts';
 import { getSmartAlerts, setSmartAlerts } from '../utils/db';
@@ -152,10 +152,10 @@ function buildTestRows(alert, appState, isHe) {
         rows.push([txt('Net pension at 67', 'פנסיה נטו בגיל 67'), fmt(appState.pensionNetAtNI)]);
         rows.push([txt('Threshold', 'סף'), `${c.operator}${fmt(c.amount)}`]);
     } else if (c.type === 'ni_income_test') {
-        rows.push([txt('Non-work income at 67', 'הכנסה שאינה עבודה בגיל 67'), fmt(appState.pensionNonWorkAtNI)]);
+        rows.push([txt('Work income at 67', 'הכנסה מעבודה בגיל 67'), fmt(appState.pensionWorkAtNI)]);
         rows.push([txt('NI threshold', 'סף ביטוח לאומי'), fmt(appState.niThreshold)]);
-        const ratio = appState.niThreshold != null && appState.niThreshold !== 0 && appState.pensionNonWorkAtNI != null
-            ? appState.pensionNonWorkAtNI / appState.niThreshold : null;
+        const ratio = appState.niThreshold != null && appState.niThreshold !== 0 && appState.pensionWorkAtNI != null
+            ? appState.pensionWorkAtNI / appState.niThreshold : null;
         rows.push([txt('Ratio', 'יחס'), ratio != null ? pct(ratio) : '—']);
         rows.push([txt('Threshold', 'סף'), `${c.operator}${pct(c.threshold)}`]);
     } else if (c.type === 'inflation_adjusted_budget') {
@@ -205,10 +205,22 @@ export function SmartAlertsPanel({ isHe, isLight, appState, aiProvider, aiModel,
     const txt = useCallback((en, he) => isHe ? he : en, [isHe]);
     const canAsk = !!(aiProvider && aiModel);
 
+    const parseAbortRef = useRef(null);
+    const editParseAbortRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            parseAbortRef.current?.abort();
+            editParseAbortRef.current?.abort();
+        };
+    }, []);
+
     // Load from DB
     useEffect(() => {
         if (!uid) return;
+        let cancelled = false;
         getSmartAlerts(uid).then(a => {
+            if (cancelled) return;
             const normalized = (a || []).map(alert => ({
                 ...alert,
                 condition: normalizeAlertCondition(alert),
@@ -220,7 +232,8 @@ export function SmartAlertsPanel({ isHe, isLight, appState, aiProvider, aiModel,
                     .then(() => window.dispatchEvent(new Event('rc-smart-alerts-changed')))
                     .catch(() => {});
             }
-        }).catch(() => setLoaded(true));
+        }).catch(() => { if (!cancelled) setLoaded(true); });
+        return () => { cancelled = true; };
     }, [uid]);
 
     // Sync when disabled externally (e.g. X button in alert bar)
@@ -249,12 +262,20 @@ export function SmartAlertsPanel({ isHe, isLight, appState, aiProvider, aiModel,
     // ── Add ────────────────────────────────────────────────────────────────
     const handleParse = async () => {
         if (!input.trim() || !aiProvider || !aiModel) return;
+        parseAbortRef.current?.abort();
+        const controller = new AbortController();
+        parseAbortRef.current = controller;
         setParsing(true); setParseError(null); setParsedPreview(null);
         try {
-            setParsedPreview(await parseAlertWithAI(input.trim(), aiProvider, aiModel, apiKeyOverride));
+            const parsed = await parseAlertWithAI(input.trim(), aiProvider, aiModel, apiKeyOverride, { signal: controller.signal });
+            if (controller.signal.aborted) return;
+            setParsedPreview(parsed);
         } catch (err) {
+            if (err?.name === 'AbortError' || controller.signal.aborted) return;
             setParseError(err.message || txt('Could not parse condition', 'לא הצלחתי להבין את התנאי'));
-        } finally { setParsing(false); }
+        } finally {
+            if (parseAbortRef.current === controller) setParsing(false);
+        }
     };
 
     const handleConfirmAdd = async () => {
@@ -272,16 +293,27 @@ export function SmartAlertsPanel({ isHe, isLight, appState, aiProvider, aiModel,
         setShowAdd(false);
     };
 
-    const cancelEdit = () => { setEditingId(null); setEditInput(''); setEditParsedPreview(null); setEditParseError(null); };
+    const cancelEdit = () => {
+        editParseAbortRef.current?.abort();
+        setEditingId(null); setEditInput(''); setEditParsedPreview(null); setEditParseError(null);
+    };
 
     const handleEditParse = async () => {
         if (!editInput.trim() || !aiProvider || !aiModel) return;
+        editParseAbortRef.current?.abort();
+        const controller = new AbortController();
+        editParseAbortRef.current = controller;
         setEditParsing(true); setEditParseError(null); setEditParsedPreview(null);
         try {
-            setEditParsedPreview(await parseAlertWithAI(editInput.trim(), aiProvider, aiModel, apiKeyOverride));
+            const parsed = await parseAlertWithAI(editInput.trim(), aiProvider, aiModel, apiKeyOverride, { signal: controller.signal });
+            if (controller.signal.aborted) return;
+            setEditParsedPreview(parsed);
         } catch (err) {
+            if (err?.name === 'AbortError' || controller.signal.aborted) return;
             setEditParseError(err.message || txt('Could not parse condition', 'לא הצלחתי להבין את התנאי'));
-        } finally { setEditParsing(false); }
+        } finally {
+            if (editParseAbortRef.current === controller) setEditParsing(false);
+        }
     };
 
     const handleConfirmEdit = async () => {

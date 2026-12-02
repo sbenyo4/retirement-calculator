@@ -20,8 +20,6 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { getBudgetItems, setBudgetItems, getBudgetAiInsight, setBudgetAiInsight, getUserSettings, setUserSettings, getTripPlans, saveTripPlan, deleteTripPlan } from '../utils/db';
 import { getChatResponse } from '../utils/ai-chat';
-import { feature as topoFeature } from 'topojson-client';
-import { geoMercator, geoPath as d3GeoPath } from 'd3-geo';
 import { useDraggable } from '../hooks/useDraggable';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
@@ -2920,7 +2918,9 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
     // Load from Firestore on mount
     useEffect(() => {
         if (!uid) return;
+        let cancelled = false;
         getBudgetItems(uid).then(saved => {
+            if (cancelled) return;
             let loadedItems = null;
             let loadedHouseholdSize = 2;
             let loadedYearAmounts = null;
@@ -2978,10 +2978,12 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
             saveAllowedRef.current = true;
             setLoaded(true);
         }).catch(err => {
+            if (cancelled) return;
             console.error('[Budget load error]', err);
             // Do NOT allow saves if load failed — prevents overwriting Firestore with DEFAULT_ITEMS
             setLoaded(true);
         });
+        return () => { cancelled = true; };
     }, [uid]);
 
     // Load AI insight from its own dedicated Firestore document — completely isolated from budget items

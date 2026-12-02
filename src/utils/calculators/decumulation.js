@@ -786,7 +786,8 @@ export function calculateDecumulation({
                 bucketRequiredCapitalPV += bucketMonthNeed;
             }
         } else {
-            const pvMonthlyRate = monthlyRate * (1 - taxRateDecimal);
+            // Only positive gains are taxed; negative returns do not produce a phantom tax refund.
+            const pvMonthlyRate = monthlyRate > 0 ? monthlyRate * (1 - taxRateDecimal) : monthlyRate;
             requiredCapitalCumulativeFactor *= (1 + pvMonthlyRate);
 
             if (requiredCapitalCumulativeFactor !== 1) {

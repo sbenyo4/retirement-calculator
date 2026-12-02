@@ -42,6 +42,7 @@ import {
     FileX,
     Clock,
     Upload,
+    ArrowDownToLine,
     BarChart3,
     Undo2,
     Redo2
@@ -58,36 +59,13 @@ import {
 } from '../utils/pensionCalculator';
 import { FiscalUpdateModal } from './FiscalUpdateModal';
 import { CustomSelect } from './common/CustomSelect';
+import { ConfirmDialog } from './common/ConfirmDialog';
 import { LocalizedDateInput } from './common/LocalizedDateInput';
 import { formatDisplayDate, normalizeDateToISO } from '../utils/dateUtils';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
 
-/**
- * Pension Income Button - placed in toolbar
- */
-export function PensionIncomeButton({ onClick, t, disabled = false }) {
-    const { theme } = useTheme();
-    const isLight = theme === 'light';
-
-    return (
-        <button
-            onClick={onClick}
-            disabled={disabled}
-            title={t('pensionIncomeBtn') || 'Pension Income'}
-            className={`p-2 rounded-lg transition-all flex items-center gap-1.5 text-xs font-medium
-                ${disabled
-                    ? 'opacity-40 cursor-not-allowed'
-                    : isLight
-                        ? 'bg-white border border-slate-200 text-slate-700 hover:bg-indigo-50 hover:border-indigo-300 hover:text-indigo-700 shadow-sm'
-                        : 'bg-indigo-600/20 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-600/40 hover:text-indigo-200'
-                }`}
-        >
-            <Wallet size={14} />
-            <span className="hidden sm:inline">{t('pensionIncomeBtn') || 'פנסיה'}</span>
-        </button>
-    );
-}
+export { PensionIncomeButton } from './PensionIncomeButton';
 
 /**
  * Income Source Type Icons
@@ -481,7 +459,7 @@ function getMaslekaDisplaySummaryByTargetAges(summary, currentAge, officialRetir
 /**
  * Income Source Editor Row
  */
-function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultReturnRate, onUpdate, onEditCalculated, onDelete, onOpenStats, t, language, isLight }) {
+function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultReturnRate, onUpdate, onEditCalculated, onDelete, onOpenStats, onSyncFromMasleka, matchedMaslekaItem, isMaslekaUpdated, t, language, isLight }) {
     const [isEditing, setIsEditing] = useState(false);
     const [isExpanded, setIsExpanded] = useState(false);
     const [editValues, setEditValues] = useState(source);
@@ -611,6 +589,30 @@ function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultReturnRat
                     </>
                 )}
             </div>
+            {onSyncFromMasleka && source.type !== 'nationalInsurance' && (
+                <button
+                    type="button"
+                    onClick={() => onSyncFromMasleka(source)}
+                    className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium tabular-nums transition-colors ${isMaslekaUpdated
+                        ? (isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/25 text-emerald-300')
+                        : (isLight ? 'bg-cyan-50 text-cyan-700 border border-cyan-200 hover:bg-cyan-100' : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/25 hover:bg-cyan-500/25')
+                        }`}
+                    title={matchedMaslekaItem
+                        ? (language === 'he'
+                            ? `מסלקה (${matchedMaslekaItem.nameHe}): ${formatCurrency(matchedMaslekaItem.currentBalance)} — לחץ לעדכון`
+                            : `Masleka (${matchedMaslekaItem.nameEn}): ${formatCurrency(matchedMaslekaItem.currentBalance)} — click to update`)
+                        : (language === 'he' ? 'עדכן מקור זה מנתוני המסלקה' : 'Update this source from Masleka')}
+                >
+                    {isMaslekaUpdated ? <Check size={11} /> : <ArrowDownToLine size={11} />}
+                    <span>
+                        {isMaslekaUpdated
+                            ? (language === 'he' ? 'עודכן' : 'Updated')
+                            : matchedMaslekaItem
+                                ? `${language === 'he' ? 'מסלקה' : 'Masleka'}: ${formatCurrency(matchedMaslekaItem.currentBalance)}`
+                                : (language === 'he' ? 'מסלקה' : 'Masleka')}
+                    </span>
+                </button>
+            )}
             <div className={`shrink-0 text-sm font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 {formatCurrency(source.amount)}
                 <span className="text-[10px] font-normal ms-1 opacity-60">
@@ -1379,99 +1381,114 @@ function SourceStatsModal({ source, sources = [], currentAge, defaultStartAge, d
 /**
  * Age Milestone Summary Card
  */
-function MilestoneSummary({ milestone, t, language, isLight, isExpanded, onToggle, pensionInterestRate }) {
+function MilestoneSummary({ milestone, t, language, isLight, pensionInterestRate }) {
     const formatCurrency = (val) => formatCurrencyUtil(val, language);
 
-
-    const { age, income, accumulatedCapital, monthlyDeficit, monthlySurplus, ageAtDepletion } = milestone;
+    const { age, income, accumulatedCapital, capitalBreakdown = [], monthlyDeficit, monthlySurplus, ageAtDepletion } = milestone;
     const isPositive = monthlySurplus > 0 || monthlyDeficit === 0;
     const incomeSourcesByAmount = [...income.sources].sort((a, b) =>
         (parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0)
     );
 
     return (
-        <div className={`rounded-lg border overflow-hidden ${isLight ? 'bg-white border-slate-200' : 'bg-white/5 border-white/10'}`}>
-            <button
-                onClick={onToggle}
-                className={`w-full flex items-center justify-between p-3 ${isLight ? 'hover:bg-slate-50' : 'hover:bg-white/5'} transition-colors`}
-            >
-                <div className="flex items-center gap-3">
-                    <div className={`text-lg font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+        <div className={`h-full flex flex-col rounded-xl border overflow-hidden ${isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-white/5 border-white/10'}`}>
+            {/* Card Header */}
+            <div className={`flex items-center justify-between gap-2 px-3.5 py-2.5 border-b ${isLight ? 'bg-slate-50/90 border-slate-200' : 'bg-white/5 border-white/10'}`}>
+                <div className="flex items-center gap-2">
+                    <span className={`text-base font-bold tabular-nums ${isLight ? 'text-slate-900' : 'text-white'}`}>
                         {t('age') || 'גיל'} {age}
+                    </span>
+                </div>
+                <div className={`px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums ${isPositive
+                    ? (isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300')
+                    : (isLight ? 'bg-rose-100 text-rose-700' : 'bg-rose-500/20 text-rose-300')
+                    }`}>
+                    {isPositive
+                        ? (monthlySurplus > 0 ? `+${formatCurrency(monthlySurplus)}${t('perMonth') || '/חו׳'}` : t('balanced') || 'מאוזן')
+                        : `-${formatCurrency(monthlyDeficit)}${t('perMonth') || '/חו׳'}`
+                    }
+                </div>
+            </div>
+
+            {/* Card Body */}
+            <div className={`flex-1 flex flex-col p-3.5 ${isLight ? 'bg-white' : 'bg-black/15'}`}>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-3 text-sm tabular-nums">
+                    <div>
+                        <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('accumulatedCapitalAtAge') || 'הון צבור'}</div>
+                        <div className={`font-bold ${isLight ? 'text-indigo-700' : 'text-indigo-400'}`}>{formatCurrency(accumulatedCapital || 0)}</div>
                     </div>
-                    <div className={`px-2 py-0.5 rounded text-xs font-medium ${isPositive
-                        ? (isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-400')
-                        : (isLight ? 'bg-red-100 text-red-700' : 'bg-red-500/20 text-red-400')
-                        }`}>
-                        {isPositive
-                            ? (monthlySurplus > 0 ? `+${formatCurrency(monthlySurplus)}${t('perMonth') || '/חו׳'}` : t('balanced') || 'מאוזן')
-                            : `-${formatCurrency(monthlyDeficit)}${t('perMonth') || '/חו׳'}`
-                        }
+                    <div>
+                        <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('totalGrossPension') || 'ברוטו'}</div>
+                        <div className={`font-semibold ${isLight ? 'text-slate-800' : 'text-white'}`}>{formatCurrency(income.totalGross)}</div>
+                    </div>
+                    <div>
+                        <div className={`text-[11px] ${isLight ? 'text-purple-600' : 'text-purple-400'}`}>{t('totalNetPension') || 'נטו'}</div>
+                        <div className={`text-base font-bold leading-tight ${isLight ? 'text-purple-700' : 'text-purple-300'}`}>{formatCurrency(income.totalNet)}</div>
+                    </div>
+                    <div>
+                        <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('effectiveTaxRate') || 'מס אפקטיבי'}</div>
+                        <div className={`font-semibold ${isLight ? 'text-slate-800' : 'text-white'}`}>{income.effectiveTaxRate}%</div>
+                    </div>
+                    <div>
+                        <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('capitalLastsUntil') || 'הון יספיק עד גיל'}</div>
+                        <div className={`font-bold ${ageAtDepletion ? (isLight ? 'text-orange-600' : 'text-orange-400') : (isLight ? 'text-emerald-600' : 'text-emerald-400')}`}>
+                            {ageAtDepletion ? ageAtDepletion : '∞'}
+                        </div>
+                    </div>
+                    <div>
+                        <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('interestOnlyIncome') || 'קצבה מריבית בלבד'}</div>
+                        <div className={`font-semibold ${isLight ? 'text-amber-600' : 'text-amber-400'}`}>
+                            {formatCurrency(Math.round((accumulatedCapital || 0) * (pensionInterestRate / 100) / 12))}
+                            <span className="text-[10px] opacity-70 ms-1">({pensionInterestRate}%)</span>
+                        </div>
                     </div>
                 </div>
-                <div className="flex items-center gap-3">
-                    <div className={`text-sm ${isLight ? 'text-indigo-600' : 'text-indigo-400'}`}>
-                        {t('accumulatedCapitalAtAge') || 'הון'}: <span className="font-bold">{formatCurrency(accumulatedCapital || 0)}</span>
-                    </div>
-                    <div className={`text-sm ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
-                        {t('netIncome') || 'נטו'}: <span className="font-bold">{formatCurrency(income.totalNet)}</span>
-                    </div>
-                    {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                </div>
-            </button>
 
-            {isExpanded && (
-                <div className={`p-3 border-t ${isLight ? 'border-slate-100 bg-slate-50' : 'border-white/5 bg-black/20'}`}>
-                    <div className="grid grid-cols-3 gap-3 text-sm">
-                        <div>
-                            <div className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('accumulatedCapitalAtAge') || 'הון צבור'}</div>
-                            <div className={`font-medium ${isLight ? 'text-indigo-700' : 'text-indigo-400'}`}>{formatCurrency(accumulatedCapital || 0)}</div>
+                {/* Income Test Warning - HIDDEN as per user request */}
+
+                {income.sources.length > 0 && (
+                    <div className={`mt-3.5 pt-3 border-t ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
+                        <div className={`text-[11px] font-medium mb-2 ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                            {t('activeIncomeSources') || 'מקורות הכנסה פעילים'}:
                         </div>
-                        <div>
-                            <div className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('totalGrossPension') || 'ברוטו'}</div>
-                            <div className={`font-medium ${isLight ? 'text-slate-900' : 'text-white'}`}>{formatCurrency(income.totalGross)}</div>
-                        </div>
-                        <div>
-                            <div className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('totalNetPension') || 'נטו'}</div>
-                            <div className={`font-medium ${isLight ? 'text-slate-900' : 'text-white'}`}>{formatCurrency(income.totalNet)}</div>
-                        </div>
-                        <div>
-                            <div className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('effectiveTaxRate') || 'מס אפקטיבי'}</div>
-                            <div className={`font-medium ${isLight ? 'text-slate-900' : 'text-white'}`}>{income.effectiveTaxRate}%</div>
-                        </div>
-                        <div>
-                            <div className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('capitalLastsUntil') || 'הון יספיק עד גיל'}</div>
-                            <div className={`font-medium ${ageAtDepletion ? (isLight ? 'text-orange-600' : 'text-orange-400') : (isLight ? 'text-emerald-600' : 'text-emerald-400')}`}>
-                                {ageAtDepletion ? ageAtDepletion : '∞'}
-                            </div>
-                        </div>
-                        <div>
-                            <div className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('interestOnlyIncome') || 'קצבה מריבית בלבד'}</div>
-                            <div className={`font-medium ${isLight ? 'text-amber-600' : 'text-amber-400'}`}>
-                                {formatCurrency(Math.round((accumulatedCapital || 0) * (pensionInterestRate / 100) / 12))}
-                                <span className={`text-[10px] opacity-60 ms-1`}>({pensionInterestRate}%)</span>
-                            </div>
+                        <div className="flex flex-wrap gap-1.5" dir={language === 'he' ? 'rtl' : 'ltr'}>
+                            {incomeSourcesByAmount.map(source => (
+                                <span key={source.id} className={`text-xs px-2 py-1 rounded-md tabular-nums ${isLight ? 'bg-slate-100 text-slate-700 border border-slate-200/80' : 'bg-white/10 text-gray-200'}`}>
+                                    {language === 'he' ? source.name : (source.nameEn || source.name)}: <span className="font-semibold">{formatCurrency(source.amount)}</span>
+                                </span>
+                            ))}
                         </div>
                     </div>
+                )}
 
-                    {/* Income Test Warning - HIDDEN as per user request */}
-
-                    {income.sources.length > 0 && (
-                        <div className={`mt-3 pt-3 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
-                            <div className={`text-xs font-medium mb-2 ${isLight ? 'text-slate-600' : 'text-gray-400'}`}>
-                                {t('activeIncomeSources') || 'מקורות הכנסה פעילים'}:
-                            </div>
-                            <div className="flex flex-wrap gap-1" dir={language === 'he' ? 'rtl' : 'ltr'}>
-                                {incomeSourcesByAmount.map(source => (
-                                    <span key={source.id} className={`text-xs px-2 py-1 rounded ${isLight ? 'bg-slate-200 text-slate-700' : 'bg-white/10 text-gray-300'}`}>
-                                        {language === 'he' ? source.name : (source.nameEn || source.name)}: {formatCurrency(source.amount)}
-                                    </span>
-                                ))}
-                            </div>
+                {capitalBreakdown.length > 0 && (
+                    <div className={`mt-3 pt-3 border-t ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
+                        <div className={`text-[11px] font-medium mb-2 ${isLight ? 'text-amber-700' : 'text-amber-400/90'}`}>
+                            {language === 'he'
+                                ? `פירוט קצבה מריבית בלבד (${pensionInterestRate}% מהון צבור):`
+                                : `Interest-only breakdown (${pensionInterestRate}% of capital):`}
                         </div>
-                    )}
-                </div>
-            )}
+                        <div className="space-y-1 text-xs tabular-nums" dir={language === 'he' ? 'rtl' : 'ltr'}>
+                            {capitalBreakdown.map(item => {
+                                const monthlyInterest = Math.round((item.amount || 0) * (pensionInterestRate / 100) / 12);
+                                return (
+                                    <div key={item.id} className={`flex items-center justify-between gap-2 px-2 py-1 rounded-md ${isLight ? 'bg-amber-50/70 text-slate-700 border border-amber-100' : 'bg-amber-500/10 text-gray-200 border border-amber-500/15'}`}>
+                                        <span className="truncate font-medium">
+                                            {language === 'he' ? item.name : (item.nameEn || item.name)}
+                                            <span className={`ms-1.5 text-[10px] font-normal ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                                ({formatCurrency(item.amount)})
+                                            </span>
+                                        </span>
+                                        <span className={`shrink-0 font-bold ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
+                                            {formatCurrency(monthlyInterest)}{t('perMonth') || '/חו׳'}
+                                        </span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+            </div>
         </div>
     );
 }
@@ -1527,12 +1544,12 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
 
     const { theme } = useTheme();
     const isLight = theme === 'light';
-    const { dragStyle, onDragMouseDown } = useDraggable(true, { onEscape: () => { if (showBracketTable) setShowBracketTable(false); else onClose(); } });
+    const { dragStyle, onDragMouseDown } = useDraggable(true, { onEscape: () => { if (maslekaApplyTarget) setMaslekaApplyTarget(null); else if (showBracketTable) setShowBracketTable(false); else onClose(); } });
     const [showFiscalModal, setShowFiscalModal] = useState(false);
     const [showBracketTable, setShowBracketTable] = useState(false);
     const [aiInsight, setAiInsight] = useState(null);
     const [aiPanelVisible, setAiPanelVisible] = useState(false);
-    const [aiPanelCollapsed, setAiPanelCollapsed] = useState(true);
+    const [activeTab, setActiveTab] = useState('milestones');
     const [isLoadingAI, setIsLoadingAI] = useState(false);
     const [aiError, setAiError] = useState(null);
     const aiAbortRef = useRef(null);
@@ -1545,9 +1562,11 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
     const [maslekaCompanyFilter, setMaslekaCompanyFilter] = useState('all');
     const [maslekaProductRateFilter, setMaslekaProductRateFilter] = useState('masleka');
     const [maslekaStatusFilter, setMaslekaStatusFilter] = useState('all');
-    const [showMaslekaSummary, setShowMaslekaSummary] = useState(false);
     const [maslekaOpenCategory, setMaslekaOpenCategory] = useState(null);
     const [maslekaProjectionYears, setMaslekaProjectionYears] = useState(null);
+    const [showMaslekaImportAllConfirm, setShowMaslekaImportAllConfirm] = useState(false);
+    const [maslekaApplyTarget, setMaslekaApplyTarget] = useState(null);
+    const [maslekaAppliedKey, setMaslekaAppliedKey] = useState(null);
 
     // Helper to calculate NI with income test and 67 vs 70 logic
     const calculateEffectiveNI = useCallback((sources, currentRetirementStartAge, extraDeferralYears = 0) => {
@@ -1681,8 +1700,6 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
     const canUndoSources = sourcesHistoryIdx.current > 0;
     const canRedoSources = sourcesHistoryIdx.current < sourcesHistory.current.length - 1;
     void sourcesHistoryVersion; // consumed only to trigger re-render
-    const [showIncomeSources, setShowIncomeSources] = useState(false);
-    const [expandedMilestone, setExpandedMilestone] = useState(null);
     const [pensionInterestRate, setPensionInterestRate] = useState(() => inputs.pensionInterestRate !== undefined ? parseFloat(inputs.pensionInterestRate) : 4);
     const [pensionOfficialRetirementAge, setPensionOfficialRetirementAge] = useState(() => inputs.pensionOfficialRetirementAge !== undefined ? parseFloat(inputs.pensionOfficialRetirementAge) : DEFAULT_OFFICIAL_RETIREMENT_AGE);
     const [pensionManagerInsuranceAge, setPensionManagerInsuranceAge] = useState(() => inputs.pensionManagerInsuranceAge !== undefined ? parseFloat(inputs.pensionManagerInsuranceAge) : DEFAULT_MANAGER_INSURANCE_AGE);
@@ -1696,23 +1713,10 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
         const savedNiSource = inputs.pensionIncomeSources?.find(source => source.type === 'nationalInsurance');
         return parseInt(savedNiSource?.niDeferralYears, 10) || 0;
     });
-    const [showDeferralPanel, setShowDeferralPanel] = useState(false);
-    const closeAllSections = () => {
-        setShowIncomeSources(false);
-        setShowDeferralPanel(false);
-        setShowMaslekaSummary(false);
-        setExpandedMilestone(null);
-        setAiPanelCollapsed(true);
-    };
-    const toggleIncomeSources = () => {
-        const nextOpen = !showIncomeSources;
-        closeAllSections();
-        setShowIncomeSources(nextOpen);
-    };
 
-    // Keyboard undo/redo scoped to the modal (only when income sources panel is open)
+    // Keyboard undo/redo scoped to the modal (only when income sources tab is active)
     useEffect(() => {
-        if (!showIncomeSources) return;
+        if (activeTab !== 'sources') return;
         const handler = (e) => {
             if (!e.ctrlKey && !e.metaKey) return;
             if (e.key === 'z' || e.key === 'Z') {
@@ -1725,22 +1729,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
         };
         window.addEventListener('keydown', handler);
         return () => window.removeEventListener('keydown', handler);
-    }, [showIncomeSources, undoSources, redoSources]);
-    const toggleDeferralPanel = () => {
-        const nextOpen = !showDeferralPanel;
-        closeAllSections();
-        setShowDeferralPanel(nextOpen);
-    };
-    const toggleMaslekaSummary = () => {
-        const nextOpen = !showMaslekaSummary;
-        closeAllSections();
-        setShowMaslekaSummary(nextOpen);
-    };
-    const toggleMilestone = (idx) => {
-        const nextExpanded = expandedMilestone === idx ? null : idx;
-        closeAllSections();
-        setExpandedMilestone(nextExpanded);
-    };
+    }, [activeTab, undoSources, redoSources]);
 
     const updateMaslekaAsOfDate = (value) => {
         setMaslekaAsOfDate(value);
@@ -1758,7 +1747,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
             const arrayBuffer = await file.arrayBuffer();
             const parsed = await parseMaslekaWorkbook(arrayBuffer, maslekaAsOfDate);
             setMaslekaSummary({ ...parsed, fileName: file.name });
-            setShowMaslekaSummary(true);
+            setActiveTab('masleka');
         } catch (err) {
             setMaslekaSummary(null);
             setMaslekaError(err?.message || (language === 'he' ? 'לא ניתן לקרוא את קובץ המסלקה' : 'Could not read Masleka file'));
@@ -2010,6 +1999,167 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
         setIncomeSourcesTracked(prev => prev.filter(s => s.id !== id));
     };
 
+    const buildIncomeSourceFromMaslekaItem = (item, existingSource = null, idSuffix = 0) => {
+        const isPensionCat = item.categoryKey === 'newPensionFunds' || item.categoryKey === 'insuranceCompanies';
+        const isPension = existingSource ? existingSource.type === 'pension' : isPensionCat;
+        const kind = existingSource?.currentAsset?.kind || (isPension ? 'pension' : 'provident');
+        const defaultStartAge = item.categoryKey === 'insuranceCompanies'
+            ? effectiveManagerInsuranceAge
+            : effectiveOfficialRetirementAge;
+        const startAge = existingSource?.startAge ?? defaultStartAge;
+        const endAge = existingSource?.endAge ?? (isPension ? Math.max(startAge + 20, 87) : null);
+        const coefficient = isPension && item.projectedNoContribAnnuity > 0
+            ? String(Math.round(item.projectedNoContribBalance / item.projectedNoContribAnnuity))
+            : (existingSource?.currentAsset?.coefficient ?? '');
+        const returnRate = item.impliedNoDepositRate != null
+            ? String(Math.round(item.impliedNoDepositRate * 10) / 10)
+            : (existingSource?.currentAsset?.returnRate ?? '');
+        const draft = {
+            ...(existingSource || {}),
+            id: existingSource?.id || `income_${Date.now()}_${idSuffix}`,
+            type: isPension ? 'pension' : 'capital',
+            name: existingSource?.name || item.nameHe,
+            nameEn: existingSource?.nameEn || item.nameEn || item.nameHe,
+            amount: 0,
+            startAge,
+            endAge,
+            isTaxable: isPension,
+            isLumpSum: !isPension,
+            enabled: existingSource?.enabled ?? true,
+            isEditable: true,
+            maslekaCategoryKey: item.categoryKey,
+            currentAsset: {
+                kind,
+                balance: Math.round(item.currentBalance || 0),
+                coefficient,
+                targetAnnuity: '',
+                returnRate,
+                asOfDate: maslekaDisplaySummary?.asOfDate || maslekaAsOfDate || getTodayDateString(),
+                ageAtDate: inputs.currentAge ?? ''
+            }
+        };
+        const projected = projectCurrentPensionSource(draft, inputs.currentAge, startAge, pensionInterestRate);
+        const {
+            projectedBalance: _projectedBalance,
+            appliedCoefficient: _appliedCoefficient,
+            appliedReturnRate: _appliedReturnRate,
+            coefficientCalculated: _coefficientCalculated,
+            autoCalculated: _autoCalculated,
+            ...cleanSource
+        } = projected;
+        return {
+            ...cleanSource,
+            calculated: true,
+            ...(cleanSource.type === 'pension' && projected.appliedCoefficient
+                ? { pensionCoefficient: projected.appliedCoefficient }
+                : {})
+        };
+    };
+
+    const handleImportAllFromMasleka = () => {
+        if (!maslekaDisplaySummary?.categories?.length) return;
+        const importable = maslekaDisplaySummary.categories.filter(cat => (cat.currentBalance || 0) > 0);
+        if (importable.length === 0) return;
+        const newSources = importable.map((cat, idx) => buildIncomeSourceFromMaslekaItem({
+            key: cat.key,
+            categoryKey: cat.key,
+            nameHe: cat.labelHe,
+            nameEn: cat.labelEn,
+            currentBalance: cat.currentBalance,
+            projectedNoContribBalance: cat.projectedNoContribBalance,
+            projectedNoContribAnnuity: cat.projectedNoContribAnnuity,
+            impliedNoDepositRate: cat.impliedNoDepositRate
+        }, null, idx));
+        setIncomeSourcesTracked(prev => [
+            ...prev.filter(s => s.type === 'nationalInsurance'),
+            ...newSources
+        ]);
+        setShowMaslekaImportAllConfirm(false);
+        setActiveTab('sources');
+    };
+
+    const maslekaSelectableItems = useMemo(() => {
+        if (!maslekaDisplaySummary) return [];
+        const cats = (maslekaDisplaySummary.categories || [])
+            .filter(cat => (cat.currentBalance || 0) > 0)
+            .map(cat => ({
+                key: `cat_${cat.key}`,
+                isCategory: true,
+                categoryKey: cat.key,
+                nameHe: cat.labelHe,
+                nameEn: cat.labelEn,
+                currentBalance: cat.currentBalance,
+                projectedNoContribBalance: cat.projectedNoContribBalance,
+                projectedNoContribAnnuity: cat.projectedNoContribAnnuity,
+                impliedNoDepositRate: cat.impliedNoDepositRate
+            }));
+        const prods = (maslekaDisplaySummary.products || [])
+            .filter(p => (p.currentBalance || 0) > 0)
+            .map(p => ({
+                key: `prod_${p.id}`,
+                isCategory: false,
+                categoryKey: p.categoryKey,
+                nameHe: `${p.productName || p.company}${p.company && p.productName ? ` (${p.company})` : ''}`,
+                nameEn: `${p.productName || p.company}${p.company && p.productName ? ` (${p.company})` : ''}`,
+                currentBalance: p.currentBalance,
+                projectedNoContribBalance: p.projectedNoContribBalance,
+                projectedNoContribAnnuity: p.projectedNoContribAnnuity,
+                impliedNoDepositRate: p.impliedNoDepositRate
+            }));
+        return [...cats, ...prods];
+    }, [maslekaDisplaySummary]);
+
+    const findMatchedMaslekaItem = useCallback((source) => {
+        if (!maslekaSelectableItems.length || !source || source.type === 'nationalInsurance') return null;
+        const exact = maslekaSelectableItems.find(item =>
+            (source.maslekaCategoryKey && item.isCategory && item.categoryKey === source.maslekaCategoryKey) ||
+            item.nameHe === source.name ||
+            item.nameEn === source.nameEn
+        );
+        if (exact) return exact;
+        const text = `${source.name || ''} ${source.nameEn || ''}`.toLowerCase();
+        const kind = source.currentAsset?.kind;
+        let inferredKey = null;
+        if (text.includes('מנהלים') || text.includes('manager') || text.includes('ביטוח')) inferredKey = 'insuranceCompanies';
+        else if (text.includes('השתלמות') || text.includes('study')) inferredKey = 'studyFunds';
+        else if (text.includes('גמל להשקעה') || text.includes('investment provident')) inferredKey = 'investmentProvident';
+        else if (text.includes('גמל') || text.includes('provident') || kind === 'provident') inferredKey = 'providentFunds';
+        else if (text.includes('פנסיה') || text.includes('pension') || kind === 'pension') inferredKey = 'newPensionFunds';
+        if (!inferredKey) return null;
+        return maslekaSelectableItems.find(item => item.isCategory && item.categoryKey === inferredKey) || null;
+    }, [maslekaSelectableItems]);
+
+    const openMaslekaSyncForSource = (source) => {
+        if (!maslekaSelectableItems.length) return;
+        const matched = findMatchedMaslekaItem(source) || maslekaSelectableItems[0];
+        setMaslekaApplyTarget({
+            source,
+            selectedItemKey: matched.key
+        });
+    };
+
+    const maslekaAppliedTimerRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            clearTimeout(maslekaAppliedTimerRef.current);
+        };
+    }, []);
+
+    const confirmMaslekaApplySingle = () => {
+        if (!maslekaApplyTarget) return;
+        const { source, selectedItemKey } = maslekaApplyTarget;
+        const item = maslekaSelectableItems.find(i => i.key === selectedItemKey);
+        if (!item) return;
+        setIncomeSourcesTracked(prev => prev.map(s =>
+            s.id === source.id ? buildIncomeSourceFromMaslekaItem(item, s, 0) : s
+        ));
+        setMaslekaAppliedKey(source.id);
+        clearTimeout(maslekaAppliedTimerRef.current);
+        maslekaAppliedTimerRef.current = setTimeout(() => setMaslekaAppliedKey(prev => prev === source.id ? null : prev), 2200);
+        setMaslekaApplyTarget(null);
+    };
+
 
 
     const formatCurrency = useCallback((val) => formatCurrencyUtil(val, language), [language]);
@@ -2094,7 +2244,29 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
             ? niStartAge + deferralYears + Math.ceil(fundingCost / deltaNet / 12)
             : null;
         return { niStartAge, niGross, deferredGross, baseNet, deferredNet, deltaNet, balAtNiAge, projectedBalance: Math.max(0, projectedBalance), fundingCost, breakEvenAge };
-    }, [deferralYears, incomeSources, capitalAtRetirement, pensionInterestRate, calculateEffectiveNI, retirementStartAge, retirementEndAge, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus]);
+    }, [deferralYears, incomeSources, capitalAtRetirement, pensionInterestRate, calculateEffectiveNI, retirementStartAge, retirementEndAge, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge]);
+
+    // Guard against staying on a hidden tab (e.g., if NI is disabled while on 'deferral' or AI panel clears)
+    useEffect(() => {
+        if (activeTab === 'deferral' && !deferralCalc) {
+            setActiveTab('milestones');
+        } else if (activeTab === 'ai' && (!aiPanelVisible || (!aiInsight && !isLoadingAI && !aiError))) {
+            setActiveTab('milestones');
+        }
+    }, [activeTab, deferralCalc, aiPanelVisible, aiInsight, isLoadingAI, aiError]);
+
+    // Close per-row Masleka sync dialog on Escape
+    useEffect(() => {
+        if (!maslekaApplyTarget) return;
+        const onKey = (e) => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                setMaslekaApplyTarget(null);
+            }
+        };
+        window.addEventListener('keydown', onKey, true);
+        return () => window.removeEventListener('keydown', onKey, true);
+    }, [maslekaApplyTarget]);
 
     // Track changes
     const initialIncomeSources = useMemo(() => getSafeSources(), [getSafeSources]);
@@ -2152,6 +2324,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
             setAiInsight(null);
             setAiError(null);
             setAiPanelVisible(false);
+            setActiveTab(prev => prev === 'ai' ? 'milestones' : prev);
         }
     // Only re-run when user-editable state changes, not when derived baselines update
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2164,12 +2337,14 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
             setAiInsight(cachedAnalysis);
             setAiError(null);
             setAiPanelVisible(true);
+            setActiveTab('ai');
             return;
         }
         aiAbortRef.current?.abort();
         const controller = new AbortController();
         aiAbortRef.current = controller;
         setAiPanelVisible(true);
+        setActiveTab('ai');
         setIsLoadingAI(true);
         setAiError(null);
         setAiInsight(null);
@@ -2438,11 +2613,120 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                             </div>
                         )}
 
+                        {/* Section Tabs (Segmented Control) */}
+                        <div className={`flex flex-wrap sm:flex-nowrap p-1 gap-1 rounded-xl shrink-0 border ${isLight ? 'bg-slate-200/70 border-slate-200/80' : 'bg-slate-900/50 border-white/10'}`}>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('milestones')}
+                                className={`flex-1 min-w-[110px] flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs transition-all ${activeTab === 'milestones'
+                                    ? (isLight
+                                        ? 'bg-white text-blue-600 font-semibold shadow-sm ring-1 ring-slate-200/80'
+                                        : 'bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/15')
+                                    : (isLight
+                                        ? 'font-medium text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                                        : 'font-medium text-slate-400 hover:text-slate-100 hover:bg-white/5')
+                                    }`}
+                            >
+                                <TrendingUp size={14} className={activeTab === 'milestones' && !isLight ? 'text-blue-400' : ''} />
+                                <span className="truncate">{t('incomeByAge') || 'הכנסה לפי גיל'}</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('sources')}
+                                className={`flex-1 min-w-[110px] flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs transition-all ${activeTab === 'sources'
+                                    ? (isLight
+                                        ? 'bg-white text-emerald-600 font-semibold shadow-sm ring-1 ring-slate-200/80'
+                                        : 'bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/15')
+                                    : (isLight
+                                        ? 'font-medium text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                                        : 'font-medium text-slate-400 hover:text-slate-100 hover:bg-white/5')
+                                    }`}
+                            >
+                                <Wallet size={14} className={activeTab === 'sources' && !isLight ? 'text-emerald-400' : ''} />
+                                <span className="truncate">{t('incomeSources') || 'מקורות הכנסה'}</span>
+                                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none tabular-nums ${activeTab === 'sources'
+                                    ? (isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/25 text-emerald-300')
+                                    : (isLight ? 'bg-slate-300/70 text-slate-700' : 'bg-white/10 text-slate-300')
+                                    }`}>
+                                    {incomeSources.length}
+                                </span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('masleka')}
+                                className={`flex-1 min-w-[95px] flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs transition-all ${activeTab === 'masleka'
+                                    ? (isLight
+                                        ? 'bg-white text-cyan-700 font-semibold shadow-sm ring-1 ring-slate-200/80'
+                                        : 'bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/15')
+                                    : (isLight
+                                        ? 'font-medium text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                                        : 'font-medium text-slate-400 hover:text-slate-100 hover:bg-white/5')
+                                    }`}
+                            >
+                                <BarChart3 size={14} className={activeTab === 'masleka' && !isLight ? 'text-cyan-400' : ''} />
+                                <span className="truncate">{language === 'he' ? 'מסלקה' : 'Masleka'}</span>
+                                {maslekaDisplaySummary && (
+                                    <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none tabular-nums ${activeTab === 'masleka'
+                                        ? (isLight ? 'bg-cyan-100 text-cyan-700' : 'bg-cyan-500/25 text-cyan-300')
+                                        : (isLight ? 'bg-slate-300/70 text-slate-700' : 'bg-white/10 text-slate-300')
+                                        }`}>
+                                        {maslekaDisplaySummary.total.productCount}
+                                    </span>
+                                )}
+                            </button>
+
+                            {deferralCalc && (
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveTab('deferral')}
+                                    className={`flex-1 min-w-[115px] flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs transition-all ${activeTab === 'deferral'
+                                        ? (isLight
+                                            ? 'bg-white text-blue-600 font-semibold shadow-sm ring-1 ring-slate-200/80'
+                                            : 'bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/15')
+                                        : (isLight
+                                            ? 'font-medium text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                                            : 'font-medium text-slate-400 hover:text-slate-100 hover:bg-white/5')
+                                        }`}
+                                >
+                                    <Clock size={14} className={activeTab === 'deferral' && !isLight ? 'text-blue-400' : ''} />
+                                    <span className="truncate">{language === 'he' ? 'דחיית ביטוח לאומי' : 'NI Deferral'}</span>
+                                    {deferralYears > 0 && (
+                                        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none tabular-nums ${activeTab === 'deferral'
+                                            ? (isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/25 text-blue-300')
+                                            : (isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/20 text-blue-300')
+                                            }`}>
+                                            +{deferralYears}
+                                        </span>
+                                    )}
+                                </button>
+                            )}
+
+                            {aiPanelVisible && (aiInsight || isLoadingAI || aiError) && (
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveTab('ai')}
+                                    className={`flex-1 min-w-[95px] flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs transition-all ${activeTab === 'ai'
+                                        ? (isLight
+                                            ? 'bg-white text-purple-600 font-semibold shadow-sm ring-1 ring-slate-200/80'
+                                            : 'bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/15')
+                                        : (isLight
+                                            ? 'font-medium text-purple-700/80 hover:text-purple-900 hover:bg-white/60'
+                                            : 'font-medium text-purple-300/80 hover:text-purple-200 hover:bg-white/5')
+                                        }`}
+                                >
+                                    {isLoadingAI ? <Loader2 size={14} className="animate-spin text-purple-400" /> : <Sparkles size={14} className={activeTab === 'ai' && !isLight ? 'text-purple-400' : ''} />}
+                                    <span className="truncate">{language === 'he' ? 'ניתוח AI' : 'AI Analysis'}</span>
+                                </button>
+                            )}
+                        </div>
+
                         {/* Masleka Upload Summary */}
+                        {activeTab === 'masleka' && (
                         <div className={`rounded-xl border ${isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-white/5 border-white/10'}`}>
                             <div
-                                className={`flex flex-wrap items-center justify-between gap-3 p-3 cursor-pointer ${showMaslekaSummary && (maslekaSummary || maslekaError) ? (isLight ? 'border-b border-slate-200' : 'border-b border-white/10') : ''}`}
-                                onClick={toggleMaslekaSummary}
+                                className={`flex flex-wrap items-center justify-between gap-3 p-3 ${(maslekaDisplaySummary || maslekaError) ? (isLight ? 'border-b border-slate-200' : 'border-b border-white/10') : ''}`}
                             >
                                 <div className="flex min-w-0 items-center gap-2">
                                     <div className={`p-1 rounded ${isLight ? 'bg-cyan-100 text-cyan-700' : 'bg-cyan-500/20 text-cyan-300'}`}>
@@ -2459,7 +2743,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                         </p>
                                     </div>
                                 </div>
-                                <div className="flex flex-wrap items-center gap-2" onClick={e => e.stopPropagation()}>
+                                <div className="flex flex-wrap items-center gap-2">
                                     <label className={`text-[11px] ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
                                         {language === 'he' ? 'נכון לתאריך' : 'As of'}
                                     </label>
@@ -2484,22 +2768,24 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                         <Upload size={14} />
                                         {language === 'he' ? 'העלה קובץ' : 'Upload'}
                                     </button>
-                                    <button
-                                        onClick={toggleMaslekaSummary}
-                                        className={`p-1 rounded-full transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-white/10 text-gray-400'}`}
-                                    >
-                                        {showMaslekaSummary ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                                    </button>
                                 </div>
                             </div>
 
-                            {showMaslekaSummary && maslekaError && (
+                            {maslekaError && (
                                 <div className={`m-3 rounded-lg border px-3 py-2 text-xs ${isLight ? 'bg-red-50 border-red-200 text-red-700' : 'bg-red-500/10 border-red-500/30 text-red-300'}`}>
                                     {maslekaError}
                                 </div>
                             )}
 
-                            {showMaslekaSummary && maslekaDisplaySummary && (
+                            {!maslekaDisplaySummary && !maslekaError && (
+                                <div className={`p-8 text-center text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                    {language === 'he'
+                                        ? 'לא הועלה עדיין קובץ מסלקה. לחץ על "העלה קובץ" למעלה כדי לטעון קובץ אקסל או CSV מהמסלקה הפנסיונית.'
+                                        : 'No Masleka file uploaded yet. Click "Upload" above to load an Excel or CSV file.'}
+                                </div>
+                            )}
+
+                            {maslekaDisplaySummary && (
                                     <div className="p-3 space-y-3">
                                         {/* Meta info row */}
                                         <div className={`grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs ${isLight ? 'text-slate-700' : 'text-gray-200'}`}>
@@ -2919,16 +3205,13 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                     </div>
                             )}
                         </div>
+                        )}
 
                         {/* AI Analysis Panel */}
-                        {aiPanelVisible && (aiInsight || isLoadingAI || aiError) && (
+                        {activeTab === 'ai' && aiPanelVisible && (aiInsight || isLoadingAI || aiError) && (
                             <div className={`rounded-xl border transition-all duration-300 ${pensionAICardClass}`}>
                                 <div
-                                    className={`flex items-center justify-between gap-3 p-3 cursor-pointer ${!aiPanelCollapsed ? (isLight ? 'border-b border-slate-200' : 'border-b border-white/10') : ''}`}
-                                    onClick={() => setAiPanelCollapsed(c => {
-                                        if (c) { setShowIncomeSources(false); setShowDeferralPanel(false); setExpandedMilestone(null); }
-                                        return !c;
-                                    })}
+                                    className={`flex items-center justify-between gap-3 p-3 ${isLight ? 'border-b border-slate-200' : 'border-b border-white/10'}`}
                                 >
                                     <div className="flex min-w-0 items-center gap-2">
                                         <div className={`p-1 rounded ${isLight ? 'bg-purple-100 text-purple-600' : 'bg-purple-500/20 text-purple-400'}`}>
@@ -2939,16 +3222,12 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                         </h3>
                                     </div>
                                     <div className="flex shrink-0 items-center gap-1">
-                                        <button onClick={e => { e.stopPropagation(); setAiPanelVisible(false); }} className={`p-1 rounded-full transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-400 hover:text-slate-600' : 'hover:bg-white/10 text-gray-500 hover:text-gray-300'}`}>
+                                        <button onClick={() => { setAiPanelVisible(false); setActiveTab('milestones'); }} className={`p-1 rounded-full transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-400 hover:text-slate-600' : 'hover:bg-white/10 text-gray-500 hover:text-gray-300'}`} title={language === 'he' ? 'סגור ניתוח' : 'Close analysis'}>
                                             <X size={14} />
-                                        </button>
-                                        <button className={`p-1 rounded-full transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-white/10 text-gray-400'}`}>
-                                            {aiPanelCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
                                         </button>
                                     </div>
                                 </div>
-                                {!aiPanelCollapsed && (
-                                    <div className="p-4 space-y-3">
+                                <div className="p-4 space-y-3">
                                         {isLoadingAI && (
                                             <div className="flex items-center gap-2 py-1">
                                                 <Loader2 size={16} className="animate-spin text-purple-400" />
@@ -3055,15 +3334,14 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                             </div>
                                         )}
                                     </div>
-                                )}
                             </div>
                         )}
 
                         {/* Income Sources */}
+                        {activeTab === 'sources' && (
                         <div className={`rounded-xl border transition-all duration-300 ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
                             <div
-                                className={`flex items-center justify-between gap-3 p-3 cursor-pointer ${showIncomeSources ? (isLight ? 'border-b border-slate-200' : 'border-b border-white/10') : ''}`}
-                                onClick={toggleIncomeSources}
+                                className={`flex flex-wrap items-center justify-between gap-3 p-3 border-b ${isLight ? 'border-slate-200' : 'border-white/10'}`}
                             >
                                 <div className="flex min-w-0 items-center gap-2">
                                     <div className={`p-1 rounded ${isLight ? 'bg-emerald-100 text-emerald-600' : 'bg-emerald-500/20 text-emerald-400'}`}>
@@ -3072,16 +3350,13 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                     <h3 className={`text-sm font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                                         {t('incomeSources') || 'מקורות הכנסה'}
                                     </h3>
-                                    {!showIncomeSources && (
-                                        <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-                                            ({incomeSources.length})
-                                        </span>
-                                    )}
+                                    <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                        ({incomeSources.length})
+                                    </span>
                                 </div>
 
                                 <div className="flex shrink-0 items-center gap-2">
-                                    {showIncomeSources && (
-                                        <div className="flex gap-1 flex-wrap items-center" onClick={e => e.stopPropagation()}>
+                                    <div className="flex gap-1 flex-wrap items-center">
                                         <button
                                             onClick={undoSources}
                                             disabled={!canUndoSources}
@@ -3098,6 +3373,17 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                         >
                                             <Redo2 size={14} />
                                         </button>
+                                        {maslekaSelectableItems.length > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowMaslekaImportAllConfirm(true)}
+                                                className={`px-2.5 py-1.5 rounded text-xs font-medium flex items-center gap-1.5 transition-colors ${isLight ? 'bg-cyan-100 text-cyan-700 hover:bg-cyan-200' : 'bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30'}`}
+                                                title={language === 'he' ? 'החלף את כל מקורות ההכנסה לפי קובץ המסלקה' : 'Replace all income sources from Masleka file'}
+                                            >
+                                                <ArrowDownToLine size={14} />
+                                                {language === 'he' ? 'עדכן הכל מהמסלקה' : 'Import from Masleka'}
+                                            </button>
+                                        )}
                                         <button
                                             onClick={() => setSourceStatsSource(sortedIncomeSources.find(s => s.currentAsset) || null)}
                                             disabled={!sortedIncomeSources.some(s => s.currentAsset)}
@@ -3122,16 +3408,11 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                             <Plus size={14} />
                                             {t('addCapital') || 'הוסף הון'}
                                         </button>
-                                        </div>
-                                    )}
-                                    <button className={`p-1 rounded-full transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-white/10 text-gray-400'}`}>
-                                        {showIncomeSources ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                                    </button>
+                                    </div>
                                 </div>
                             </div>
 
-                            {showIncomeSources && (
-                                <div className="p-2 space-y-1 max-h-72 overflow-y-auto custom-scrollbar scrollbar-right animate-in slide-in-from-top-2 fade-in duration-200">
+                            <div className="p-2 space-y-1">
                                     {sortedIncomeSources.map(source => (
                                         <IncomeSourceRow
                                             key={source.id}
@@ -3143,6 +3424,9 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                             onEditCalculated={editCurrentAssetSource}
                                             onDelete={deleteIncomeSource}
                                             onOpenStats={setSourceStatsSource}
+                                            onSyncFromMasleka={maslekaSelectableItems.length > 0 ? openMaslekaSyncForSource : undefined}
+                                            matchedMaslekaItem={maslekaSelectableItems.length > 0 ? findMatchedMaslekaItem(source) : null}
+                                            isMaslekaUpdated={maslekaAppliedKey === source.id}
                                             t={t}
                                             language={language}
                                             isLight={isLight}
@@ -3200,8 +3484,8 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                         </div>
                                     )}
                                 </div>
-                            )}
                         </div>
+                        )}
 
                         {sourceStatsSource && (
                             <SourceStatsModal
@@ -3218,11 +3502,10 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                         )}
 
                         {/* NI Deferral Panel */}
-                        {deferralCalc && (
+                        {activeTab === 'deferral' && deferralCalc && (
                             <div className={`rounded-xl border transition-all duration-300 ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
-                                <button
-                                    onClick={toggleDeferralPanel}
-                                    className={`w-full flex items-center justify-between gap-3 p-3 ${isLight ? 'hover:bg-slate-100' : 'hover:bg-white/5'} transition-colors`}
+                                <div
+                                    className={`w-full flex items-center justify-between gap-3 p-3 border-b ${isLight ? 'border-slate-200' : 'border-white/10'}`}
                                 >
                                     <div className="flex flex-wrap items-center gap-2">
                                         <div className={`p-1 rounded ${isLight ? 'bg-blue-100 text-blue-600' : 'bg-blue-500/20 text-blue-400'}`}>
@@ -3237,13 +3520,9 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                             </span>
                                         )}
                                     </div>
-                                    <span className={`shrink-0 p-1 rounded-full ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-                                        {showDeferralPanel ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                                    </span>
-                                </button>
+                                </div>
 
-                                {showDeferralPanel && (
-                                    <div className={`p-3 border-t space-y-3 ${isLight ? 'border-slate-200' : 'border-white/10'}`} dir={language === 'he' ? 'rtl' : 'ltr'}>
+                                <div className="p-3 space-y-3" dir={language === 'he' ? 'rtl' : 'ltr'}>
                                         {/* Slider */}
                                         <div className="space-y-1">
                                             <div className="flex items-center justify-between">
@@ -3325,14 +3604,14 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                                     : `Deferral pays off if you live past age ${deferralCalc.breakEvenAge}.`}
                                             </p>
                                         )}
-                                    </div>
-                                )}
+                                </div>
                             </div>
                         )}
 
                         {/* Age Milestones */}
-                        <div className="flex-1 flex flex-col min-h-0">
-                            <div className="flex items-center justify-between mb-2">
+                        {activeTab === 'milestones' && (
+                        <div className="space-y-2.5">
+                            <div className="flex items-center justify-between">
                                 <h3 className={`text-sm font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                                     {t('incomeByAge') || 'הכנסה לפי גיל'}
                                 </h3>
@@ -3341,21 +3620,20 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                     <span>{t('pensionDisclaimer') || 'הערכה בלבד (2026)'}</span>
                                 </div>
                             </div>
-                            <div className="space-y-2 overflow-y-auto custom-scrollbar scrollbar-right -mr-2 pr-2">
-                                {summary.milestones.map((milestone, idx) => (
+                            <div className={`grid gap-3 ${summary.milestones.length > 1 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
+                                {summary.milestones.map((milestone) => (
                                     <MilestoneSummary
                                         key={milestone.age}
                                         milestone={milestone}
                                         t={t}
                                         language={language}
                                         isLight={isLight}
-                                        isExpanded={expandedMilestone === idx}
-                                        onToggle={() => toggleMilestone(idx)}
                                         pensionInterestRate={pensionInterestRate}
                                     />
                                 ))}
                             </div>
                         </div>
+                        )}
                     </div>
 
                     {/* Footer */}
@@ -3401,6 +3679,119 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                     apiKeyOverride={apiKeyOverride}
                     geminiApiKey={geminiApiKey}
                 />
+
+                {/* Confirm Import All from Masleka */}
+                <ConfirmDialog
+                    isOpen={showMaslekaImportAllConfirm}
+                    title={language === 'he' ? 'עדכון כל מקורות ההכנסה מהמסלקה' : 'Import all income sources from Masleka'}
+                    message={language === 'he'
+                        ? `פעולה זו תחליף את מקורות ההכנסה הקיימים (למעט ביטוח לאומי) ב-${maslekaDisplaySummary?.categories?.filter(c => (c.currentBalance || 0) > 0).length || 0} קטגוריות מקובץ המסלקה. ניתן לבטל באמצעות Ctrl+Z בטאב מקורות ההכנסה.`
+                        : `This will replace existing income sources (except National Insurance) with ${maslekaDisplaySummary?.categories?.filter(c => (c.currentBalance || 0) > 0).length || 0} categories from the Masleka file. You can undo with Ctrl+Z in the Income Sources tab.`}
+                    confirmLabel={language === 'he' ? 'אשר ועדכן הכל' : 'Confirm & Update All'}
+                    cancelLabel={language === 'he' ? 'ביטול' : 'Cancel'}
+                    variant="warning"
+                    language={language}
+                    onConfirm={handleImportAllFromMasleka}
+                    onCancel={() => setShowMaslekaImportAllConfirm(false)}
+                />
+
+                {/* Per-Row Masleka Sync Dialog (from Income Sources row) */}
+                {maslekaApplyTarget && (() => {
+                    const selectedItem = maslekaSelectableItems.find(i => i.key === maslekaApplyTarget.selectedItemKey) || maslekaSelectableItems[0];
+                    const targetSource = maslekaApplyTarget.source;
+                    return createPortal(
+                    <div
+                        className="fixed inset-0 z-[150000] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm animate-in fade-in duration-150"
+                        onClick={() => setMaslekaApplyTarget(null)}
+                    >
+                        <div
+                            role="dialog"
+                            aria-modal="true"
+                            dir={language === 'he' ? 'rtl' : 'ltr'}
+                            onClick={e => e.stopPropagation()}
+                            className={`relative w-full max-w-md rounded-2xl shadow-2xl overflow-visible ${isLight ? 'bg-white ring-1 ring-slate-200 text-slate-900' : 'bg-slate-900 ring-1 ring-white/15 text-white'}`}
+                        >
+                            <div className={`flex items-center justify-between gap-2 px-5 py-3.5 rounded-t-2xl border-b ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <div className={`p-1.5 rounded-lg ${isLight ? 'bg-cyan-100 text-cyan-700' : 'bg-cyan-500/20 text-cyan-300'}`}>
+                                        <ArrowDownToLine size={16} />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <h3 className="text-sm font-bold truncate">
+                                            {language === 'he' ? 'עדכון מקור מהמסלקה' : 'Update source from Masleka'}
+                                        </h3>
+                                        <p className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                            {language === 'he' ? targetSource.name : (targetSource.nameEn || targetSource.name)}
+                                        </p>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setMaslekaApplyTarget(null)}
+                                    className={`p-1 rounded-lg transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-white/10 text-gray-400'}`}
+                                >
+                                    <X size={16} />
+                                </button>
+                            </div>
+
+                            <div className="p-5 space-y-4">
+                                <div className="space-y-1.5">
+                                    <label className={`block text-xs font-semibold ${isLight ? 'text-slate-700' : 'text-gray-200'}`}>
+                                        {language === 'he' ? 'בחר קטגוריה או מוצר מהמסלקה:' : 'Select Masleka category or product:'}
+                                    </label>
+                                    <CustomSelect
+                                        value={selectedItem?.key || ''}
+                                        onChange={(val) => setMaslekaApplyTarget(prev => prev ? { ...prev, selectedItemKey: val } : null)}
+                                        options={maslekaSelectableItems.map(item => ({
+                                            value: item.key,
+                                            label: `${item.isCategory ? (language === 'he' ? '[קטגוריה] ' : '[Category] ') : ''}${language === 'he' ? item.nameHe : item.nameEn} — ${formatMaslekaCurrency(item.currentBalance, language)}`
+                                        }))}
+                                    />
+                                </div>
+
+                                {selectedItem && (
+                                    <div className={`rounded-xl p-3 border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
+                                        <div className="text-xs font-bold mb-1.5">
+                                            {language === 'he' ? 'נתונים שיעודכנו:' : 'Values to apply:'}
+                                        </div>
+                                        <div className={`flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
+                                            <span>
+                                                {language === 'he' ? 'יתרה נוכחית' : 'Current balance'}:{' '}
+                                                <span className="font-bold">{formatMaslekaCurrency(selectedItem.currentBalance, language)}</span>
+                                            </span>
+                                            {selectedItem.impliedNoDepositRate != null && (
+                                                <span>
+                                                    {language === 'he' ? 'ריבית משתמעת' : 'Implied rate'}:{' '}
+                                                    <span className="font-semibold">{formatPercentValue(selectedItem.impliedNoDepositRate)}</span>
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className={`flex justify-end gap-2 px-5 py-3.5 rounded-b-2xl border-t ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-black/20 border-white/10'}`}>
+                                <button
+                                    type="button"
+                                    onClick={() => setMaslekaApplyTarget(null)}
+                                    className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors ${isLight ? 'bg-slate-200 text-slate-700 hover:bg-slate-300' : 'bg-white/10 text-gray-200 hover:bg-white/20'}`}
+                                >
+                                    {language === 'he' ? 'ביטול' : 'Cancel'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={confirmMaslekaApplySingle}
+                                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-colors flex items-center gap-1.5"
+                                >
+                                    <Check size={14} />
+                                    {language === 'he' ? 'אשר ועדכן' : 'Confirm & Update'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>,
+                    document.body
+                );
+                })()}
 
                 {/* Bracket Overlay Viewer */}
                 {showBracketTable && (

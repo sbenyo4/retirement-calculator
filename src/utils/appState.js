@@ -40,6 +40,7 @@ export function readAppState() {
             // Pension
             pensionGrossAtNI: calc.pensionGrossAtNI ?? null,
             pensionNetAtNI: calc.pensionNetAtNI ?? null,
+            pensionWorkAtNI: calc.pensionWorkAtNI ?? null,
             pensionNonWorkAtNI: calc.pensionNonWorkAtNI ?? null,
             niThreshold: calc.niThreshold ?? null,
             // Inputs

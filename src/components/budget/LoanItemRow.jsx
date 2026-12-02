@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { ChevronDown, ChevronUp, Plus, Trash2, ToggleLeft, ToggleRight, Lock, Unlock, Calculator, X } from 'lucide-react';
 import { trackActive, toProjectedMonthly, withReminderPausedState, effectiveIsFixed, genId, getNowYM } from './budgetUtils';
 import { calculateRetirementProjection } from '../../utils/calculator';
+import { EVENT_TYPES } from '../../constants';
 import { getProjectedAgeDate } from '../../utils/dateUtils';
 
 const ymFromDate = (date) => date.getFullYear() * 12 + date.getMonth();
@@ -65,7 +66,37 @@ export function LoanItemRow({ item, isHe, isLight, currency, t, onChange, onDele
     const currentYM = nowDate.getFullYear() * 12 + nowDate.getMonth();
     const retirementStartYM = retirementStartDate ? ymFromDate(retirementStartDate) : null;
     const monthsToRetirement = retirementStartYM === null ? 0 : Math.max(0, retirementStartYM - currentYM);
-    const extraSavingsUntilRetirement = monthlyFreed * monthsToRetirement;
+    const extraSavingsUntilRetirement = analysisTracks.reduce((sum, tr) => {
+        const activeMonths = tr.months === null ? monthsToRetirement : Math.min(monthsToRetirement, tr.months);
+        return sum + tr.monthly * activeMonths;
+    }, 0);
+
+    // Helper: build time-bounded CONTRIBUTION_CHANGE life events for paid-off tracks so freed
+    // monthly payments only boost contributions until each track's actual endDate (not forever).
+    const buildPayoffContributionEvents = (tracksToPayOff) => {
+        const startDate = { year: nowDate.getFullYear(), month: nowDate.getMonth() + 1 };
+        const events = [];
+        tracksToPayOff.forEach((tr) => {
+            if (!(tr.monthly > 0)) return;
+            let endDate = null;
+            if (tr.endDate) {
+                const [ey, em] = String(tr.endDate).split('-').map(Number);
+                if (Number.isFinite(ey) && Number.isFinite(em) && em >= 1 && em <= 12) {
+                    endDate = { year: ey, month: em };
+                }
+            }
+            events.push({
+                id: `__loan_payoff_${tr.id}`,
+                type: EVENT_TYPES.CONTRIBUTION_CHANGE,
+                enabled: true,
+                monthlyChange: tr.monthly,
+                amount: tr.monthly,
+                startDate,
+                endDate,
+            });
+        });
+        return events;
+    };
 
     // Retirement income to use once the mortgage is gone. With variable income the schedule may
     // have an elevated (mortgage-overlap) period; after a payoff there is no mortgage at all, so
@@ -98,13 +129,14 @@ export function LoanItemRow({ item, isHe, isLight, currency, t, onChange, onDele
 
             // Payoff = recompute with just three changed inputs:
             //   1. current savings drop by the payoff cost,
-            //   2. monthly contribution rises by the freed loan payment,
+            //   2. monthly contribution rises by each paid-off track's payment ONLY until its endDate,
             //   3. retirement income becomes the post-mortgage value, flat across retirement
             //      (overrides cleared) — with no mortgage there is no elevated spending period.
+            const payoffContributionEvents = buildPayoffContributionEvents(analysisTracks);
             const payoffInputs = {
                 ...inputs,
                 currentSavings: savingsAfterPayoff,
-                monthlyContribution: (parseFloat(inputs.monthlyContribution) || 0) + monthlyFreed,
+                lifeEvents: [...(inputs.lifeEvents || []), ...payoffContributionEvents],
                 monthlyNetIncomeDesired: postMortgageIncome,
                 yearlyIncomeOverrides: {},
             };
@@ -122,13 +154,14 @@ export function LoanItemRow({ item, isHe, isLight, currency, t, onChange, onDele
         } catch (error) {
             return { error: error?.message || String(error) };
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [analysisOpen, inputs, results, t, hasPayoffData, savingsAfterPayoff, monthlyFreed, postMortgageIncome]);
 
     // Which combination of tracks to pay off maximizes the final balance. Each track can only be
     // paid off whole, so the "amount" is one of the discrete subsets. We reuse the same per-payoff
-    // model as the main comparison (savings down, contribution up, flat post-mortgage income), run
-    // the projection for every subset, and pick the highest end balance ("no payoff" included).
-    const payoffTracksKey = analysisTracks.map(tr => `${tr.id}:${tr.payoff}:${tr.monthly}`).join('|');
+    // model as the main comparison (savings down, time-bounded contribution up, flat post-mortgage income),
+    // run the projection for every feasible subset, and pick the highest end balance ("no payoff" included).
+    const payoffTracksKey = analysisTracks.map(tr => `${tr.id}:${tr.payoff}:${tr.monthly}:${tr.endDate || ''}`).join('|');
     const payoffOptions = useMemo(() => {
         if (!analysisOpen || !inputs || !hasPayoffData) return null;
         try {
@@ -136,9 +169,8 @@ export function LoanItemRow({ item, isHe, isLight, currency, t, onChange, onDele
                 ? results
                 : calculateRetirementProjection(inputs, t);
             const baseEnd = baseResult.balanceAtEnd;
-            const baseContribution = parseFloat(inputs.monthlyContribution) || 0;
             const tracks = analysisTracks
-                .map(tr => ({ id: tr.id, label: tr.label, payoff: tr.payoff, monthly: tr.monthly }))
+                .map(tr => ({ id: tr.id, label: tr.label, payoff: tr.payoff, monthly: tr.monthly, endDate: tr.endDate }))
                 .filter(tr => tr.payoff > 0 || tr.monthly > 0);
             const n = tracks.length;
             if (n === 0) return null;
@@ -157,29 +189,35 @@ export function LoanItemRow({ item, isHe, isLight, currency, t, onChange, onDele
             }
 
             const evalSubset = (idxs) => {
-                const payoff = idxs.reduce((s, i) => s + tracks[i].payoff, 0);
-                const freed = idxs.reduce((s, i) => s + tracks[i].monthly, 0);
-                const scenario = {
-                    ...inputs,
-                    currentSavings: parsedCurrentSavings - payoff,
-                    monthlyContribution: baseContribution + freed,
-                };
-                // The retirement budget drops to the flat post-mortgage income ONLY when every loan
-                // is paid off — that's the only case where the loan period is truly over. A partial
-                // payoff leaves a loan running, so the budget stays exactly as defined today
-                // (the variable schedule); otherwise it would be wrongly credited with removing the
-                // unpaid tracks' retirement payments too.
-                if (idxs.length === n) {
-                    scenario.monthlyNetIncomeDesired = postMortgageIncome;
-                    scenario.yearlyIncomeOverrides = {};
+                const subsetTracks = idxs.map(i => tracks[i]);
+                const payoff = subsetTracks.reduce((s, tr) => s + tr.payoff, 0);
+                const freed = subsetTracks.reduce((s, tr) => s + tr.monthly, 0);
+                if (payoff > parsedCurrentSavings) return null;
+                try {
+                    const scenario = {
+                        ...inputs,
+                        currentSavings: parsedCurrentSavings - payoff,
+                        lifeEvents: [...(inputs.lifeEvents || []), ...buildPayoffContributionEvents(subsetTracks)],
+                    };
+                    // The retirement budget drops to the flat post-mortgage income ONLY when every loan
+                    // is paid off — that's the only case where the loan period is truly over. A partial
+                    // payoff leaves a loan running, so the budget stays exactly as defined today
+                    // (the variable schedule); otherwise it would be wrongly credited with removing the
+                    // unpaid tracks' retirement payments too.
+                    if (idxs.length === n) {
+                        scenario.monthlyNetIncomeDesired = postMortgageIncome;
+                        scenario.yearlyIncomeOverrides = {};
+                    }
+                    const res = calculateRetirementProjection(scenario, t);
+                    return { labels: subsetTracks.map(tr => tr.label), payoff, freed, end: res.balanceAtEnd, delta: res.balanceAtEnd - baseEnd };
+                } catch {
+                    return null;
                 }
-                const res = calculateRetirementProjection(scenario, t);
-                return { labels: idxs.map(i => tracks[i].label), payoff, freed, end: res.balanceAtEnd, delta: res.balanceAtEnd - baseEnd };
             };
 
             const options = [
                 { labels: [], payoff: 0, freed: 0, end: baseEnd, delta: 0, isBase: true },
-                ...subsets.map(evalSubset),
+                ...subsets.map(evalSubset).filter(Boolean),
             ];
             options.sort((a, b) => b.end - a.end);
             return { options, best: options[0], trackCount: n };

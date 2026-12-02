@@ -545,11 +545,21 @@ export function calculateRetirementIncomeSummary({
 
     // Get lump sum additions indexed by numeric age
     const lumpSumsByAge = {};
+    const lumpSumItemsByAge = {};
     incomeSources.forEach(source => {
         if (source.isLumpSum && source.enabled !== false) {
             const age = parseFloat(source.startAge);
-            if (!isNaN(age)) {
-                lumpSumsByAge[age] = (lumpSumsByAge[age] || 0) + (parseFloat(source.amount) || 0);
+            const amount = parseFloat(source.amount) || 0;
+            if (!isNaN(age) && amount > 0) {
+                lumpSumsByAge[age] = (lumpSumsByAge[age] || 0) + amount;
+                if (!lumpSumItemsByAge[age]) lumpSumItemsByAge[age] = [];
+                lumpSumItemsByAge[age].push({
+                    id: source.id,
+                    name: source.name,
+                    nameEn: source.nameEn || source.name,
+                    amount,
+                    startAge: age
+                });
             }
         }
     });
@@ -558,6 +568,7 @@ export function calculateRetirementIncomeSummary({
     // Start from retirementEndAge (where capital is calculated)
     let accumulatedCapital = capital;
     let previousAge = retirementEndAge;
+    let cumulativeLumpSums = [];
 
     // Get annuity sources (excluding lump sums)
     const annuitySources = getIncomeSourcesWithProvidentAnnuities(incomeSources);
@@ -675,10 +686,27 @@ export function calculateRetirementIncomeSummary({
         // Add any lump sum at this age
         if (lumpSumsByAge[age]) {
             accumulatedCapital += lumpSumsByAge[age];
+            cumulativeLumpSums = [...cumulativeLumpSums, ...(lumpSumItemsByAge[age] || [])];
         }
 
         // Ensure capital doesn't go below 0 for display
         const displayCapital = Math.max(0, Math.round(accumulatedCapital));
+        const totalLumpSumsCapital = cumulativeLumpSums.reduce((sum, item) => sum + item.amount, 0);
+        const portfolioCapital = Math.max(0, displayCapital - Math.round(totalLumpSumsCapital));
+        const capitalBreakdown = [
+            ...(portfolioCapital > 0 ? [{
+                id: 'base_portfolio',
+                isPortfolio: true,
+                name: 'הון מתיק השקעות',
+                nameEn: 'Investment Portfolio',
+                amount: portfolioCapital
+            }] : []),
+            ...cumulativeLumpSums.map(item => ({
+                ...item,
+                isPortfolio: false,
+                amount: Math.round(item.amount)
+            }))
+        ];
 
         const capitalDuration = calculateCapitalDuration(displayCapital, monthlyDeficit, capitalReturnRate);
 
@@ -689,6 +717,7 @@ export function calculateRetirementIncomeSummary({
             age,
             income: currentMilestoneIncome,
             accumulatedCapital: displayCapital,
+            capitalBreakdown,
             monthlyDeficit: Math.max(0, monthlyDeficit),
             monthlySurplus: Math.max(0, -monthlyDeficit),
             capitalDuration,

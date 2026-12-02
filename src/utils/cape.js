@@ -21,8 +21,13 @@ function extractCape(data) {
     return (!isNaN(cape) && cape > 5 && cape < 100) ? cape : null;
 }
 
-export async function fetchCurrentCAPE() {
+export async function fetchCurrentCAPE({ signal } = {}) {
     const controller = new AbortController();
+    const onExternalAbort = () => controller.abort();
+    if (signal) {
+        if (signal.aborted) return { value: CAPE_FALLBACK, live: false };
+        signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
     try {
@@ -38,9 +43,12 @@ export async function fetchCurrentCAPE() {
             }
         }
     } catch (err) {
-        logger.warn('Failed to fetch live CAPE ratio, using fallback:', err?.message || err);
+        if (!signal?.aborted) {
+            logger.warn('Failed to fetch live CAPE ratio, using fallback:', err?.message || err);
+        }
     } finally {
         clearTimeout(timer);
+        if (signal) signal.removeEventListener('abort', onExternalAbort);
     }
 
     return { value: CAPE_FALLBACK, live: false };

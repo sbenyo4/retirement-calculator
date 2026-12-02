@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import {
     saveProfile as dbSaveProfile,
@@ -22,6 +22,8 @@ const DEFAULT_PROFILE_HISTORY_LIMIT = 100;
 export function useProfiles() {
     const { currentUser } = useAuth();
     const [profiles, setProfiles] = useState([]);
+    const profilesRef = useRef(profiles);
+    profilesRef.current = profiles;
     const [lastLoadedProfileId, setLastLoadedProfileId] = useState(null);
     const [profilesLoaded, setProfilesLoaded] = useState(false);
     const [saveError, setSaveError] = useState(null);
@@ -36,22 +38,29 @@ export function useProfiles() {
             return;
         }
 
+        let cancelled = false;
         setProfilesLoaded(false);
 
         // Load last loaded profile ID from settings
         getUserSettings(uid).then(settings => {
+            if (cancelled) return;
             setLastLoadedProfileId(settings?.lastLoadedProfileId || null);
         }).catch(err => {
+            if (cancelled) return;
             console.error('Error loading lastLoadedProfileId:', err);
         });
 
         // Real-time listener for profiles
         const unsubscribe = onProfilesSnapshot(uid, (profilesList) => {
+            if (cancelled) return;
             setProfiles(profilesList);
             setProfilesLoaded(true);
         });
 
-        return () => unsubscribe();
+        return () => {
+            cancelled = true;
+            unsubscribe();
+        };
     }, [uid]);
 
     // Resolve the retention cap: a positive number caps versions, null = unlimited.
@@ -118,15 +127,12 @@ export function useProfiles() {
         if (!uid) return;
         const normalizedData = normalizeInputs(data || {});
 
-        // Optimistic update — capture previous state for revert
-        let prevProfiles;
-        setProfiles(prev => {
-            prevProfiles = prev;
-            return prev.map(p => p.id === id ? { ...p, data: normalizedData, aiInsights: null } : p);
-        });
+        // Capture previous state synchronously from ref (safe under React 18 batching)
+        const prevProfiles = profilesRef.current;
+        const prevData = prevProfiles.find(p => p.id === id)?.data || null;
 
-        // Snapshot the pre-update data so we can diff it for the change history.
-        const prevData = prevProfiles?.find(p => p.id === id)?.data || null;
+        // Optimistic update
+        setProfiles(prev => prev.map(p => p.id === id ? { ...p, data: normalizedData, aiInsights: null } : p));
 
         try {
             const updatedProfile = await dbUpdateProfile(uid, id, { data: normalizedData, aiInsights: null });
@@ -140,7 +146,7 @@ export function useProfiles() {
         } catch (err) {
             console.error('Error updating profile:', err);
             setSaveError('Failed to update profile.');
-            if (prevProfiles) setProfiles(prevProfiles);
+            setProfiles(prevProfiles);
             throw err;
         }
     }, [uid, recordHistory]);
@@ -148,17 +154,16 @@ export function useProfiles() {
     const renameProfile = useCallback((id, newName) => {
         if (!uid) return;
 
-        // Optimistic update — capture previous state for revert
-        let prevProfiles;
-        setProfiles(prev => {
-            prevProfiles = prev;
-            return prev.map(p => p.id === id ? { ...p, name: newName } : p);
-        });
+        // Capture previous state synchronously from ref (safe under React 18 batching)
+        const prevProfiles = profilesRef.current;
+
+        // Optimistic update
+        setProfiles(prev => prev.map(p => p.id === id ? { ...p, name: newName } : p));
 
         dbUpdateProfile(uid, id, { name: newName }).catch(err => {
             console.error('Error renaming profile:', err);
             setSaveError('Failed to rename profile.');
-            if (prevProfiles) setProfiles(prevProfiles);
+            setProfiles(prevProfiles);
         });
 
         setSaveError(null);
@@ -167,24 +172,25 @@ export function useProfiles() {
     const deleteProfile = useCallback((id) => {
         if (!uid) return;
 
-        // Optimistic update — capture previous state for revert
-        let prevProfiles;
-        setProfiles(prev => {
-            prevProfiles = prev;
-            return prev.filter(p => p.id !== id);
-        });
+        // Capture previous state synchronously from ref (safe under React 18 batching)
+        const prevProfiles = profilesRef.current;
 
-        deleteProfileDoc(uid, id).catch(err => {
-            console.error('Error deleting profile:', err);
-            setSaveError('Failed to delete profile.');
-            if (prevProfiles) setProfiles(prevProfiles);
-        });
+        // Optimistic update
+        setProfiles(prev => prev.filter(p => p.id !== id));
 
-        // Clear last loaded if it was this profile
-        if (lastLoadedProfileId === id) {
-            setLastLoadedProfileId(null);
-            setUserSettings(uid, { lastLoadedProfileId: null }).catch(console.error);
-        }
+        deleteProfileDoc(uid, id)
+            .then(() => {
+                // Clear last loaded only after Firestore deletion succeeds
+                if (lastLoadedProfileId === id) {
+                    setLastLoadedProfileId(null);
+                    setUserSettings(uid, { lastLoadedProfileId: null }).catch(console.error);
+                }
+            })
+            .catch(err => {
+                console.error('Error deleting profile:', err);
+                setSaveError('Failed to delete profile.');
+                setProfiles(prevProfiles);
+            });
 
         setSaveError(null);
     }, [uid, lastLoadedProfileId]);

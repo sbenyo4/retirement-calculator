@@ -306,23 +306,23 @@ export const CONDITION_TYPES = {
         },
     },
 
-    // Non-work income vs NI threshold — checks if work income may be reduced
+    // Work income vs NI threshold (ages 67-70) — Israeli NI income test applies to work income, not pensions
     ni_income_test: {
-        labelHe: 'הכנסה שלא מעבודה מול סף ביטוח לאומי',
-        labelEn: 'Non-work income vs NI threshold',
-        check({ threshold: pctThreshold, operator }, { pensionNonWorkAtNI, niThreshold }) {
-            if (pensionNonWorkAtNI == null || !niThreshold) return false;
-            return compare(pensionNonWorkAtNI / niThreshold, operator, pctThreshold);
+        labelHe: 'הכנסה מעבודה מול סף ביטוח לאומי',
+        labelEn: 'Work income vs NI threshold',
+        check({ threshold: pctThreshold, operator }, { pensionWorkAtNI, niThreshold }) {
+            if (pensionWorkAtNI == null || !niThreshold) return false;
+            return compare(pensionWorkAtNI / niThreshold, operator, pctThreshold);
         },
-        statusHe({ threshold: pctThreshold, operator }, { pensionNonWorkAtNI, niThreshold }) {
-            if (pensionNonWorkAtNI == null || !niThreshold) return 'אין נתוני ביטוח לאומי';
-            const pct = Math.round((pensionNonWorkAtNI / niThreshold) * 100);
-            return `הכנסה שאינה עבודה: ${pct}% מסף ביטוח לאומי (סף: ${operator}${Math.round(pctThreshold * 100)}%)`;
+        statusHe({ threshold: pctThreshold, operator }, { pensionWorkAtNI, niThreshold }) {
+            if (pensionWorkAtNI == null || !niThreshold) return 'אין נתוני ביטוח לאומי';
+            const pct = Math.round((pensionWorkAtNI / niThreshold) * 100);
+            return `הכנסה מעבודה: ${pct}% מסף ביטוח לאומי (סף: ${operator}${Math.round(pctThreshold * 100)}%)`;
         },
-        statusEn({ threshold: pctThreshold, operator }, { pensionNonWorkAtNI, niThreshold }) {
-            if (pensionNonWorkAtNI == null || !niThreshold) return 'No NI data';
-            const pct = Math.round((pensionNonWorkAtNI / niThreshold) * 100);
-            return `Non-work income: ${pct}% of NI threshold (threshold: ${operator}${Math.round(pctThreshold * 100)}%)`;
+        statusEn({ threshold: pctThreshold, operator }, { pensionWorkAtNI, niThreshold }) {
+            if (pensionWorkAtNI == null || !niThreshold) return 'No NI data';
+            const pct = Math.round((pensionWorkAtNI / niThreshold) * 100);
+            return `Work income: ${pct}% of NI threshold (threshold: ${operator}${Math.round(pctThreshold * 100)}%)`;
         },
     },
 
@@ -586,9 +586,9 @@ PENSION / INCOME CONDITIONS:
   Example: "תתריע אם הכנסת הפנסיה בגיל 67 נמוכה מ-₪8,000".
   Parameters: { type, amount (₪ number), operator }
 
-- ni_income_test — checks: (non-work income at 67) ÷ (NI income test threshold) as a percentage.
-  Use for: "non-work income exceeds X% of NI threshold" — i.e., will NI benefits be reduced.
-  Example: "תתריע אם הכנסה שאינה מעבודה עולה על 100% מסף ביטוח לאומי" (NI will be reduced).
+- ni_income_test — checks: (work income at 67) ÷ (NI income test threshold) as a percentage.
+  Use for: "work income exceeds X% of NI threshold" — i.e., will NI benefits be reduced at ages 67–70 (Israeli NI income test applies to work income, NOT pension annuities).
+  Example: "תתריע אם הכנסה מעבודה עולה על 100% מסף ביטוח לאומי" (NI will be reduced).
   Parameters: { type, threshold (0–1 fraction), operator }
 
 - average_net_withdrawal — checks: average monthly net withdrawal over the full retirement period.
@@ -631,11 +631,11 @@ Return JSON:
 
 If you cannot parse a valid condition, return: { "error": "reason in Hebrew" }`;
 
-export async function parseAlertWithAI(userText, provider, model, apiKeyOverride) {
+export async function parseAlertWithAI(userText, provider, model, apiKeyOverride, options = {}) {
     const reply = await getChatResponse(
         [{ role: 'user', content: userText }],
         SYSTEM_PROMPT,
-        provider, model, apiKeyOverride
+        provider, model, apiKeyOverride, options
     );
     // Strip markdown code fences if present
     const clean = reply.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();

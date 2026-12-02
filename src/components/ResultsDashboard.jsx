@@ -11,7 +11,7 @@ import { AmortizationTable, AmortizationTableButton, AmortizationTableModal } fr
 import { SensitivityRangeChart, SensitivityRangeButton, SensitivityRangeModal } from './SensitivityRangeChart';
 import { SensitivityHeatmapButton, SensitivityHeatmapModal } from './SensitivityHeatmap';
 import { InflationButton, InflationModal } from './InflationRealityCheck';
-import { PensionIncomeButton, PensionIncomeModal } from './PensionIncomeModal';
+import { PensionIncomeButton } from './PensionIncomeButton';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
 import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck } from 'lucide-react';
 import { useDraggable } from '../hooks/useDraggable';
@@ -20,6 +20,7 @@ import { useDelayedFlag } from '../hooks/useDelayedFlag';
 const AIInsightsView = React.lazy(() => import('./AIInsightsView'));
 const BudgetPlanner = React.lazy(() => import('./BudgetPlanner'));
 const TaxEfficiencyModal = React.lazy(() => import('./TaxEfficiencyModal'));
+const PensionIncomeModal = React.lazy(() => import('./PensionIncomeModal'));
 import { Line } from 'react-chartjs-2';
 import {
     Chart as ChartJS,
@@ -1628,52 +1629,54 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             />
 
             {showPensionModal && (
-                <PensionIncomeModal
-                    inputs={selectedProfileIds.length === 1
-                        ? profiles.find(p => p.id === selectedProfileIds[0])?.data || inputs
-                        : inputs
-                    }
-                    results={
-                        isCompareMode && selectedProfileIds.length === 1
-                            ? profileResults?.find(r => r.id === selectedProfileIds[0])?.results || activeResults
-                            : activeResults
-                    }
-                    onClose={() => setShowPensionModal(false)}
-                    onToggleIncludeInProjection={(checked) => {
-                        setInputs(prev => ({ ...prev, includePensionInProjection: Boolean(checked) }));
-                    }}
-                    onSave={(newIncomeSources, newInterestRate, newAIInsight, newMaslekaSummary, pensionSettings = {}) => {
-                        setInputs(prev => ({
-                            ...prev,
-                            pensionIncomeSources: newIncomeSources,
-                            pensionInterestRate: newInterestRate,
-                            ...(pensionSettings.officialRetirementAge !== undefined ? { pensionOfficialRetirementAge: pensionSettings.officialRetirementAge } : {}),
-                            ...(pensionSettings.managerInsuranceAge !== undefined ? { pensionManagerInsuranceAge: pensionSettings.managerInsuranceAge } : {}),
-                            ...(newAIInsight != null ? { pensionAIInsight: newAIInsight } : {}),
-                            pensionMaslekaSummary: newMaslekaSummary ?? null
-                        }));
-                        if (saveGlobalPension) {
-                            saveGlobalPension(newIncomeSources, newInterestRate, newAIInsight, newMaslekaSummary ?? null, pensionSettings);
+                <Suspense fallback={null}>
+                    <PensionIncomeModal
+                        inputs={selectedProfileIds.length === 1
+                            ? profiles.find(p => p.id === selectedProfileIds[0])?.data || inputs
+                            : inputs
                         }
-                    }}
-                    onUpdateFiscalData={(data) => {
-                        setInputs(prev => ({
-                            ...prev,
-                            fiscalParameters: data.parameters,
-                            familyStatus: data.familyStatus
-                        }));
-                    }}
-                    fiscalParameters={inputs.fiscalParameters}
-                    familyStatus={inputs.familyStatus}
-                    t={t}
-                    language={language}
-                    aiProvider={aiProvider}
-                    aiModel={aiModel}
-                    apiKeyOverride={apiKeyOverride}
-                    geminiApiKey={geminiApiKey}
-                    getCachedAIAnalysis={(key) => pensionAiCacheRef.current.get(key) || null}
-                    onCacheAIAnalysis={(key, analysis) => pensionAiCacheRef.current.set(key, analysis)}
-                />
+                        results={
+                            isCompareMode && selectedProfileIds.length === 1
+                                ? profileResults?.find(r => r.id === selectedProfileIds[0])?.results || activeResults
+                                : activeResults
+                        }
+                        onClose={() => setShowPensionModal(false)}
+                        onToggleIncludeInProjection={(checked) => {
+                            setInputs(prev => ({ ...prev, includePensionInProjection: Boolean(checked) }));
+                        }}
+                        onSave={(newIncomeSources, newInterestRate, newAIInsight, newMaslekaSummary, pensionSettings = {}) => {
+                            setInputs(prev => ({
+                                ...prev,
+                                pensionIncomeSources: newIncomeSources,
+                                pensionInterestRate: newInterestRate,
+                                ...(pensionSettings.officialRetirementAge !== undefined ? { pensionOfficialRetirementAge: pensionSettings.officialRetirementAge } : {}),
+                                ...(pensionSettings.managerInsuranceAge !== undefined ? { pensionManagerInsuranceAge: pensionSettings.managerInsuranceAge } : {}),
+                                ...(newAIInsight != null ? { pensionAIInsight: newAIInsight } : {}),
+                                pensionMaslekaSummary: newMaslekaSummary ?? null
+                            }));
+                            if (saveGlobalPension) {
+                                saveGlobalPension(newIncomeSources, newInterestRate, newAIInsight, newMaslekaSummary ?? null, pensionSettings);
+                            }
+                        }}
+                        onUpdateFiscalData={(data) => {
+                            setInputs(prev => ({
+                                ...prev,
+                                fiscalParameters: data.parameters,
+                                familyStatus: data.familyStatus
+                            }));
+                        }}
+                        fiscalParameters={inputs.fiscalParameters}
+                        familyStatus={inputs.familyStatus}
+                        t={t}
+                        language={language}
+                        aiProvider={aiProvider}
+                        aiModel={aiModel}
+                        apiKeyOverride={apiKeyOverride}
+                        geminiApiKey={geminiApiKey}
+                        getCachedAIAnalysis={(key) => pensionAiCacheRef.current.get(key) || null}
+                        onCacheAIAnalysis={(key, analysis) => pensionAiCacheRef.current.set(key, analysis)}
+                    />
+                </Suspense>
             )}
             <RetirementTargetModal
                 isOpen={showRetirementTargetModal}

@@ -1738,7 +1738,9 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
     // Load persisted checklist state from Firestore on mount
     useEffect(() => {
         if (!uid) {setDbLoaded(true); return; }
+        let cancelled = false;
         getChecklistState(uid).then(saved => {
+            if (cancelled) return;
             if (saved?.categories?.length) {
                 setAiData({ categories: saved.categories, snapshot: saved.snapshot || null });
             setAiTimestamp(saved.updatedAt || null);
@@ -1760,26 +1762,32 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
             }
             setDbLoaded(true);
         }).catch(err => {
-                console.error('[RetirementChecklist] Failed to load checklist state from Firestore:', err);
+            if (cancelled) return;
+            console.error('[RetirementChecklist] Failed to load checklist state from Firestore:', err);
             setDbLoaded(true);
         });
+        return () => { cancelled = true; };
     }, [uid]);
 
             // Load overview from its own dedicated Firestore document — isolated from checklist state saves
             const overviewDbLoadedRef = useRef(false);
     useEffect(() => {
         if (!uid) {overviewDbLoadedRef.current = true; return; }
+        let cancelled = false;
             overviewStaleInitRef.current = false;
         getChecklistOverview(uid).then(saved => {
+            if (cancelled) return;
             if (saved?.overviewText) {
                 setOverviewText(saved.overviewText);
             setOverviewStale(false);
             }
             overviewDbLoadedRef.current = true;
         }).catch(err => {
-                console.error('[Checklist overview load error]', err);
+            if (cancelled) return;
+            console.error('[Checklist overview load error]', err);
             overviewDbLoadedRef.current = true;
         });
+        return () => { cancelled = true; };
     }, [uid]);
 
             // Stable refs so doRefresh never becomes stale
@@ -1934,22 +1942,29 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                 doRefresh(false);
     }, [doRefresh]);
 
+    const overviewReqIdRef = useRef(0);
+
     const fetchOverview = useCallback(async () => {
-                setOverviewLoading(true);
-            setOverviewError(null);
-            try {
+        const reqId = ++overviewReqIdRef.current;
+        setOverviewLoading(true);
+        setOverviewError(null);
+        try {
             const {inputs: inp, results: res, aiProvider: prov, aiModel: mod, apiKeyOverride: key, language: lang } = latestRef.current;
             const cats = aiDataRef.current?.categories || buildItems(inp, res, lang);
             const text = await generateChecklistOverview(cats, inp, res, prov, mod, key, lang);
+            if (reqId !== overviewReqIdRef.current) return;
             setOverviewText(text);
             setOverviewStale(false);
             if (uidRef.current) {
                 setChecklistOverview(uidRef.current, text).catch(err => console.error('[Checklist overview save error]', err));
             }
         } catch (err) {
-                setOverviewError(localizeAiError(err, latestRef.current.language));
+            if (reqId !== overviewReqIdRef.current) return;
+            setOverviewError(localizeAiError(err, latestRef.current.language));
         } finally {
+            if (reqId === overviewReqIdRef.current) {
                 setOverviewLoading(false);
+            }
         }
     }, []);
 
@@ -1962,7 +1977,11 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
             handleOpenOverviewRef.current = handleOpenOverview;
 
     const dragCleanupRef = useRef(null);
-    useEffect(() => () => { dragCleanupRef.current?.(); }, []);
+    useEffect(() => () => {
+        dragCleanupRef.current?.();
+        refreshIdRef.current += 1;
+        overviewReqIdRef.current += 1;
+    }, []);
 
     const startDrag = useCallback((e) => {
         if (e.button !== 0) return;

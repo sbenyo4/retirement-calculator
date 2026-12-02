@@ -19,7 +19,10 @@ export function calculateStatistics({
     // 1. Capital Preservation (Perpetuity)
     // Use Retirement Rate if provided, else fall back to Accumulation Rate
     const rateForPerpetuity = retirementAnnualReturnRate !== null ? retirementAnnualReturnRate : annualReturnRate;
-    const effectiveMonthlyRate = (Math.pow(1 + rateForPerpetuity / 100, 1 / 12) - 1) * (1 - taxRateDecimal);
+    const rawPerpMonthlyRate = Math.pow(1 + Math.max(-99.99, rateForPerpetuity) / 100, 1 / 12) - 1;
+    const effectiveMonthlyRate = rawPerpMonthlyRate > 0
+        ? rawPerpMonthlyRate * (1 - taxRateDecimal)
+        : rawPerpMonthlyRate;
 
     // At zero or negative real return, sustaining a perpetual withdrawal requires infinite capital.
     const requiredCapitalForPerpetuity = effectiveMonthlyRate > 0

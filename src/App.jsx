@@ -281,6 +281,7 @@ function MainApp() {
         // Pension income at NI start age (67)
         pensionGrossAtNI: results.incomeAtNIStart?.totalGross ?? null,
         pensionNetAtNI: results.incomeAtNIStart?.totalNet ?? null,
+        pensionWorkAtNI: results.incomeAtNIStart?.workIncome ?? null,
         pensionNonWorkAtNI: results.incomeAtNIStart?.nonWorkIncome ?? null,
         niThreshold: results.niThreshold ?? null,
         // Inputs
