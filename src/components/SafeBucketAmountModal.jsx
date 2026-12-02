@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ShieldCheck, Check, RotateCcw, Sparkles, AlertTriangle, CheckCircle2, BookOpen } from 'lucide-react';
+import { X, ShieldCheck, Check, RotateCcw, Sparkles, AlertTriangle, CheckCircle2, BookOpen, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Line } from 'react-chartjs-2';
 import {
     Chart as ChartJS,
@@ -27,6 +27,110 @@ import CrashTimingChart from './CrashTimingChart';
 import SafeBucketMonteCarloCard from './SafeBucketMonteCarloCard';
 
 ChartJS.register(CategoryScale, LinearScale, LineElement, PointElement, Title, Tooltip, Legend, Filler);
+
+const MAX_PEAK_PLUGIN = {
+    id: 'maxPeakMarker',
+    afterDatasetsDraw(chart) {
+        const cfg = chart.options?.plugins?.maxPeakMarker;
+        if (!cfg) return;
+        const { ctx, chartArea } = chart;
+        if (!chartArea) return;
+
+        const drawPeak = (datasetIndex, pointIndex, label, strokeColor, fillBg, textColor, preferBelow = false) => {
+            if (pointIndex < 0 || !label) return null;
+            const meta = chart.getDatasetMeta(datasetIndex);
+            const el = meta?.data?.[pointIndex];
+            if (!el) return null;
+            const { x, y } = el.getProps(['x', 'y'], true);
+            if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+
+            ctx.save();
+            // Subtle vertical guide line down to X-axis
+            ctx.beginPath();
+            ctx.setLineDash([3, 3]);
+            ctx.strokeStyle = strokeColor;
+            ctx.globalAlpha = 0.45;
+            ctx.lineWidth = 1.25;
+            ctx.moveTo(x, y);
+            ctx.lineTo(x, chartArea.bottom);
+            ctx.stroke();
+
+            // Pill badge
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1;
+            ctx.font = '600 10px system-ui, -apple-system, sans-serif';
+            const textW = ctx.measureText(label).width;
+            const padX = 6;
+            const boxW = textW + padX * 2;
+            const boxH = 17;
+            const boxX = Math.max(chartArea.left + 2, Math.min(chartArea.right - boxW - 2, x - boxW / 2));
+            let boxY = preferBelow ? y + 9 : y - boxH - 8;
+            if (boxY < 2) boxY = y + 9;
+            if (boxY + boxH > chartArea.bottom - 2) boxY = Math.max(2, y - boxH - 8);
+
+            const r = 5;
+            ctx.beginPath();
+            ctx.moveTo(boxX + r, boxY);
+            ctx.lineTo(boxX + boxW - r, boxY);
+            ctx.quadraticCurveTo(boxX + boxW, boxY, boxX + boxW, boxY + r);
+            ctx.lineTo(boxX + boxW, boxY + boxH - r);
+            ctx.quadraticCurveTo(boxX + boxW, boxY + boxH, boxX + boxW - r, boxY + boxH);
+            ctx.lineTo(boxX + r, boxY + boxH);
+            ctx.quadraticCurveTo(boxX, boxY + boxH, boxX, boxY + boxH - r);
+            ctx.lineTo(boxX, boxY + r);
+            ctx.quadraticCurveTo(boxX, boxY, boxX + r, boxY);
+            ctx.closePath();
+
+            ctx.fillStyle = fillBg;
+            ctx.fill();
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            ctx.fillStyle = textColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, boxX + boxW / 2, boxY + boxH / 2 + 0.5);
+            ctx.restore();
+
+            return { x, y, boxX, boxY, boxW, boxH };
+        };
+
+        const normalRect = drawPeak(
+            0,
+            cfg.normalIdx,
+            cfg.normalLabel,
+            '#10b981',
+            cfg.isLight ? 'rgba(236, 253, 245, 0.95)' : 'rgba(6, 78, 59, 0.92)',
+            cfg.isLight ? '#047857' : '#a7f3d0',
+            false
+        );
+
+        if (cfg.stressIdx >= 0 && chart.data.datasets.length > 1) {
+            const stressMeta = chart.getDatasetMeta(1);
+            const stressEl = stressMeta?.data?.[cfg.stressIdx];
+            let preferBelow = false;
+            if (normalRect && stressEl) {
+                const sx = stressEl.x;
+                const sy = stressEl.y;
+                if (Math.abs(sx - normalRect.x) < 75 && Math.abs(sy - normalRect.y) < 34) {
+                    preferBelow = true;
+                }
+            }
+            drawPeak(
+                1,
+                cfg.stressIdx,
+                cfg.stressLabel,
+                '#f43f5e',
+                cfg.isLight ? 'rgba(255, 241, 242, 0.95)' : 'rgba(136, 19, 55, 0.92)',
+                cfg.isLight ? '#be123c' : '#fecdd3',
+                preferBelow
+            );
+        }
+    },
+};
+
+const CHART_PLUGINS = [MAX_PEAK_PLUGIN];
 
 export default function SafeBucketAmountModal({
     isOpen,
@@ -370,6 +474,77 @@ export default function SafeBucketAmountModal({
 
     const recIdx = recommendation?.recommendedIndex ?? -1;
     const isRecommendationApplied = recIdx >= 0 && recIdx === activeCurveIndex;
+
+    const selectCurveIndex = useCallback((idx) => {
+        if (!curvePoints.length) return;
+        const clamped = Math.max(0, Math.min(curvePoints.length - 1, idx));
+        const pt = curvePoints[clamped];
+        if (!pt) return;
+        hasEditedRef.current = true;
+        if (pt.isMax) {
+            setMode('auto');
+            setAmountStr(String(Math.round(autoCapped)));
+        } else {
+            setMode('custom');
+            setAmountStr(String(Math.round(pt.amount)));
+        }
+    }, [curvePoints, autoCapped]);
+
+    const stepCurvePoint = useCallback((delta) => {
+        if (!curvePoints.length) return;
+        const baseIdx = activeCurveIndex >= 0 ? activeCurveIndex : 0;
+        selectCurveIndex(baseIdx + delta);
+    }, [curvePoints.length, activeCurveIndex, selectCurveIndex]);
+
+    useEffect(() => {
+        if (!isOpen || curvePoints.length <= 1) return;
+        const handleKeyDown = (e) => {
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            const target = e.target;
+            const tag = target?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+            if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                stepCurvePoint(1);
+            } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                stepCurvePoint(-1);
+            } else if (e.key === 'Home') {
+                e.preventDefault();
+                selectCurveIndex(0);
+            } else if (e.key === 'End') {
+                e.preventDefault();
+                selectCurveIndex(curvePoints.length - 1);
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isOpen, curvePoints.length, stepCurvePoint, selectCurveIndex]);
+
+    const { minNormalIdx, maxNormalIdx, minStressIdx, maxStressIdx } = useMemo(() => {
+        if (curvePoints.length === 0) {
+            return { minNormalIdx: -1, maxNormalIdx: -1, minStressIdx: -1, maxStressIdx: -1 };
+        }
+        let minN = 0;
+        let maxN = 0;
+        let minS = activeStressPreset ? 0 : -1;
+        let maxS = activeStressPreset ? 0 : -1;
+        for (let i = 1; i < curvePoints.length; i++) {
+            if (curvePoints[i].normalEnd < curvePoints[minN].normalEnd) minN = i;
+            if (curvePoints[i].normalEnd > curvePoints[maxN].normalEnd) maxN = i;
+            if (activeStressPreset) {
+                if (curvePoints[i].stressEnd < curvePoints[minS].stressEnd) minS = i;
+                if (curvePoints[i].stressEnd > curvePoints[maxS].stressEnd) maxS = i;
+            }
+        }
+        return { minNormalIdx: minN, maxNormalIdx: maxN, minStressIdx: minS, maxStressIdx: maxS };
+    }, [curvePoints, activeStressPreset]);
+
+    const minNormalPoint = minNormalIdx >= 0 ? curvePoints[minNormalIdx] : null;
+    const maxNormalPoint = maxNormalIdx >= 0 ? curvePoints[maxNormalIdx] : null;
+    const minStressPoint = minStressIdx >= 0 ? curvePoints[minStressIdx] : null;
+    const maxStressPoint = maxStressIdx >= 0 ? curvePoints[maxStressIdx] : null;
+    const fmtYears = (yrs) => (Number.isInteger(yrs) ? String(yrs) : yrs.toFixed(1));
     const stressLabel = activeStressPreset ? (isHe ? activeStressPreset.he : activeStressPreset.en) : '';
     const activeStressDuration = useMemo(() => {
         if (!activeStressPreset) return 0;
@@ -424,13 +599,13 @@ export default function SafeBucketAmountModal({
             }
         } catch {
             // fallback to nearest curve point
-            const near = curvePoints[activeCurveIndex] || zeroPt;
+            const near = zeroPt;
             curNormalEnd = near.normalEnd;
             curStressEnd = near.stressEnd;
         }
 
-        const curYears = comparison?.approxYears ?? (curvePoints[activeCurveIndex]?.years || 0);
         const curAmt = debouncedCustomValue === null ? Math.round(autoCapped) : Math.round(debouncedCustomValue);
+        const curYears = yearsForAmount(curAmt);
 
         const makeRow = (id, label, years, amount, normalEnd, normalRanOut, stressEnd, stressRanOut, isAuto = false, isCurrent = false, isRec = false) => {
             const dNorm = normalEnd - curNormalEnd;
@@ -462,7 +637,7 @@ export default function SafeBucketAmountModal({
         );
 
         return rows;
-    }, [isOpen, baseInputs, curvePoints, recIdx, debouncedCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, activeStressPreset, effectiveStressStartYear, activeCurveIndex, comparison?.approxYears, autoCapped, isHe, isRecommendationApplied]);
+    }, [isOpen, baseInputs, curvePoints, recIdx, debouncedCustomValue, drawMode, weakOrder, refillEnabled, refillTaxable, activeStressPreset, effectiveStressStartYear, yearsForAmount, autoCapped, isHe, isRecommendationApplied]);
 
     const chartData = useMemo(() => {
         const getPointColor = (i, baseColor) => {
@@ -470,9 +645,16 @@ export default function SafeBucketAmountModal({
             if (i === recIdx) return '#818cf8';
             return baseColor;
         };
-        const getPointBorder = (i, baseColor) => (i === activeCurveIndex || i === recIdx ? '#ffffff' : baseColor);
-        const getPointRadius = (i) => (i === activeCurveIndex ? 6 : i === recIdx ? 5.5 : 2.5);
-        const getPointBorderWidth = (i) => (i === activeCurveIndex || i === recIdx ? 2 : 1);
+        const getPointBorder = (i, baseColor, maxIdx) => (
+            i === activeCurveIndex || i === recIdx || i === maxIdx ? '#ffffff' : baseColor
+        );
+        const getPointRadius = (i, maxIdx) => (
+            i === maxIdx ? 6.5 : i === activeCurveIndex ? 6 : i === recIdx ? 5.5 : 2.5
+        );
+        const getPointBorderWidth = (i, maxIdx) => (
+            i === activeCurveIndex || i === recIdx || i === maxIdx ? 2 : 1
+        );
+        const getPointStyle = (i, maxIdx) => (i === maxIdx ? 'rectRot' : 'circle');
 
         const datasets = [
             {
@@ -481,10 +663,11 @@ export default function SafeBucketAmountModal({
                 borderColor: '#10b981',
                 backgroundColor: isLight ? 'rgba(16, 185, 129, 0.08)' : 'rgba(16, 185, 129, 0.12)',
                 pointBackgroundColor: curvePoints.map((_, i) => getPointColor(i, '#10b981')),
-                pointBorderColor: curvePoints.map((_, i) => getPointBorder(i, '#10b981')),
-                pointBorderWidth: curvePoints.map((_, i) => getPointBorderWidth(i)),
-                pointRadius: curvePoints.map((_, i) => getPointRadius(i)),
-                pointHoverRadius: 6,
+                pointBorderColor: curvePoints.map((_, i) => getPointBorder(i, '#10b981', maxNormalIdx)),
+                pointBorderWidth: curvePoints.map((_, i) => getPointBorderWidth(i, maxNormalIdx)),
+                pointRadius: curvePoints.map((_, i) => getPointRadius(i, maxNormalIdx)),
+                pointStyle: curvePoints.map((_, i) => getPointStyle(i, maxNormalIdx)),
+                pointHoverRadius: 7,
                 tension: 0.25,
                 fill: true,
             },
@@ -498,10 +681,11 @@ export default function SafeBucketAmountModal({
                 backgroundColor: isLight ? 'rgba(244, 63, 94, 0.06)' : 'rgba(244, 63, 94, 0.10)',
                 borderDash: [5, 4],
                 pointBackgroundColor: curvePoints.map((_, i) => getPointColor(i, '#f43f5e')),
-                pointBorderColor: curvePoints.map((_, i) => getPointBorder(i, '#f43f5e')),
-                pointBorderWidth: curvePoints.map((_, i) => getPointBorderWidth(i)),
-                pointRadius: curvePoints.map((_, i) => getPointRadius(i)),
-                pointHoverRadius: 6,
+                pointBorderColor: curvePoints.map((_, i) => getPointBorder(i, '#f43f5e', maxStressIdx)),
+                pointBorderWidth: curvePoints.map((_, i) => getPointBorderWidth(i, maxStressIdx)),
+                pointRadius: curvePoints.map((_, i) => getPointRadius(i, maxStressIdx)),
+                pointStyle: curvePoints.map((_, i) => getPointStyle(i, maxStressIdx)),
+                pointHoverRadius: 7,
                 tension: 0.25,
                 fill: false,
             });
@@ -511,11 +695,12 @@ export default function SafeBucketAmountModal({
             labels: curvePoints.map((pt) => `${Number.isInteger(pt.years) ? pt.years : pt.years.toFixed(1)}`),
             datasets,
         };
-    }, [curvePoints, activeCurveIndex, recIdx, activeStressPreset, stressChartLabel, isHe, isLight]);
+    }, [curvePoints, activeCurveIndex, recIdx, maxNormalIdx, maxStressIdx, activeStressPreset, stressChartLabel, isHe, isLight]);
 
     const chartOptions = useMemo(() => ({
         responsive: true,
         maintainAspectRatio: false,
+        layout: { padding: { top: 18 } },
         interaction: { mode: 'index', intersect: false },
         onClick: (evt, elements, chart) => {
             let idx = elements?.[0]?.index;
@@ -539,6 +724,17 @@ export default function SafeBucketAmountModal({
             }
         },
         plugins: {
+            maxPeakMarker: {
+                normalIdx: maxNormalIdx,
+                normalLabel: maxNormalPoint
+                    ? (isHe ? `מקס׳ ${fmtYears(maxNormalPoint.years)} ש׳` : `Max ${fmtYears(maxNormalPoint.years)}y`)
+                    : '',
+                stressIdx: maxStressIdx,
+                stressLabel: maxStressPoint
+                    ? (isHe ? `מקס׳ משבר ${fmtYears(maxStressPoint.years)} ש׳` : `Crash max ${fmtYears(maxStressPoint.years)}y`)
+                    : '',
+                isLight,
+            },
             legend: {
                 display: true,
                 position: 'top',
@@ -557,11 +753,15 @@ export default function SafeBucketAmountModal({
                         const idx = items[0]?.dataIndex;
                         const pt = curvePoints[idx];
                         if (!pt) return '';
-                        const yLabel = Number.isInteger(pt.years) ? pt.years : pt.years.toFixed(1);
-                        const recTag = idx === recIdx ? (isHe ? ' ★ מומלץ' : ' ★ Recommended') : '';
+                        const yLabel = fmtYears(pt.years);
+                        const tags = [];
+                        if (idx === recIdx) tags.push(isHe ? '★ מומלץ' : '★ Recommended');
+                        if (idx === maxNormalIdx) tags.push(isHe ? '◆ מקסימום רגיל' : '◆ Max Normal');
+                        if (idx === maxStressIdx) tags.push(isHe ? '◆ מקסימום במשבר' : '◆ Max Crash');
+                        const tagStr = tags.length > 0 ? ` · ${tags.join(' · ')}` : '';
                         return isHe
-                            ? `${yLabel} שנים בדלי הבטוח (${fmt(pt.amount)})${recTag}`
-                            : `${yLabel} yrs in Safe Bucket (${fmt(pt.amount)})${recTag}`;
+                            ? `${yLabel} שנים בדלי הבטוח (${fmt(pt.amount)})${tagStr}`
+                            : `${yLabel} yrs in Safe Bucket (${fmt(pt.amount)})${tagStr}`;
                     },
                     label: (ctx) => `${ctx.dataset.label}: ${fmt(ctx.parsed.y)}`,
                 },
@@ -579,11 +779,18 @@ export default function SafeBucketAmountModal({
                     color: (ctx) => {
                         if (ctx.index === recIdx) return isLight ? '#4f46e5' : '#818cf8';
                         if (ctx.index === activeCurveIndex) return '#f59e0b';
+                        if (ctx.index === maxNormalIdx) return isLight ? '#059669' : '#34d399';
+                        if (ctx.index === maxStressIdx) return isLight ? '#e11d48' : '#fb7185';
                         return isLight ? '#475569' : '#94a3b8';
                     },
                     font: (ctx) => ({
                         size: 10,
-                        weight: (ctx.index === recIdx || ctx.index === activeCurveIndex) ? 'bold' : 'normal',
+                        weight: (
+                            ctx.index === recIdx ||
+                            ctx.index === activeCurveIndex ||
+                            ctx.index === maxNormalIdx ||
+                            ctx.index === maxStressIdx
+                        ) ? 'bold' : 'normal',
                     }),
                 },
                 grid: { color: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)' },
@@ -602,7 +809,7 @@ export default function SafeBucketAmountModal({
                 grid: { color: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)' },
             },
         },
-    }), [curvePoints, autoCapped, recIdx, activeCurveIndex, isHe, isLight]); // eslint-disable-line react-hooks/exhaustive-deps
+    }), [curvePoints, autoCapped, recIdx, activeCurveIndex, maxNormalIdx, maxStressIdx, maxNormalPoint, maxStressPoint, isHe, isLight]); // eslint-disable-line react-hooks/exhaustive-deps
 
     if (!isOpen) return null;
     const maxSlider = Math.max(Math.round(balanceAtRetirement), Math.round(autoRequired), 100000);
@@ -1075,35 +1282,267 @@ export default function SafeBucketAmountModal({
                         {/* Dual-Curve Chart: Normal vs Stress Crash */}
                         {curvePoints.length > 1 && (
                             <div className={`rounded-xl p-3 border ${isLight ? 'bg-slate-50/70 border-slate-200' : 'bg-black/20 border-white/10'}`}>
-                                <div className="flex items-center justify-between mb-1">
-                                    <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
+                                <div className="flex items-center justify-between gap-2 mb-1">
+                                    <span className={`text-[11px] font-semibold truncate ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
                                         {activeStressPreset
                                             ? (isHe ? 'יתרה בסוף התקופה: מצב רגיל מול משבר' : 'End Balance: Normal vs Crash')
                                             : (isHe ? 'יתרה בסוף התקופה לפי שנות הדלי הבטוח' : 'End Balance by Safe Bucket Years')}
                                     </span>
-                                    <span className={`text-[10px] ${isLight ? 'text-slate-400' : 'text-gray-400'}`}>
-                                        {isHe ? 'לחץ על נקודה לבחירה' : 'Click a point to select'}
-                                    </span>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                        <span className={`text-[10px] hidden sm:inline ${isLight ? 'text-slate-400' : 'text-gray-400'}`}>
+                                            {isHe ? 'לחיצה או ← →' : 'Click or ← →'}
+                                        </span>
+                                        <div dir="ltr" className={`inline-flex items-center rounded-lg border p-0.5 ${isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/15'}`}>
+                                            <button
+                                                type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => stepCurvePoint(-1)}
+                                                disabled={activeCurveIndex <= 0}
+                                                title={isHe ? 'נקודה קודמת על הגרף (חץ שמאלה ←)' : 'Previous point on chart (Left Arrow ←)'}
+                                                aria-label={isHe ? 'הקטן שנות דלי בטוח' : 'Decrease Safe Bucket years'}
+                                                className={`p-0.5 rounded transition-colors ${activeCurveIndex <= 0
+                                                    ? 'opacity-30 cursor-not-allowed'
+                                                    : (isLight ? 'text-slate-600 hover:bg-slate-100 hover:text-amber-600' : 'text-gray-300 hover:bg-white/10 hover:text-amber-300')}`}
+                                            >
+                                                <ChevronLeft size={13} />
+                                            </button>
+                                            <span className={`px-1.5 text-[10px] font-semibold tabular-nums min-w-[3rem] text-center ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
+                                                {isHe
+                                                    ? `${fmtYears(curvePoints[activeCurveIndex]?.years ?? 0)} ש׳`
+                                                    : `${fmtYears(curvePoints[activeCurveIndex]?.years ?? 0)}y`}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => stepCurvePoint(1)}
+                                                disabled={activeCurveIndex >= curvePoints.length - 1}
+                                                title={isHe ? 'נקודה הבאה על הגרף (חץ ימינה →)' : 'Next point on chart (Right Arrow →)'}
+                                                aria-label={isHe ? 'הגדל שנות דלי בטוח' : 'Increase Safe Bucket years'}
+                                                className={`p-0.5 rounded transition-colors ${activeCurveIndex >= curvePoints.length - 1
+                                                    ? 'opacity-30 cursor-not-allowed'
+                                                    : (isLight ? 'text-slate-600 hover:bg-slate-100 hover:text-amber-600' : 'text-gray-300 hover:bg-white/10 hover:text-amber-300')}`}
+                                            >
+                                                <ChevronRight size={13} />
+                                            </button>
+                                        </div>
+                                    </div>
                                 </div>
-                                <div className="h-48 cursor-pointer">
-                                    <Line data={chartData} options={chartOptions} />
+                                <div className="h-52 cursor-pointer">
+                                    <Line data={chartData} options={chartOptions} plugins={CHART_PLUGINS} />
                                 </div>
-                                <div className={`flex items-center justify-center gap-4 flex-wrap mt-2 pt-1.5 border-t text-[10px] ${isLight ? 'border-slate-200/80 text-slate-600' : 'border-white/10 text-gray-300'}`}>
+                                <div className={`flex items-center justify-center gap-3.5 flex-wrap mt-2 pt-1.5 border-t text-[10px] ${isLight ? 'border-slate-200/80 text-slate-600' : 'border-white/10 text-gray-300'}`}>
                                     <span className="inline-flex items-center gap-1.5">
                                         <span className="w-2.5 h-2.5 rounded-full bg-amber-500 ring-1 ring-white inline-block" />
                                         {isHe
                                             ? `הבחירה שלך (${(comparison?.approxYears ?? 0).toFixed(1)} שנים)`
                                             : `Your choice (${(comparison?.approxYears ?? 0).toFixed(1)} yrs)`}
                                     </span>
+                                    {maxNormalPoint && (
+                                        <button
+                                            type="button"
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={() => maxNormalPoint.isMax ? selectAuto() : selectCustom(maxNormalPoint.amount)}
+                                            title={isHe ? 'לחץ לבחירת נקודת התשואה המקסימלית בסוף' : 'Click to select max end-balance point'}
+                                            className={`inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md transition-colors ${isLight ? 'hover:bg-emerald-50 text-emerald-700' : 'hover:bg-emerald-500/15 text-emerald-300'}`}
+                                        >
+                                            <span className="w-2 h-2 rotate-45 bg-emerald-500 ring-1 ring-white inline-block" />
+                                            <span>
+                                                {isHe
+                                                    ? `מקסימום (${fmtYears(maxNormalPoint.years)} שנים · ${fmtShort(maxNormalPoint.normalEnd)})`
+                                                    : `Max (${fmtYears(maxNormalPoint.years)} yrs · ${fmtShort(maxNormalPoint.normalEnd)})`}
+                                            </span>
+                                        </button>
+                                    )}
+                                    {maxStressPoint && (
+                                        <button
+                                            type="button"
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={() => maxStressPoint.isMax ? selectAuto() : selectCustom(maxStressPoint.amount)}
+                                            title={isHe ? 'לחץ לבחירת נקודת התשואה המקסימלית במשבר' : 'Click to select max crash end-balance point'}
+                                            className={`inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md transition-colors ${isLight ? 'hover:bg-rose-50 text-rose-700' : 'hover:bg-rose-500/15 text-rose-300'}`}
+                                        >
+                                            <span className="w-2 h-2 rotate-45 bg-rose-500 ring-1 ring-white inline-block" />
+                                            <span>
+                                                {isHe
+                                                    ? `מקס׳ משבר (${fmtYears(maxStressPoint.years)} שנים · ${fmtShort(maxStressPoint.stressEnd)})`
+                                                    : `Crash max (${fmtYears(maxStressPoint.years)} yrs · ${fmtShort(maxStressPoint.stressEnd)})`}
+                                            </span>
+                                        </button>
+                                    )}
                                     {recommendation && (
                                         <span className="inline-flex items-center gap-1.5">
                                             <span className="w-2.5 h-2.5 rounded-full bg-indigo-400 ring-1 ring-white inline-block" />
                                             {isHe
-                                                ? `מומלץ (${Number.isInteger(recommendation.recommendedPoint.years) ? recommendation.recommendedPoint.years : recommendation.recommendedPoint.years.toFixed(1)} שנים)`
-                                                : `Recommended (${Number.isInteger(recommendation.recommendedPoint.years) ? recommendation.recommendedPoint.years : recommendation.recommendedPoint.years.toFixed(1)} yrs)`}
+                                                ? `מומלץ (${fmtYears(recommendation.recommendedPoint.years)} שנים)`
+                                                : `Recommended (${fmtYears(recommendation.recommendedPoint.years)} yrs)`}
                                         </span>
                                     )}
                                 </div>
+
+                                {/* Graph-Aligned Scale Bar (0 -> Max Years, LTR to match chart X-axis) */}
+                                {minNormalPoint && maxNormalPoint && (() => {
+                                    const startPt = curvePoints[0];
+                                    const endPt = curvePoints[curvePoints.length - 1];
+                                    const totalYrs = Math.max(0.1, endPt?.years || 1);
+                                    const curYears = Math.max(0, Math.min(totalYrs, comparison?.approxYears ?? curvePoints[activeCurveIndex]?.years ?? 0));
+                                    const posPct = (yrs) => Math.max(0, Math.min(100, (yrs / totalYrs) * 100));
+                                    const currentRow = deltaComparisonRows.find((r) => r.isCurrent);
+
+                                    const handleTrackClick = (e) => {
+                                        const rect = e.currentTarget.getBoundingClientRect();
+                                        if (!rect.width) return;
+                                        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                                        const targetYrs = ratio * totalYrs;
+                                        let nearestIdx = 0;
+                                        let bestDist = Infinity;
+                                        curvePoints.forEach((pt, idx) => {
+                                            const d = Math.abs(pt.years - targetYrs);
+                                            if (d < bestDist) {
+                                                bestDist = d;
+                                                nearestIdx = idx;
+                                            }
+                                        });
+                                        selectCurveIndex(nearestIdx);
+                                    };
+
+                                    const renderRangeTrack = (title, startVal, endVal, minPt, maxPt, minVal, maxVal, curVal, accent) => {
+                                        const span = Math.max(0, maxVal - minVal);
+                                        const spreadPct = minVal > 0 ? (span / minVal) * 100 : null;
+                                        const isRose = accent === 'rose';
+                                        const curPct = posPct(curYears);
+                                        const minPct = posPct(minPt.years);
+                                        const maxPct = posPct(maxPt.years);
+                                        const spanLeft = Math.min(minPct, maxPct);
+                                        const spanWidth = Math.max(1, Math.abs(maxPct - minPct));
+                                        const labelLeftPct = Math.max(11, Math.min(89, curPct));
+                                        const peakColorCls = isRose ? 'bg-rose-500' : 'bg-emerald-500';
+                                        const spanBgCls = isRose
+                                            ? (isLight ? 'bg-rose-400/50' : 'bg-rose-400/40')
+                                            : (isLight ? 'bg-emerald-400/50' : 'bg-emerald-400/40');
+                                        const baseTrackCls = isLight ? 'bg-slate-200' : 'bg-white/15';
+
+                                        return (
+                                            <div className="space-y-1">
+                                                {/* Header row in LTR so Left = 0 yrs and Right = Max yrs, matching the chart X-axis */}
+                                                <div dir="ltr" className="flex items-center justify-between gap-2 text-[10px] tabular-nums">
+                                                    <button
+                                                        type="button"
+                                                        onMouseDown={(e) => e.preventDefault()}
+                                                        onClick={() => selectCustom(startPt.amount)}
+                                                        className={`px-1 py-0.5 rounded transition-colors ${isLight ? 'text-slate-600 hover:bg-slate-200/70' : 'text-gray-300 hover:bg-white/10'}`}
+                                                        title={isHe ? 'לחץ לבחירת 0 שנים' : 'Click to select 0 yrs'}
+                                                    >
+                                                        <span>{isHe ? `${fmtYears(startPt.years)} ש׳:` : `${fmtYears(startPt.years)}y:`}</span>{' '}
+                                                        <span className="font-semibold">{fmtShort(startVal)}</span>
+                                                    </button>
+                                                    <span dir={isHe ? 'rtl' : 'ltr'} className={`text-[9.5px] font-medium text-center truncate ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                                        {title ? `${title} · ` : ''}
+                                                        {isHe ? 'טווח:' : 'Range:'}{' '}
+                                                        <span dir="ltr" className="font-semibold">
+                                                            {fmtShort(minVal)}–{fmtShort(maxVal)}
+                                                        </span>
+                                                        {' '}
+                                                        <span dir="ltr" className={isRose ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-300 font-semibold') : (isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-300 font-semibold')}>
+                                                            (+{fmtShort(span)}{spreadPct !== null && spreadPct >= 0.05 ? `, +${spreadPct.toFixed(1)}%` : ''})
+                                                        </span>
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onMouseDown={(e) => e.preventDefault()}
+                                                        onClick={selectAuto}
+                                                        className={`px-1 py-0.5 rounded transition-colors ${isLight ? 'text-slate-600 hover:bg-slate-200/70' : 'text-gray-300 hover:bg-white/10'}`}
+                                                        title={isHe ? `לחץ לבחירת מקסימום נדרש (${fmtYears(endPt.years)} שנים)` : `Click to select max required (${fmtYears(endPt.years)} yrs)`}
+                                                    >
+                                                        <span>{isHe ? `${fmtYears(endPt.years)} ש׳:` : `${fmtYears(endPt.years)}y:`}</span>{' '}
+                                                        <span className="font-semibold">{fmtShort(endVal)}</span>
+                                                    </button>
+                                                </div>
+
+                                                {/* Clickable LTR scale track aligned with chart X-axis */}
+                                                <div
+                                                    dir="ltr"
+                                                    onMouseDown={(e) => e.preventDefault()}
+                                                    onClick={handleTrackClick}
+                                                    className="relative h-3.5 flex items-center cursor-pointer select-none"
+                                                >
+                                                    <div className={`w-full h-1.5 rounded-full ${baseTrackCls}`} />
+                                                    {/* Span highlight between min & max years */}
+                                                    <div
+                                                        className={`absolute h-1.5 rounded-full pointer-events-none ${spanBgCls}`}
+                                                        style={{ left: `${spanLeft}%`, width: `${spanWidth}%` }}
+                                                    />
+                                                    {/* Min point subtle tick */}
+                                                    <button
+                                                        type="button"
+                                                        onMouseDown={(e) => e.preventDefault()}
+                                                        onClick={(e) => { e.stopPropagation(); minPt.isMax ? selectAuto() : selectCustom(minPt.amount); }}
+                                                        style={{ left: `${minPct}%` }}
+                                                        title={isHe
+                                                            ? `מינימום: ${fmtYears(minPt.years)} שנים (${fmt(minVal)})`
+                                                            : `Min: ${fmtYears(minPt.years)} yrs (${fmt(minVal)})`}
+                                                        className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2 h-2 rounded-full ring-1 z-10 ${isLight ? 'bg-slate-400 ring-white' : 'bg-slate-400 ring-slate-900'}`}
+                                                    />
+                                                    {/* Max (peak) point diamond */}
+                                                    <button
+                                                        type="button"
+                                                        onMouseDown={(e) => e.preventDefault()}
+                                                        onClick={(e) => { e.stopPropagation(); maxPt.isMax ? selectAuto() : selectCustom(maxPt.amount); }}
+                                                        style={{ left: `${maxPct}%` }}
+                                                        title={isHe
+                                                            ? `מקסימום: ${fmtYears(maxPt.years)} שנים (${fmt(maxVal)})`
+                                                            : `Max: ${fmtYears(maxPt.years)} yrs (${fmt(maxVal)})`}
+                                                        className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rotate-45 ${peakColorCls} ring-1 ring-white z-10 shadow-sm`}
+                                                    />
+                                                    {/* User's current position dot */}
+                                                    <div
+                                                        style={{ left: `${curPct}%` }}
+                                                        title={isHe
+                                                            ? `הבחירה שלך: ${fmtYears(curYears)} שנים (${fmt(curVal)})`
+                                                            : `Your choice: ${fmtYears(curYears)} yrs (${fmt(curVal)})`}
+                                                        className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-amber-400 ring-2 ring-white shadow z-20 pointer-events-none transition-all duration-150"
+                                                    />
+                                                </div>
+
+                                                {/* User's position caption anchored under the amber dot */}
+                                                <div dir="ltr" className="relative h-3.5 text-[9.5px] tabular-nums">
+                                                    <span
+                                                        style={{ left: `${labelLeftPct}%` }}
+                                                        className={`absolute -translate-x-1/2 whitespace-nowrap font-semibold transition-all duration-150 ${isLight ? 'text-amber-700' : 'text-amber-300'}`}
+                                                    >
+                                                        {isHe ? `${fmtYears(curYears)} ש׳ · ${fmtShort(curVal)}` : `${fmtYears(curYears)}y · ${fmtShort(curVal)}`}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        );
+                                    };
+
+                                    return (
+                                        <div className={`mt-2 pt-2 border-t space-y-2 ${isLight ? 'border-slate-200/80' : 'border-white/10'}`}>
+                                            {renderRangeTrack(
+                                                activeStressPreset ? (isHe ? 'רגיל' : 'Normal') : '',
+                                                startPt.normalEnd,
+                                                endPt.normalEnd,
+                                                minNormalPoint,
+                                                maxNormalPoint,
+                                                minNormalPoint.normalEnd,
+                                                maxNormalPoint.normalEnd,
+                                                currentRow?.normalEnd ?? curvePoints[activeCurveIndex]?.normalEnd ?? minNormalPoint.normalEnd,
+                                                'emerald'
+                                            )}
+                                            {activeStressPreset && minStressPoint && maxStressPoint && renderRangeTrack(
+                                                isHe ? 'משבר' : 'Crash',
+                                                startPt.stressEnd,
+                                                endPt.stressEnd,
+                                                minStressPoint,
+                                                maxStressPoint,
+                                                minStressPoint.stressEnd,
+                                                maxStressPoint.stressEnd,
+                                                currentRow?.stressEnd ?? curvePoints[activeCurveIndex]?.stressEnd ?? minStressPoint.stressEnd,
+                                                'rose'
+                                            )}
+                                        </div>
+                                    );
+                                })()}
                             </div>
                         )}
 

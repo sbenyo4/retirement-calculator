@@ -2300,22 +2300,40 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [isHe, currentYear, retirementEndYear]);
 
+    const budgetPrefsLoadedRef = useRef(false);
+    const budgetPrefsSkipNextSaveRef = useRef(false);
+
     // Load slider value from Firestore on login
     useEffect(() => {
-        if (!uid) return;
+        if (!uid) {
+            budgetPrefsLoadedRef.current = false;
+            return;
+        }
+        let cancelled = false;
+        budgetPrefsLoadedRef.current = false;
         getUserSettings(uid).then(s => {
+            if (cancelled) return;
+            budgetPrefsSkipNextSaveRef.current = true;
             if (s?.budgetSliderConsumed != null) setSliderConsumed(s.budgetSliderConsumed);
             if (s?.includeRetirementEntertainmentVersion >= 3 && typeof s?.includeRetirementEntertainment === 'boolean') {
                 setIncludeRetirementEntertainment(s.includeRetirementEntertainment);
             } else {
                 setIncludeRetirementEntertainment(false);
             }
-        }).catch(() => {});
+            budgetPrefsLoadedRef.current = true;
+        }).catch(() => {
+            if (!cancelled) budgetPrefsLoadedRef.current = true;
+        });
+        return () => { cancelled = true; };
     }, [uid]);
 
-    // Debounced save of budget display preferences to Firestore
+    // Debounced save of budget display preferences to Firestore (only after hydration)
     useEffect(() => {
-        if (!uid) return;
+        if (!uid || !budgetPrefsLoadedRef.current) return;
+        if (budgetPrefsSkipNextSaveRef.current) {
+            budgetPrefsSkipNextSaveRef.current = false;
+            return;
+        }
         const t = setTimeout(() => {
             setUserSettings(uid, {
                 budgetSliderConsumed: sliderConsumed,

@@ -31,35 +31,42 @@ export function GlobalRemindersSync({ uid, lifeEvents: _lifeEvents = [], current
         if (lastSyncedUidRef.current === uid) return;
         lastSyncedUidRef.current = uid;
 
+        let cancelled = false;
+        let retryTimer = null;
+
         const loadChecklistWithRetry = async (attempt = 0) => {
+            if (cancelled) return {};
             const snap = await getChecklistState(uid).catch(err => {
                 console.error("[Sync] Checklist failed:", err);
                 return {};
             });
+            if (cancelled) return {};
             const hasCategories = Array.isArray(snap?.categories) && snap.categories.length > 0;
             if (hasCategories) return snap;
             if (attempt >= 4) {
                 logger.warn("[Sync] Checklist: no categories after 4 retries — checklist reminders may not sync");
                 return snap;
             }
-            await new Promise(resolve => setTimeout(resolve, 300));
-            if (lastSyncedUidRef.current !== uid) return {};
+            await new Promise(resolve => { retryTimer = setTimeout(resolve, 300); });
+            if (cancelled || lastSyncedUidRef.current !== uid) return {};
             return loadChecklistWithRetry(attempt + 1);
         };
 
-        setTimeout(() => {
-            if (lastSyncedUidRef.current !== uid) return; 
-            
+        const startTimer = setTimeout(() => {
+            if (cancelled || lastSyncedUidRef.current !== uid) return;
+
             logger.log("%c[GlobalRemindersSync] Starting atomic sync for:", "color: #3b82f6; font-weight: bold", uid);
 
             getDismissedReminders(uid)
                 .then((dismissedIds) => {
+                    if (cancelled) return;
                     const dismissedSet = new Set(dismissedIds.map(String));
 
                     return Promise.all([
                         loadChecklistWithRetry(),
                         getGeneralReminders(uid).catch(err => { console.error("[Sync] General failed:", err); return []; }),
                     ]).then(([checklistSnap, generalSnap]) => {
+                        if (cancelled || lastSyncedUidRef.current !== uid) return;
                         const configs = [];
 
                         // Checklist
@@ -110,11 +117,19 @@ export function GlobalRemindersSync({ uid, lifeEvents: _lifeEvents = [], current
                     });
                 })
                 .catch(err => {
+                    if (cancelled) return;
                     console.error("[GlobalRemindersSync] Atomic sync failed:", err);
                     // Even on failure, unblock alerts so the user isn't stuck with nothing.
                     markInitialSyncDone();
                 });
         }, 100);
+
+        return () => {
+            cancelled = true;
+            clearTimeout(startTimer);
+            if (retryTimer) clearTimeout(retryTimer);
+            lastSyncedUidRef.current = null;
+        };
     }, [uid]);
 
     useEffect(() => {

@@ -6,13 +6,14 @@ import { applyChartScenarioInput } from '../utils/chartScenarioInputs';
 import { getProjectedYear, getMonthsBetweenAges } from '../utils/dateUtils';
 import { getCalendarYearForMonth } from '../utils/calculators/helpers';
 import { rebalanceRatesToTarget } from '../utils/variableRatesUtils';
+import { computeSafeBucketEndBalanceRange } from '../utils/safeBucketRecommendation';
 import { AmortizationTable, AmortizationTableButton, AmortizationTableModal } from './AmortizationTable';
 import { SensitivityRangeChart, SensitivityRangeButton, SensitivityRangeModal } from './SensitivityRangeChart';
 import { SensitivityHeatmapButton, SensitivityHeatmapModal } from './SensitivityHeatmap';
 import { InflationButton, InflationModal } from './InflationRealityCheck';
 import { PensionIncomeButton, PensionIncomeModal } from './PensionIncomeModal';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
-import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity } from 'lucide-react';
+import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck } from 'lucide-react';
 import { useDraggable } from '../hooks/useDraggable';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
@@ -42,6 +43,71 @@ ChartJS.register(
     Legend,
     Filler
 );
+
+const makeAreaGradient = (topRgba, bottomRgba) => (context) => {
+    const { ctx, chartArea } = context.chart;
+    if (!chartArea) return topRgba;
+    const gradient = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+    gradient.addColorStop(0, topRgba);
+    gradient.addColorStop(1, bottomRgba);
+    return gradient;
+};
+
+const retirementMarkerPlugin = {
+    id: 'retirementMarker',
+    afterDatasetsDraw(chart) {
+        const cfg = chart.options?.plugins?.retirementMarker;
+        if (!cfg || cfg.index == null || cfg.index < 0) return;
+        const { ctx, chartArea, scales: { x } } = chart;
+        if (!chartArea || !x) return;
+
+        const floorIdx = Math.floor(cfg.index);
+        const ceilIdx = Math.ceil(cfg.index);
+        const frac = cfg.index - floorIdx;
+        const x1 = x.getPixelForValue(floorIdx);
+        const x2 = x.getPixelForValue(ceilIdx);
+        if (!Number.isFinite(x1)) return;
+        const xPos = Number.isFinite(x2) ? x1 + (x2 - x1) * frac : x1;
+        if (xPos < chartArea.left || xPos > chartArea.right) return;
+
+        ctx.save();
+        // Dashed vertical line
+        ctx.beginPath();
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = cfg.isLight ? 'rgba(234, 88, 12, 0.55)' : 'rgba(251, 146, 60, 0.65)';
+        ctx.moveTo(xPos, chartArea.top + 20);
+        ctx.lineTo(xPos, chartArea.bottom);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Top pill badge
+        if (cfg.label) {
+            ctx.font = '600 10px system-ui, -apple-system, sans-serif';
+            const textW = ctx.measureText(cfg.label).width;
+            const padX = 7;
+            const pillW = textW + padX * 2;
+            const pillH = 18;
+            const pillX = Math.max(chartArea.left + 2, Math.min(chartArea.right - pillW - 2, xPos - pillW / 2));
+            const pillY = chartArea.top + 1;
+            const r = 6;
+
+            ctx.beginPath();
+            ctx.roundRect(pillX, pillY, pillW, pillH, r);
+            ctx.fillStyle = cfg.isLight ? 'rgba(255, 247, 237, 0.95)' : 'rgba(124, 45, 18, 0.75)';
+            ctx.fill();
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = cfg.isLight ? 'rgba(234, 88, 12, 0.4)' : 'rgba(251, 146, 60, 0.55)';
+            ctx.stroke();
+
+            ctx.fillStyle = cfg.isLight ? '#c2410c' : '#fdba74';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(cfg.label, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
+        }
+        ctx.restore();
+    }
+};
 
 export const ResultsDashboard = React.memo(function ResultsDashboard({ results, inputs, setInputs, t, language, calculationMode, aiResults, simulationResults, aiLoading, aiError, profiles, selectedProfileIds, setSelectedProfileIds, profileResults, showInterestSensitivity, setShowInterestSensitivity, showIncomeSensitivity, setShowIncomeSensitivity, showAgeSensitivity, setShowAgeSensitivity, aiProvider, aiModel, apiKeyOverride, aiInsightsData, setAiInsightsData, fiscalParameters, familyStatus, onUpdateFiscalData, saveGlobalPension, geminiApiKey }) {
     // ALL HOOKS MUST BE AT THE TOP - React rules of hooks
@@ -75,22 +141,35 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     }, []);
 
     // Persisted toggle for End-Balance Range display:
-    // 'custom' = reordered user variable rates | 'market' = realistic market volatility at same avg rate
+    // 'custom' = reordered user variable rates | 'market' = realistic market volatility at same avg rate | 'bucket' = Safe Bucket 0..Max range
     const [endBalanceRangeMode, setEndBalanceRangeMode] = useState(() => {
         try {
             const saved = localStorage.getItem('rc_endBalanceRangeMode');
-            return saved === 'market' ? 'market' : 'custom';
+            return ['custom', 'market', 'bucket'].includes(saved) ? saved : 'custom';
         } catch {
             return 'custom';
         }
     });
+    const hasCustomVariableRates = Boolean(inputs?.variableRatesEnabled);
+    const hasBucketsEnabled = Boolean(inputs?.enableBuckets);
+    const availableRangeModes = useMemo(() => {
+        const modes = [];
+        if (hasCustomVariableRates) modes.push('custom');
+        modes.push('market');
+        if (hasBucketsEnabled) modes.push('bucket');
+        return modes;
+    }, [hasCustomVariableRates, hasBucketsEnabled]);
+    const effectiveRangeMode = availableRangeModes.includes(endBalanceRangeMode)
+        ? endBalanceRangeMode
+        : availableRangeModes[0];
     const toggleEndBalanceRangeMode = useCallback(() => {
         setEndBalanceRangeMode((prev) => {
-            const next = prev === 'custom' ? 'market' : 'custom';
+            const cur = availableRangeModes.includes(prev) ? prev : availableRangeModes[0];
+            const next = availableRangeModes[(availableRangeModes.indexOf(cur) + 1) % availableRangeModes.length];
             try { localStorage.setItem('rc_endBalanceRangeMode', next); } catch { /* ignore */ }
             return next;
         });
-    }, []);
+    }, [availableRangeModes]);
 
     useEffect(() => {
         const handler = (e) => {
@@ -339,22 +418,40 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                         label: col.name,
                         data: col.data?.history?.map(h => h.balance) || [],
                         borderColor: col.color,
+                        borderWidth: i === 0 ? 2.5 : 2,
                         borderDash: col.type !== 'math' ? [2, 2] : undefined,
-                        backgroundColor: i === 0 ? 'rgba(96, 165, 250, 0.1)' : 'transparent',
+                        backgroundColor: i === 0 ? makeAreaGradient('rgba(96, 165, 250, 0.25)', 'rgba(96, 165, 250, 0.0)') : 'transparent',
                         fill: i === 0,
                         tension: 0.4,
                         pointRadius: 0,
+                        pointHoverRadius: 5,
+                        pointHoverBackgroundColor: isLight ? '#ffffff' : '#0f172a',
+                        pointHoverBorderWidth: 2.5,
+                        pointHoverBorderColor: col.color,
                         pointHitRadius: 10,
+                        clip: 10,
                     })) : [{
                         // Non-compare mode: single line
                         label: t('wealthProjection'),
                         data: activeResults?.history?.map(h => h.balance) || [],
                         borderColor: isAiMode ? '#a78bfa' : (isSimMode ? '#f472b6' : '#60a5fa'),
-                        backgroundColor: isAiMode ? 'rgba(167, 139, 250, 0.1)' : (isSimMode ? 'rgba(244, 114, 182, 0.1)' : 'rgba(96, 165, 250, 0.1)'),
+                        borderWidth: 2.5,
+                        backgroundColor: isAiMode
+                            ? makeAreaGradient('rgba(167, 139, 250, 0.28)', 'rgba(167, 139, 250, 0.0)')
+                            : (isSimMode
+                                ? makeAreaGradient('rgba(244, 114, 182, 0.28)', 'rgba(244, 114, 182, 0.0)')
+                                : makeAreaGradient('rgba(96, 165, 250, 0.28)', 'rgba(96, 165, 250, 0.0)')),
                         fill: true,
                         tension: 0.4,
                         pointRadius: 0,
+                        pointHoverRadius: 5,
+                        pointHoverBackgroundColor: isLight ? '#ffffff' : '#0f172a',
+                        pointHoverBorderWidth: 2.5,
+                        pointHoverBorderColor: isLight
+                            ? (isAiMode ? '#7c3aed' : (isSimMode ? '#db2777' : '#2563eb'))
+                            : (isAiMode ? '#c4b5fd' : (isSimMode ? '#f9a8d4' : '#93c5fd')),
                         pointHitRadius: 10,
+                        clip: 10,
                     }]),
 
                     // Sensitivity Datasets
@@ -389,11 +486,17 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                         label: t('accumulatedWithdrawals'),
                         data: activeResults?.history?.map(h => h.accumulatedWithdrawals) || [],
                         borderColor: '#facc15',
-                        backgroundColor: 'rgba(250, 204, 21, 0.1)',
+                        borderWidth: 2,
+                        backgroundColor: makeAreaGradient('rgba(250, 204, 21, 0.18)', 'rgba(250, 204, 21, 0.0)'),
                         fill: true,
                         tension: 0.4,
                         pointRadius: 0,
+                        pointHoverRadius: 5,
+                        pointHoverBackgroundColor: isLight ? '#ffffff' : '#0f172a',
+                        pointHoverBorderWidth: 2.5,
+                        pointHoverBorderColor: isLight ? '#d97706' : '#fb923c',
                         pointHitRadius: 10,
+                        clip: 10,
                     }
                 ]
             };
@@ -401,7 +504,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             // Silently handle expected errors during profile loading
             return { labels: [], datasets: [] };
         }
-    }, [activeResults?.history, isCompareMode, isAiMode, isSimMode, orderedColumns, sensitivityResults, t]);
+    }, [activeResults?.history, isCompareMode, isAiMode, isSimMode, orderedColumns, sensitivityResults, t, isLight, language]);
 
     const STRATEGY_LINES = useMemo(() => [
         { key: WITHDRAWAL_STRATEGIES.FIXED,         label: language === 'he' ? 'קבוע'        : 'Fixed',         color: '#60a5fa' },
@@ -486,11 +589,17 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
         return inputs;
     }, [isCompareMode, inputs, orderedColumns]);
 
-    const hasCustomVariableRates = Boolean(inputs?.variableRatesEnabled);
-    const effectiveRangeMode = hasCustomVariableRates ? endBalanceRangeMode : 'market';
-
     const variableRatesBounds = useMemo(() => {
         if (activeTab !== 'numerical' || isCompareMode || activeResults?.simulationRange) return null;
+
+        if (effectiveRangeMode === 'bucket') {
+            const bucketRange = computeSafeBucketEndBalanceRange({ inputs, activeResults });
+            if (!bucketRange) return null;
+            return {
+                mode: 'bucket',
+                ...bucketRange,
+            };
+        }
 
         const now = new Date();
         const startYear = now.getFullYear();
@@ -641,7 +750,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 avgRate,
             };
         } catch { return null; }
-    }, [inputs, activeTab, isCompareMode, activeResults?.simulationRange, effectiveRangeMode]);
+    }, [inputs, activeTab, isCompareMode, activeResults, effectiveRangeMode]);
 
     const sensitivitySourceName = useMemo(() => {
         if (!isCompareMode) return t('currentInputs') || 'Current Inputs';
@@ -653,6 +762,21 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
         return t('currentInputs') || 'Current Inputs';
     }, [isCompareMode, orderedColumns, t]);
 
+    const retirementMarkerIndex = useMemo(() => {
+        const hist = activeResults?.history;
+        const retAge = parseFloat(inputs?.retirementStartAge);
+        if (!Array.isArray(hist) || hist.length < 2 || !Number.isFinite(retAge)) return null;
+        if (retAge <= hist[0].age || retAge >= hist[hist.length - 1].age) return null;
+        for (let i = 0; i < hist.length - 1; i++) {
+            const a0 = hist[i].age;
+            const a1 = hist[i + 1].age;
+            if (retAge >= a0 && retAge <= a1) {
+                return a1 === a0 ? i : i + (retAge - a0) / (a1 - a0);
+            }
+        }
+        return null;
+    }, [activeResults?.history, inputs?.retirementStartAge]);
+
     const options = useMemo(() => ({
         responsive: true,
         maintainAspectRatio: false,
@@ -663,9 +787,29 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             datalabels: {
                 display: false
             },
+            retirementMarker: {
+                index: showStrategyComparison ? null : retirementMarkerIndex,
+                label: inputs?.retirementStartAge != null
+                    ? (language === 'he' ? `פרישה · ${inputs.retirementStartAge}` : `Retire · ${inputs.retirementStartAge}`)
+                    : '',
+                isLight
+            },
             tooltip: {
                 mode: 'index',
                 intersect: false,
+                rtl: language === 'he',
+                textDirection: language === 'he' ? 'rtl' : 'ltr',
+                backgroundColor: isLight ? 'rgba(255, 255, 255, 0.96)' : 'rgba(15, 23, 42, 0.94)',
+                titleColor: isLight ? '#0f172a' : '#f8fafc',
+                bodyColor: isLight ? '#334155' : '#cbd5e1',
+                borderColor: isLight ? 'rgba(148, 163, 184, 0.45)' : 'rgba(255, 255, 255, 0.16)',
+                borderWidth: 1,
+                cornerRadius: 10,
+                padding: 10,
+                boxPadding: 5,
+                usePointStyle: true,
+                titleFont: { size: 12, weight: '700' },
+                bodyFont: { size: 11, weight: '500' },
                 callbacks: {
                     label: (context) => {
                         let label = context.dataset.label || '';
@@ -704,7 +848,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             axis: 'x',
             intersect: false
         }
-    }), [formatCurrency, isLight]);
+    }), [formatCurrency, isLight, language, retirementMarkerIndex, showStrategyComparison, inputs?.retirementStartAge]);
 
     // NOW we can have early returns (after all hooks are called)
     // Loading State
@@ -869,6 +1013,8 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                     </div>
                                     {!simulationRange && variableRatesBounds ? (() => {
                                         const isMarketMode = variableRatesBounds.mode === 'market';
+                                        const isBucketMode = variableRatesBounds.mode === 'bucket';
+                                        const canCycleModes = availableRangeModes.length > 1;
                                         const dispMin = isMarketMode
                                             ? variableRatesBounds.minBal
                                             : Math.min(variableRatesBounds.minBal, balanceAtEnd ?? variableRatesBounds.minBal);
@@ -876,38 +1022,67 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                             ? variableRatesBounds.maxBal
                                             : Math.max(variableRatesBounds.maxBal, balanceAtEnd ?? variableRatesBounds.maxBal);
                                         const avgLabel = `${(variableRatesBounds.avgRate ?? 0).toFixed(1)}%`;
-                                        const rangeTooltip = isMarketMode
+                                        const fmtYrs = (y) => (Number.isInteger(y) ? String(y) : Number(y || 0).toFixed(1));
+
+                                        const modeLabel = (m) => {
+                                            if (m === 'bucket') return language === 'he' ? 'טווח דלי בטוח (0 עד מקסימום)' : 'Safe Bucket range (0 to Max)';
+                                            if (m === 'market') return language === 'he' ? 'טווח שוק מלא (רע מול אידיאלי)' : 'Market volatility range';
+                                            return language === 'he' ? 'טווח סדר הריביות שלך' : 'Your rates order range';
+                                        };
+                                        const nextMode = canCycleModes
+                                            ? availableRangeModes[(availableRangeModes.indexOf(variableRatesBounds.mode) + 1) % availableRangeModes.length]
+                                            : null;
+
+                                        const rangeTooltip = isBucketMode
+                                            ? (() => {
+                                                const scNote = variableRatesBounds.isScenarioActive
+                                                    ? (language === 'he' ? ' (כולל תרחיש פעיל)' : ' (incl. active scenario)')
+                                                    : '';
+                                                return language === 'he'
+                                                    ? `טווח דלי בטוח (0 עד מקסימום)${scNote}\n• 0 שנים: ${formatCurrency(variableRatesBounds.zeroBal)}\n• שיא (${fmtYrs(variableRatesBounds.maxYears)} שנים): ${formatCurrency(variableRatesBounds.maxBal)}\n• מקסימום נדרש (${fmtYrs(variableRatesBounds.autoYears)} שנים): ${formatCurrency(variableRatesBounds.autoBal)}\nלחץ לפתיחת הגדרות הדלי הבטוח`
+                                                    : `Safe Bucket range (0 to Max)${scNote}\n• 0 yrs: ${formatCurrency(variableRatesBounds.zeroBal)}\n• Peak (${fmtYrs(variableRatesBounds.maxYears)} yrs): ${formatCurrency(variableRatesBounds.maxBal)}\n• Max required (${fmtYrs(variableRatesBounds.autoYears)} yrs): ${formatCurrency(variableRatesBounds.autoBal)}\nClick to open Safe Bucket settings`;
+                                            })()
+                                            : isMarketMode
+                                                ? (language === 'he'
+                                                    ? `טווח שוק בתנודתיות מלאה בממוצע ${avgLabel}: כתום = רצף שוק רע בתחילת הפרישה ותיקון בסוף, תכלת = רצף אידיאלי בתחילת הפרישה וירידות בסוף${inputs.enableBuckets ? ' (הדלי הבטוח ללא שינוי)' : ''}\nלחץ לפתיחת הגדרות הריבית המשתנה`
+                                                    : `Full market-volatility sequence range at ${avgLabel} avg: amber = bad early years + late rally, cyan = ideal early rally + late drop${inputs.enableBuckets ? ' (safe bucket unchanged)' : ''}\nClick to open Variable Rates settings`)
+                                                : (language === 'he'
+                                                    ? `טווח סדר הריביות שלך (ממוצע ${avgLabel}): אדום = הריביות הנמוכות שלך בהתחלה, ירוק = הריביות הגבוהות שלך בהתחלה\nלחץ לפתיחת הגדרות הריבית המשתנה`
+                                                    : `Your variable rates order range (${avgLabel} avg): red = your lowest rates first, green = your highest rates first\nClick to open Variable Rates settings`);
+
+                                        const toggleTooltip = canCycleModes
                                             ? (language === 'he'
-                                                ? `טווח שוק בתנודתיות מלאה בממוצע ${avgLabel}: כתום = רצף שוק רע בתחילת הפרישה ותיקון בסוף, תכלת = רצף אידיאלי בתחילת הפרישה וירידות בסוף${inputs.enableBuckets ? ' (הדלי הבטוח ללא שינוי)' : ''}`
-                                                : `Full market-volatility sequence range at ${avgLabel} avg: amber = bad early years + late rally, cyan = ideal early rally + late drop${inputs.enableBuckets ? ' (safe bucket unchanged)' : ''}`)
-                                            : (language === 'he'
-                                                ? `טווח סדר הריביות שלך (ממוצע ${avgLabel}): אדום = הריביות הנמוכות שלך בהתחלה, ירוק = הריביות הגבוהות שלך בהתחלה`
-                                                : `Your variable rates order range (${avgLabel} avg): red = your lowest rates first, green = your highest rates first`);
-                                        const toggleTooltip = hasCustomVariableRates
-                                            ? (isMarketMode
-                                                ? (language === 'he' ? 'מוצג: טווח שוק מלא (רע מול אידיאלי) · לחץ להחלפה לטווח סדר הריביות שלך' : 'Showing: Market volatility range · Click to switch to your rates order range')
-                                                : (language === 'he' ? 'מוצג: טווח סדר הריביות שלך · לחץ להחלפה לטווח שוק מלא (רע מול אידיאלי באותו ממוצע)' : 'Showing: Your rates order range · Click to switch to market volatility range at same avg'))
+                                                ? `מוצג: ${modeLabel(variableRatesBounds.mode)} · לחץ להחלפה ל${modeLabel(nextMode)}`
+                                                : `Showing: ${modeLabel(variableRatesBounds.mode)} · Click to switch to ${modeLabel(nextMode)}`)
                                             : (language === 'he' ? `טווח שוק מלא בממוצע ${avgLabel} (מצב רע מול אידיאלי)` : `Full market volatility range at ${avgLabel} avg`);
-                                        const minColorCls = isMarketMode
-                                            ? (isLight ? 'text-amber-600' : 'text-amber-400')
-                                            : (isLight ? 'text-red-600' : 'text-red-400');
-                                        const maxColorCls = isMarketMode
-                                            ? (isLight ? 'text-cyan-600' : 'text-cyan-400')
-                                            : (isLight ? 'text-emerald-600' : 'text-green-400');
+
+                                        const minColorCls = isBucketMode
+                                            ? (isLight ? 'text-slate-600' : 'text-slate-300')
+                                            : isMarketMode
+                                                ? (isLight ? 'text-amber-600' : 'text-amber-400')
+                                                : (isLight ? 'text-red-600' : 'text-red-400');
+                                        const maxColorCls = isBucketMode
+                                            ? (isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold')
+                                            : isMarketMode
+                                                ? (isLight ? 'text-cyan-600' : 'text-cyan-400')
+                                                : (isLight ? 'text-emerald-600' : 'text-green-400');
+                                        const toggleBtnCls = isBucketMode
+                                            ? (isLight ? 'text-emerald-600 hover:bg-emerald-100' : 'text-emerald-400 hover:bg-emerald-500/20')
+                                            : isMarketMode
+                                                ? (isLight ? 'text-cyan-600 hover:bg-cyan-100' : 'text-cyan-400 hover:bg-cyan-500/20')
+                                                : (isLight ? 'text-slate-500 hover:bg-slate-200' : 'text-gray-400 hover:bg-white/10');
 
                                         return (
                                             <div className="text-[10px] font-mono mt-0.5 flex items-center gap-1" dir="ltr">
-                                                {hasCustomVariableRates ? (
+                                                {canCycleModes ? (
                                                     <button
                                                         type="button"
                                                         onClick={toggleEndBalanceRangeMode}
                                                         title={toggleTooltip}
                                                         aria-label={toggleTooltip}
-                                                        className={`p-0.5 rounded transition-colors ${isMarketMode
-                                                            ? (isLight ? 'text-cyan-600 hover:bg-cyan-100' : 'text-cyan-400 hover:bg-cyan-500/20')
-                                                            : (isLight ? 'text-slate-500 hover:bg-slate-200' : 'text-gray-400 hover:bg-white/10')}`}
+                                                        className={`p-0.5 rounded transition-colors ${toggleBtnCls}`}
                                                     >
-                                                        {isMarketMode ? <Activity size={11} /> : <ArrowUpDown size={11} />}
+                                                        {isBucketMode ? <ShieldCheck size={11} /> : isMarketMode ? <Activity size={11} /> : <ArrowUpDown size={11} />}
                                                     </button>
                                                 ) : (
                                                     <span
@@ -917,11 +1092,16 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                                         <Activity size={11} />
                                                     </span>
                                                 )}
-                                                <span title={rangeTooltip} className="inline-flex items-center gap-1 cursor-help">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => window.dispatchEvent(new CustomEvent(isBucketMode ? 'rc-open-safe-bucket-modal' : 'rc-open-variable-rates-modal'))}
+                                                    title={rangeTooltip}
+                                                    className="inline-flex items-center gap-1 cursor-pointer hover:underline"
+                                                >
                                                     <bdi className={minColorCls}>{formatCurrency(dispMin)}</bdi>
                                                     <span className="opacity-40">–</span>
                                                     <bdi className={maxColorCls}>{formatCurrency(dispMax)}</bdi>
-                                                </span>
+                                                </button>
                                             </div>
                                         );
                                     })() : (
@@ -1391,6 +1571,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                             <Line
                                 data={showStrategyComparison && strategyComparisonData ? strategyComparisonData : chartData}
                                 options={options}
+                                plugins={[retirementMarkerPlugin]}
                             />
                         </div>
                     </div>

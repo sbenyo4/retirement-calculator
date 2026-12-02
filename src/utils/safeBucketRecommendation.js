@@ -512,3 +512,139 @@ export function runSafeBucketMonteCarlo({
         };
     });
 }
+
+/**
+ * PV-consistent mapping between Safe Bucket years and Safe Bucket amount,
+ * normalized to `autoCapped` at `totalRetYears`.
+ */
+export function createSafeBucketYearsMapper({
+    bucketSafeRate,
+    inflationRate,
+    totalRetYears,
+    autoCapped,
+}) {
+    const nominalSafePct = parseFloat(bucketSafeRate) || 0;
+    const infPct = parseFloat(inflationRate) || 0;
+    const safeAnnualPct = infPct !== 0
+        ? (((1 + nominalSafePct / 100) / (1 + infPct / 100)) - 1) * 100
+        : nominalSafePct;
+    const safeM = Math.pow(1 + Math.max(-99.99, safeAnnualPct) / 100, 1 / 12) - 1;
+    const pvAnnuity = (yrs) => {
+        const m = Math.max(0, yrs * 12);
+        if (m === 0) return 0;
+        return Math.abs(safeM) < 1e-9 ? m : (1 - Math.pow(1 + safeM, -m)) / safeM;
+    };
+    const totalPV = pvAnnuity(totalRetYears);
+
+    const amountForYears = (yrs) => {
+        if (yrs <= 0 || totalPV <= 0 || autoCapped <= 0) return 0;
+        if (yrs >= totalRetYears - 0.05) return Math.round(autoCapped);
+        return Math.round(autoCapped * (pvAnnuity(yrs) / totalPV));
+    };
+
+    const yearsForAmount = (amt) => {
+        if (amt <= 0 || autoCapped <= 0 || totalRetYears <= 0) return 0;
+        if (amt >= autoCapped) return totalRetYears;
+        const targetPV = (amt / autoCapped) * totalPV;
+        if (Math.abs(safeM) < 1e-9) return targetPV / 12;
+        const inner = 1 - targetPV * safeM;
+        return inner > 0 ? (-Math.log(inner) / Math.log(1 + safeM)) / 12 : totalRetYears;
+    };
+
+    return { amountForYears, yearsForAmount };
+}
+
+/**
+ * Sweeps Safe Bucket size from 0 years to Auto Max under the user's current active settings
+ * (including any active crash/scenario) and returns the true min/max end-balance range.
+ */
+export function computeSafeBucketEndBalanceRange({ inputs, activeResults }) {
+    if (!inputs?.enableBuckets) return null;
+    const totalRetYears = Math.max(
+        0,
+        (parseFloat(inputs.retirementEndAge) || 0) - (parseFloat(inputs.retirementStartAge) || 0)
+    );
+    if (totalRetYears <= 0) return null;
+
+    let fastOpts = activeResults?._accumResult
+        ? { precomputedAccum: activeResults._accumResult, skipValidation: true, skipNI: true }
+        : null;
+
+    let autoProj = null;
+    try {
+        autoProj = calculateRetirementProjection({ ...inputs, bucketSafeAmount: null }, null, fastOpts);
+        if (!fastOpts && autoProj?._accumResult) {
+            fastOpts = { precomputedAccum: autoProj._accumResult, skipValidation: true, skipNI: true };
+        }
+    } catch {
+        return null;
+    }
+
+    const balanceAtRetirement = autoProj?.balanceAtRetirement || activeResults?.balanceAtRetirement || 0;
+    const autoRequired = autoProj?.safeBucketAutoRequired || activeResults?.safeBucketAutoRequired || 0;
+    const autoCapped = Math.min(balanceAtRetirement, autoRequired);
+    if (autoCapped <= 0) return null;
+
+    const { amountForYears } = createSafeBucketYearsMapper({
+        bucketSafeRate: inputs.bucketSafeRate,
+        inflationRate: inputs.inflationRate,
+        totalRetYears,
+        autoCapped,
+    });
+
+    const step = totalRetYears > 25 ? 2 : 1;
+    const yearStops = [];
+    for (let y = 0; y < totalRetYears; y += step) {
+        yearStops.push(y);
+    }
+    const roundedMax = Math.round(totalRetYears * 10) / 10;
+    if (yearStops.length === 0 || Math.abs(yearStops[yearStops.length - 1] - roundedMax) > 0.05) {
+        yearStops.push(roundedMax);
+    }
+
+    let minBal = Infinity;
+    let minYears = 0;
+    let maxBal = -Infinity;
+    let maxYears = 0;
+    let zeroBal = 0;
+    const autoBal = autoProj?.balanceAtEnd || 0;
+
+    for (const yrs of yearStops) {
+        const isMax = Math.abs(yrs - roundedMax) <= 0.05;
+        let bal = autoBal;
+        if (!isMax) {
+            try {
+                const proj = calculateRetirementProjection(
+                    { ...inputs, bucketSafeAmount: amountForYears(yrs) },
+                    null,
+                    fastOpts
+                );
+                bal = proj?.balanceAtEnd || 0;
+            } catch {
+                continue;
+            }
+        }
+        if (yrs === 0) zeroBal = bal;
+        if (bal < minBal) {
+            minBal = bal;
+            minYears = yrs;
+        }
+        if (bal > maxBal) {
+            maxBal = bal;
+            maxYears = yrs;
+        }
+    }
+
+    if (!Number.isFinite(minBal) || !Number.isFinite(maxBal)) return null;
+
+    return {
+        minBal,
+        minYears,
+        maxBal,
+        maxYears,
+        zeroBal,
+        autoBal,
+        autoYears: roundedMax,
+        isScenarioActive: Boolean(inputs.scenarioEnabled),
+    };
+}

@@ -433,4 +433,116 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
         }, 1_000_000);
         expect(result).toBeNull();
     });
+
+    it('VPW strategy depletes cleanly to end age without falsely tripping ranOutAtAge (non-bucket & bucket)', () => {
+        const base = {
+            currentAge: 50,
+            retirementStartAge: 60,
+            retirementEndAge: 70,
+            currentSavings: 1_000_000,
+            monthlyContribution: 5_000,
+            monthlyNetIncomeDesired: 10_000,
+            annualReturnRate: 6,
+            taxRate: 25,
+            inflationRate: 0,
+            withdrawalStrategy: 'vpw',
+        };
+        const nonBucket = calculateRetirementProjection(base);
+        expect(nonBucket.ranOutAtAge).toBeNull();
+        expect(nonBucket.balanceAtEnd).toBeCloseTo(0, 0);
+
+        const bucket = calculateRetirementProjection({
+            ...base,
+            enableBuckets: true,
+            bucketSafeRate: 4,
+            bucketSurplusRate: 6,
+            bucketSafeAmount: 500_000,
+        });
+        expect(bucket.ranOutAtAge).toBeNull();
+        expect(bucket.balanceAtEnd).toBeCloseTo(0, 0);
+    });
+
+    it('buildProjectedPensionSchedule applies NI work-income test at ages 67-69 unless ignoreIncomeTest is true', () => {
+        const base = {
+            currentAge: 65,
+            retirementStartAge: 67,
+            retirementEndAge: 72,
+            includePensionInProjection: true,
+            pensionOfficialRetirementAge: 67,
+            pensionInterestRate: 0,
+            inflationRate: 0,
+            contributionYears: 35,
+            familyStatus: 'single',
+            pensionIncomeSources: [
+                {
+                    id: 'ni-1',
+                    type: 'nationalInsurance',
+                    name: 'ביטוח לאומי',
+                    amount: 0,
+                    startAge: 67,
+                    endAge: null,
+                    isTaxable: false,
+                    autoCalculated: true,
+                    enabled: true,
+                },
+                {
+                    id: 'work-1',
+                    type: 'work',
+                    name: 'עבודה חלקית',
+                    amount: 18_000, // well above single NI work-income threshold
+                    startAge: 67,
+                    endAge: 70,
+                    isTaxable: true,
+                    enabled: true,
+                },
+            ],
+        };
+        // At age 68 (month 13 into retirement), NI should be reduced to 0 by income test by default
+        const withIncomeTest = buildProjectedPensionSchedule(base, 2026, 1, 24, 60);
+        const ignoringIncomeTest = buildProjectedPensionSchedule(
+            { ...base, fiscalParameters: { ignoreIncomeTest: true } },
+            2026, 1, 24, 60
+        );
+        expect(withIncomeTest.byMonth[13]).toBeLessThan(ignoringIncomeTest.byMonth[13] - 1_500);
+    });
+
+    it('bucket requiredCapitalAtRetirement includes post-retirement ONE_TIME_EXPENSE and clamps extreme negative rates', () => {
+        const now = new Date();
+        const retirementYear = now.getFullYear() + 5;
+        const base = {
+            currentAge: 55,
+            retirementStartAge: 60,
+            retirementEndAge: 70,
+            currentSavings: 3_000_000,
+            monthlyContribution: 0,
+            monthlyNetIncomeDesired: 10_000,
+            annualReturnRate: 5,
+            taxRate: 25,
+            inflationRate: 0,
+            enableBuckets: true,
+            bucketSafeRate: 4,
+            bucketSurplusRate: 6,
+            bucketSafeAmount: 800_000,
+        };
+        const withoutExp = calculateRetirementProjection(base);
+        const withExp = calculateRetirementProjection({
+            ...base,
+            lifeEvents: [{
+                id: 'post-exp',
+                type: 'oneTimeExpense',
+                amount: 300_000,
+                startDate: { year: retirementYear + 2, month: 6 },
+                enabled: true,
+            }],
+        });
+        expect(withExp.requiredCapitalAtRetirement).toBeGreaterThan(withoutExp.requiredCapitalAtRetirement + 200_000);
+
+        const extremeRate = calculateRetirementProjection({
+            ...base,
+            bucketSafeRate: -100,
+            bucketSurplusRate: -100,
+        });
+        expect(Number.isFinite(extremeRate.balanceAtEnd)).toBe(true);
+        expect(Number.isFinite(extremeRate.requiredCapitalAtRetirement)).toBe(true);
+    });
 });

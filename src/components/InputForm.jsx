@@ -102,6 +102,37 @@ export default function InputForm({
         return () => window.removeEventListener('app:command', handler);
     }, [inputs.scenarioEnabled, inputs.scenario]);
 
+    useEffect(() => {
+        const openSafeBucket = () => {
+            if (!inputs.enableBuckets) return;
+            safeBucketSnapshotRef.current = {
+                bucketSafeAmount: inputs.bucketSafeAmount ?? null,
+                bucketSafeDrawMode: inputs.bucketSafeDrawMode || 'weak',
+                bucketSafeWeakOrder: inputs.bucketSafeWeakOrder || 'chronological',
+                bucketSafeRefill: Boolean(inputs.bucketSafeRefill),
+                bucketSafeRefillTaxable: inputs.bucketSafeRefillTaxable !== false,
+            };
+            setShowSafeBucketAmount(true);
+        };
+        window.addEventListener('rc-open-safe-bucket-modal', openSafeBucket);
+        return () => window.removeEventListener('rc-open-safe-bucket-modal', openSafeBucket);
+    }, [inputs.enableBuckets, inputs.bucketSafeAmount, inputs.bucketSafeDrawMode, inputs.bucketSafeWeakOrder, inputs.bucketSafeRefill, inputs.bucketSafeRefillTaxable]);
+
+    useEffect(() => {
+        const openVariableRates = () => {
+            variableRatesSnapshotRef.current = {
+                variableRates: inputs.variableRates,
+                safeVariableRates: inputs.safeVariableRates,
+                surplusVariableRates: inputs.surplusVariableRates,
+                variableRatesEnabled: inputs.variableRatesEnabled,
+            };
+            setActiveVRType(inputs.enableBuckets ? 'surplus' : 'accumulation');
+            setShowVariableRates(true);
+        };
+        window.addEventListener('rc-open-variable-rates-modal', openVariableRates);
+        return () => window.removeEventListener('rc-open-variable-rates-modal', openVariableRates);
+    }, [inputs.enableBuckets, inputs.variableRates, inputs.safeVariableRates, inputs.surplusVariableRates, inputs.variableRatesEnabled]);
+
     // Memoized currency formatter for performance
     const currencyFormatter = useMemo(() => new Intl.NumberFormat(language === 'he' ? 'he-IL' : 'en-US', {
         style: 'currency',

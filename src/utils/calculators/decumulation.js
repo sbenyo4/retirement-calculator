@@ -206,8 +206,8 @@ export function calculateDecumulation({
             const parsedSurplus = variableRatesEnabled && surplusVariableRates[yr] !== undefined ? parseFloat(surplusVariableRates[yr]) : NaN;
             const spAnnual = !isNaN(parsedSurplus) ? parsedSurplus : bucketSurplusRate;
 
-            const sMonthly = Math.pow(1 + sAnnual / 100, 1 / 12) - 1;
-            const spMonthly = Math.pow(1 + spAnnual / 100, 1 / 12) - 1;
+            const sMonthly = Math.pow(1 + Math.max(-99.99, sAnnual) / 100, 1 / 12) - 1;
+            const spMonthly = Math.pow(1 + Math.max(-99.99, spAnnual) / 100, 1 / 12) - 1;
             cumSafeFactor *= (1 + sMonthly);
             preSurplusIndex *= (1 + spMonthly);
             if (preSurplusIndex > preSurplusPeak) preSurplusPeak = preSurplusIndex;
@@ -221,7 +221,9 @@ export function calculateDecumulation({
             if (!qualifies) continue;
 
             const targetInc = getTargetIncomeForYear(yr);
-            const addInc = hasAdditionalIncome ? (additionalIncomeByYear[yr] || 0) : 0;
+            const addInc = hasAdditionalIncome
+                ? ((additionalIncomeByYear[yr] || 0) + (pensionByMonth ? (pensionByMonth[m] || 0) : 0))
+                : 0;
             const estNet = Math.max(0, targetInc - addInc);
             const pRatio = initPrincipalRatio / cumSafeFactor;
             const effTax = Math.max(0, 1 - pRatio) * taxRateDecimal;
@@ -401,6 +403,7 @@ export function calculateDecumulation({
 
         // Calculate withdrawal
         let netWithdrawal;
+        let vpwMonthlyGross = 0;
 
         // For INTEREST_ONLY strategy, we need to calculate effective interest after tax
         // Since we now tax on withdrawal, "interest only" means taking only the growth portion
@@ -479,8 +482,15 @@ export function calculateDecumulation({
                 break;
             }
             case WITHDRAWAL_STRATEGIES.VPW: {
+                // VPW draws 1 / monthsRemaining of the portfolio GROSS each month so the
+                // balance reaches 0 cleanly on the final month without grossing up past 100%.
                 const monthsRemaining = monthsInRetirement - i + 1;
-                netWithdrawal = monthsRemaining > 0 ? currentBalance / monthsRemaining : currentBalance;
+                vpwMonthlyGross = monthsRemaining > 0 ? Math.max(0, currentBalance) / monthsRemaining : Math.max(0, currentBalance);
+                const _principal = enableBuckets ? (safePrincipal + surplusPrincipal) : currentPrincipal;
+                const _profitRatio = currentBalance > 0
+                    ? Math.max(0, Math.min(1, (currentBalance - _principal) / currentBalance))
+                    : 0;
+                netWithdrawal = vpwMonthlyGross * (1 - _profitRatio * taxRateDecimal);
                 break;
             }
             case WITHDRAWAL_STRATEGIES.CAPE: {
@@ -557,7 +567,7 @@ export function calculateDecumulation({
                     : bucketSafeDrawMode === 'drawdown'
                         ? surplusDrawdown > 0.005
                         : pvSurplusAnnualRate < pvSafeAnnualRate);
-            const safeMonthlyEst = Math.pow(1 + pvSafeAnnualRate / 100, 1 / 12) - 1;
+            const safeMonthlyEst = Math.pow(1 + Math.max(-99.99, pvSafeAnnualRate) / 100, 1 / 12) - 1;
             const estMonthlyGross = safeEffTaxRate < 1 ? netWithdrawal / (1 - safeEffTaxRate) : netWithdrawal;
             const pvFactor = Math.abs(safeMonthlyEst) < 1e-9
                 ? monthsRemaining
@@ -572,6 +582,21 @@ export function calculateDecumulation({
         if (withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY && enableBuckets && !hasAdjustments) {
             // Interest-only in bucket mode with no external adjustments: draw exactly positive interest earned.
             grossWithdrawal = Math.max(0, effectiveInterest);
+        } else if (withdrawalStrategy === WITHDRAWAL_STRATEGIES.VPW && !hasAdjustments) {
+            // VPW withdraws 1 / monthsRemaining GROSS and derives exact net from the drawn balance/bucket(s),
+            // avoiding gross-up overshoot on the final month.
+            grossWithdrawal = vpwMonthlyGross;
+            if (enableBuckets) {
+                if (drawSafeFirst) {
+                    const fromSafe = Math.min(safeBalance, grossWithdrawal);
+                    const fromSurplus = Math.max(0, grossWithdrawal - fromSafe);
+                    netWithdrawal = fromSafe * (1 - safeEffTaxRate) + fromSurplus * (1 - surplusEffTaxRate);
+                } else {
+                    const fromSurplus = Math.min(surplusBalance, grossWithdrawal);
+                    const fromSafe = Math.max(0, grossWithdrawal - fromSurplus);
+                    netWithdrawal = fromSurplus * (1 - surplusEffTaxRate) + fromSafe * (1 - safeEffTaxRate);
+                }
+            }
         } else if (withdrawalStrategy === WITHDRAWAL_STRATEGIES.FOUR_PERCENT && fourPercentMode === 'gross' && enableBuckets && !hasAdjustments) {
             // Gross 4% rule in bucket mode: withdraw exactly fourPercentMonthly gross and derive exact net from the drawn bucket(s).
             grossWithdrawal = fourPercentMonthly;
@@ -723,10 +748,14 @@ export function calculateDecumulation({
             monthlyNeed -= monthAdditionalIncome;
         }
 
+        let monthOneTimeExpense = 0;
         lifeEvents.forEach((e, idx) => {
             if (!e.enabled) return;
             if (eventMonthRanges[idx].startMonth === currentMonth) {
-                if (e.type === EVENT_TYPES.ONE_TIME_EXPENSE) monthlyNeed += e.amount;
+                if (e.type === EVENT_TYPES.ONE_TIME_EXPENSE) {
+                    monthlyNeed += e.amount;
+                    monthOneTimeExpense += e.amount;
+                }
                 if (e.type === EVENT_TYPES.ONE_TIME_INCOME) monthlyNeed -= e.amount;
             }
         });
@@ -734,16 +763,17 @@ export function calculateDecumulation({
         // Advance the cumulative discount factor by the actual rate for this month.
         // Non-bucket: uses the variable-rate-aware monthlyRate so step-mode rates are reflected.
         // Bucket: uses the actual bucket rate funding this month (safe while safeBalance > 0,
-        // surplus once safe depletes), with gross withdrawals and without subtracting post-retirement
-        // ONE_TIME_INCOME (which goes directly into the Surplus Bucket).
+        // surplus once safe depletes), with gross withdrawals + one-time expenses and without
+        // subtracting post-retirement ONE_TIME_INCOME (which goes directly into the Surplus Bucket).
         if (enableBuckets) {
             const fundingAnnualRate = usedSafePrimarily ? pvSafeAnnualRate : pvSurplusAnnualRate;
-            const fundingMonthlyRate = Math.pow(1 + fundingAnnualRate / 100, 1 / 12) - 1;
+            const fundingMonthlyRate = Math.pow(1 + Math.max(-99.99, fundingAnnualRate) / 100, 1 / 12) - 1;
             bucketPVCumulativeFactor *= (1 + fundingMonthlyRate);
+            const bucketMonthNeed = requestedGrossWithdrawal + monthOneTimeExpense;
             if (bucketPVCumulativeFactor !== 1) {
-                bucketRequiredCapitalPV += requestedGrossWithdrawal / bucketPVCumulativeFactor;
+                bucketRequiredCapitalPV += bucketMonthNeed / bucketPVCumulativeFactor;
             } else {
-                bucketRequiredCapitalPV += requestedGrossWithdrawal;
+                bucketRequiredCapitalPV += bucketMonthNeed;
             }
         } else {
             const pvMonthlyRate = monthlyRate * (1 - taxRateDecimal);

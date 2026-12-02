@@ -774,9 +774,10 @@ export function buildProjectedPensionSchedule(inputs, startYear, startMonth, sta
     const realPensionReturnRate = toRealRate(nominalPensionRate);
     const contribYears = parseFloat(inputs.contributionYears) || 35;
     const familyStatus = inputs.familyStatus || 'single';
+    const ignoreIncomeTest = Boolean(inputs.fiscalParameters?.ignoreIncomeTest);
     const baseParams = inputs.fiscalParameters
-        ? { ...inputs.fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest: true }
-        : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest: true };
+        ? { ...inputs.fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest }
+        : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest };
 
     const projected = inputs.pensionIncomeSources
         .filter(s => s && s.enabled !== false)

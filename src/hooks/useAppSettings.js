@@ -1,4 +1,4 @@
-import { useReducer, useEffect, useRef, useState } from 'react';
+import { useReducer, useEffect, useRef, useState, useCallback } from 'react';
 import { SIMULATION_TYPES } from '../utils/simulation-calculator';
 import { useAuth } from '../contexts/AuthContext';
 import { getUserSettings, setUserSettings } from '../utils/db';
@@ -153,34 +153,41 @@ function settingsReducer(state, action) {
 export function useAppSettings() {
     const { currentUser } = useAuth();
     const uid = currentUser?.uid;
-    const [settings, dispatch] = useReducer(settingsReducer, null, getDefaultSettings);
-    const isInitialLoad = useRef(true);
+    const [settings, rawDispatch] = useReducer(settingsReducer, null, getDefaultSettings);
+    const hasUserMutatedRef = useRef(false);
     const loadedRef = useRef(false);
     const [settingsLoaded, setSettingsLoaded] = useState(false);
+
+    // Track explicit user mutations so the first setting edit is never dropped even if
+    // LOAD_FROM_DB hydrated partial/default settings identical to reducer initial state.
+    const dispatch = useCallback((action) => {
+        if (action?.type !== SETTINGS_ACTIONS.LOAD_FROM_DB && action?.type !== SETTINGS_ACTIONS.RESET_TO_DEFAULTS) {
+            hasUserMutatedRef.current = true;
+        }
+        rawDispatch(action);
+    }, []);
 
     // Load settings from Firestore on mount
     useEffect(() => {
         if (!uid) {
             loadedRef.current = false;
+            hasUserMutatedRef.current = false;
             setSettingsLoaded(false);
             return;
         }
         let cancelled = false;
         // Hide alerts immediately while we load the real settings for this uid.
         loadedRef.current = false;
+        hasUserMutatedRef.current = false;
         setSettingsLoaded(false);
-        isInitialLoad.current = true;
 
         getUserSettings(uid).then(dbSettings => {
             if (cancelled) return;
             if (dbSettings) {
-                dispatch({ type: SETTINGS_ACTIONS.LOAD_FROM_DB, payload: dbSettings });
-                // isInitialLoad stays true — the save effect will clear it
-                // after skipping the first post-dispatch run (deterministic)
+                rawDispatch({ type: SETTINGS_ACTIONS.LOAD_FROM_DB, payload: dbSettings });
             } else {
                 // No saved settings — reset to defaults (especially calculationMode)
-                dispatch({ type: SETTINGS_ACTIONS.RESET_TO_DEFAULTS });
-                isInitialLoad.current = false;
+                rawDispatch({ type: SETTINGS_ACTIONS.RESET_TO_DEFAULTS });
             }
             loadedRef.current = true;
             setSettingsLoaded(true);
@@ -188,23 +195,15 @@ export function useAppSettings() {
             if (cancelled) return;
             console.error('Error loading settings from Firestore:', err);
             loadedRef.current = true;
-            isInitialLoad.current = false;
             setSettingsLoaded(true);
         });
 
         return () => { cancelled = true; };
     }, [uid]);
 
-    // Persist settings to Firestore when they change (debounced to avoid per-keystroke writes)
+    // Persist settings to Firestore when user mutates them (debounced to avoid per-keystroke writes)
     useEffect(() => {
-        if (!uid || !loadedRef.current) return;
-
-        // Skip the first run after LOAD_FROM_DB dispatch — settings deps changed
-        // from loading, not from user action. Clear the flag for subsequent runs.
-        if (isInitialLoad.current) {
-            isInitialLoad.current = false;
-            return;
-        }
+        if (!uid || !loadedRef.current || !hasUserMutatedRef.current) return;
 
         const dataToSave = {
             aiProvider: settings.aiProvider,
