@@ -1213,8 +1213,8 @@ export default function InputForm({
 
                     {/* Prompt Preview Overlay */}
                     {promptText && createPortal(
-                        <div className="fixed inset-0 flex items-center justify-center bg-black/50 backdrop-blur-sm" style={promptOverlayStyle} dir={language === 'he' ? 'rtl' : 'ltr'} onClick={() => setPromptText(null)}>
-                            <div data-draggable-modal style={promptDragStyle} className={`relative w-full max-w-lg mx-4 rounded-xl overflow-hidden shadow-2xl border max-h-[70vh] flex flex-col ${isLight ? 'bg-white border-gray-200' : 'bg-gray-900 border-white/20'}`} onClick={e => e.stopPropagation()}>
+                        <div className="fixed inset-0 flex items-center justify-center bg-black/55 backdrop-blur-sm" style={promptOverlayStyle} dir={language === 'he' ? 'rtl' : 'ltr'} onClick={() => setPromptText(null)}>
+                            <div data-draggable-modal style={promptDragStyle} className={`relative w-full max-w-lg mx-4 rounded-2xl overflow-hidden shadow-2xl max-h-[70vh] flex flex-col ${isLight ? 'bg-white ring-1 ring-slate-200' : 'bg-gradient-to-br from-gray-900 to-blue-950 ring-1 ring-white/15'}`} onClick={e => e.stopPropagation()}>
                                 <div onMouseDown={onPromptDragMouseDown} className={`flex items-center justify-between p-3 border-b cursor-grab active:cursor-grabbing select-none ${isLight ? 'border-gray-200' : 'border-white/10'}`}>
                                     <span className={`text-sm font-bold ${isLight ? 'text-gray-900' : 'text-white'}`}>AI Prompt</span>
                                     <button onClick={() => setPromptText(null)} className={`p-1 rounded-lg transition-colors ${isLight ? 'hover:bg-gray-100' : 'hover:bg-white/10'}`}>

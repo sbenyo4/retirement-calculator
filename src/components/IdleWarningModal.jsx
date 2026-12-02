@@ -16,8 +16,8 @@ export function IdleWarningModal({ secondsLeft, onStayLoggedIn, language }) {
     const btnLabel = isHe ? 'הישאר מחובר' : 'Stay Logged In';
 
     return createPortal(
-        <div className="fixed inset-0 z-[210000] flex items-center justify-center bg-black/60 backdrop-blur-sm">
-            <div className={`w-full max-w-sm mx-4 rounded-2xl shadow-2xl p-6 flex flex-col items-center gap-5 ${isLight ? 'bg-white' : 'bg-gray-900 border border-white/20'}`}
+        <div className="fixed inset-0 z-[210000] flex items-center justify-center bg-black/55 backdrop-blur-sm">
+            <div className={`w-full max-w-sm mx-4 rounded-2xl shadow-2xl p-6 flex flex-col items-center gap-5 ${isLight ? 'bg-white ring-1 ring-slate-200' : 'bg-gradient-to-br from-gray-900 to-blue-950 ring-1 ring-white/15'}`}
                 dir={isHe ? 'rtl' : 'ltr'}
             >
                 {/* Icon */}

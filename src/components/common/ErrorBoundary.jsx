@@ -1,5 +1,6 @@
 
 import React, { Component } from 'react';
+import { AlertTriangle } from 'lucide-react';
 
 // Detects Vite/webpack chunk load failures (stale module hash after dev server restart)
 function isChunkLoadError(error) {
@@ -38,7 +39,7 @@ class ErrorBoundary extends Component {
                 <div className={`border rounded-2xl p-6 shadow-2xl backdrop-blur-md animate-in fade-in zoom-in duration-300 ${isLight ? 'bg-red-50 border-red-200 text-red-950' : 'bg-red-900/40 border-red-500/50 text-white'}`}>
                     <div className="flex items-center gap-3 mb-4">
                         <div className={`p-2 rounded-lg ${isLight ? 'bg-red-100 text-red-600' : 'bg-red-500/20 text-red-400'}`}>
-                            <span className="text-xl">⚠️</span>
+                            <AlertTriangle size={20} />
                         </div>
                         <h2 className="text-xl font-bold">
                             {t ? t('displayError') : 'שגיאה בתצוגה'}

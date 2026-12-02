@@ -219,7 +219,6 @@ export function evaluateResilienceMatrix({
     retirementStartYear,
 }) {
     if (!inputs) return [];
-    let fastOpts = null;
 
     return HISTORICAL_CRASH_PRESETS.map((preset) => {
         const scenario = buildCrashScenario(preset, retirementStartYear);
@@ -233,10 +232,10 @@ export function evaluateResilienceMatrix({
                 bucketSafeWeakOrder: weakOrder,
                 bucketSafeRefill: refill,
                 bucketSafeRefillTaxable: refillTaxable,
-            }, null, fastOpts);
-            if (!fastOpts && curProj?._accumResult) {
-                fastOpts = { precomputedAccum: curProj._accumResult, skipValidation: true, skipNI: true };
-            }
+            });
+            const presetFastOpts = curProj?._accumResult
+                ? { precomputedAccum: curProj._accumResult, skipValidation: true, skipNI: true }
+                : null;
             const zeroProj = calculateRetirementProjection({
                 ...inputs,
                 scenarioEnabled: true,
@@ -246,7 +245,7 @@ export function evaluateResilienceMatrix({
                 bucketSafeWeakOrder: weakOrder,
                 bucketSafeRefill: refill,
                 bucketSafeRefillTaxable: refillTaxable,
-            }, null, fastOpts);
+            }, null, presetFastOpts);
 
             const endBalance = curProj?.balanceAtEnd || 0;
             const zeroEndBalance = zeroProj?.balanceAtEnd || 0;

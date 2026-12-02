@@ -235,14 +235,20 @@ export async function updateProfile(uid, profileId, data) {
     }, 'updateProfile');
 }
 
+async function deleteRefsInChunks(refs, chunkSize = 450) {
+    for (let i = 0; i < refs.length; i += chunkSize) {
+        const batch = writeBatch(db);
+        refs.slice(i, i + chunkSize).forEach(ref => batch.delete(ref));
+        await batch.commit();
+    }
+}
+
 export async function deleteProfileDoc(uid, profileId) {
     return dbCall(async () => {
         // Firestore does not cascade — remove the history subcollection before the profile doc.
         const histSnap = await getDocs(profileHistoryCollection(uid, profileId));
         if (!histSnap.empty) {
-            const batch = writeBatch(db);
-            histSnap.docs.forEach(d => batch.delete(d.ref));
-            await batch.commit();
+            await deleteRefsInChunks(histSnap.docs.map(d => d.ref));
         }
         await deleteDoc(profileRef(uid, profileId));
     }, 'deleteProfileDoc');
@@ -268,9 +274,7 @@ export async function appendProfileHistory(uid, profileId, entry, limit = null) 
                 const ordered = snap.docs
                     .map(d => ({ ref: d.ref, createdAt: d.data().createdAt || 0 }))
                     .sort((a, b) => b.createdAt - a.createdAt); // newest first
-                const batch = writeBatch(db);
-                ordered.slice(limit).forEach(d => batch.delete(d.ref));
-                await batch.commit();
+                await deleteRefsInChunks(ordered.slice(limit).map(d => d.ref));
             }
         }
 

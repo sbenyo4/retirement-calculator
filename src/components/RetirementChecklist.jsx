@@ -2488,16 +2488,15 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
     };
 
     const toggleChecked = (key) => {
-                setCheckedItems(prev => {
-                    const next = new Set(prev);
-                    next.has(key) ? next.delete(key) : next.add(key);
-                    if (uidRef.current) {
-                        setChecklistState(uidRef.current, { checkedItems: [...next] }).catch(err =>
-                            console.error('[Checklist checked save]', err)
-                        );
-                    }
-                    return next;
-                });
+        const next = new Set(checkedItems);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        setCheckedItems(next);
+        if (uidRef.current) {
+            setChecklistState(uidRef.current, { checkedItems: [...next] }).catch(err =>
+                console.error('[Checklist checked save]', err)
+            );
+        }
     };
 
             // Total / done counts for progress bar

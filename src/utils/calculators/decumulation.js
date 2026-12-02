@@ -580,8 +580,18 @@ export function calculateDecumulation({
         const hasAdjustments = activeExpenseAdjustment !== 0 || activeIncomeAdjustment !== 0 || monthAdditionalIncome > 0;
 
         if (withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY && enableBuckets && !hasAdjustments) {
-            // Interest-only in bucket mode with no external adjustments: draw exactly positive interest earned.
+            // Interest-only in bucket mode with no external adjustments: draw exactly positive interest earned
+            // and derive exact net from the drawn bucket(s) using per-bucket effective tax rates.
             grossWithdrawal = Math.max(0, effectiveInterest);
+            if (drawSafeFirst) {
+                const fromSafe = Math.min(safeBalance, grossWithdrawal);
+                const fromSurplus = Math.max(0, grossWithdrawal - fromSafe);
+                netWithdrawal = fromSafe * (1 - safeEffTaxRate) + fromSurplus * (1 - surplusEffTaxRate);
+            } else {
+                const fromSurplus = Math.min(surplusBalance, grossWithdrawal);
+                const fromSafe = Math.max(0, grossWithdrawal - fromSurplus);
+                netWithdrawal = fromSurplus * (1 - surplusEffTaxRate) + fromSafe * (1 - safeEffTaxRate);
+            }
         } else if (withdrawalStrategy === WITHDRAWAL_STRATEGIES.VPW && !hasAdjustments) {
             // VPW withdraws 1 / monthsRemaining GROSS and derives exact net from the drawn balance/bucket(s),
             // avoiding gross-up overshoot on the final month.

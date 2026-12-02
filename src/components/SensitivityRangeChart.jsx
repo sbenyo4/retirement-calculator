@@ -16,7 +16,7 @@ import ChartDataLabels from 'chartjs-plugin-datalabels';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { applyChartScenarioInput, calculateChartScenarioProjection } from '../utils/chartScenarioInputs';
 import { findGoalSeekResultForTargetEndBalance } from '../utils/calculators/goalSeek';
-import { X, Sparkles, Loader2, ChevronDown, ChevronUp, AlertCircle, WifiOff, KeyRound, CreditCard, FileX } from 'lucide-react';
+import { X, Sparkles, Loader2, ChevronDown, ChevronUp, AlertCircle, WifiOff, KeyRound, CreditCard, FileX, BarChart3 } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
 import { getRangeAIInsights, getGlobalRangeAIInsights, classifyAiError } from '../utils/ai-insights';
 import { formatCurrency } from '../utils/formatters';
@@ -144,7 +144,7 @@ export function SensitivityRangeButton({ onClick, t }) {
             title={t('sensitivityRangeBtn') || 'Range'}
             className="px-2 md:px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-medium rounded-lg transition-all flex items-center gap-1 md:gap-1.5 shadow-lg"
         >
-            <span>📊</span>
+            <BarChart3 size={14} />
             <span className="hidden md:inline">{t('sensitivityRangeBtn') || 'Range'}</span>
         </button>
     );
@@ -759,7 +759,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                     {/* Title row with buttons */}
                     <div className="flex items-center justify-between">
                         <h2 className={`text-lg font-semibold ${titleColor} flex items-center gap-2`}>
-                            <span>📊</span>
+                            <BarChart3 size={18} className="text-emerald-500 shrink-0" />
                             <span>{t('sensitivityRangeChart') || 'Sensitivity Range Chart'}</span>
                         </h2>
                         <div className="flex items-center gap-2">

@@ -201,6 +201,7 @@ export function ChatWidget({ inputs, results, language, aiProvider, aiModel, api
         try {
             const systemPrompt = buildChatSystemPrompt(inputs, results, language);
             const reply = await getChatResponse(newMessages, systemPrompt, aiProvider, aiModel, apiKeyOverride, { signal: controller.signal });
+            if (controller.signal.aborted) return;
 
             // Parse reminder action if present
             const reminderMatch = reply.match(/%%REMINDER%%([\s\S]*?)%%ENDREMINDER%%/);
@@ -238,7 +239,7 @@ export function ChatWidget({ inputs, results, language, aiProvider, aiModel, api
                 reminder: createdReminder,
             }]);
         } catch (err) {
-            if (err.name !== 'AbortError') {
+            if (err.name !== 'AbortError' && !controller.signal.aborted) {
                 console.error('[Chat error]', err, err?.status, err?.error);
                 const msg = (err?.message || '').toLowerCase();
                 const status = err?.status;
@@ -251,7 +252,9 @@ export function ChatWidget({ inputs, results, language, aiProvider, aiModel, api
                 setError({ type: errType, raw: err?.message || '' });
             }
         } finally {
-            setLoading(false);
+            if (abortRef.current === controller) {
+                setLoading(false);
+            }
         }
     }, [input, messages, loading, inputs, results, language, aiProvider, aiModel, apiKeyOverride]);
 

@@ -2202,10 +2202,10 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
         <>
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4" dir={language === 'he' ? 'rtl' : 'ltr'}>
                 {/* Backdrop */}
-                <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+                <div className="absolute inset-0 bg-black/55 backdrop-blur-sm" onClick={onClose} />
 
                 {/* Modal */}
-                <div className={`relative w-full max-w-5xl max-h-[90vh] flex flex-col rounded-2xl shadow-2xl ${isLight ? 'bg-white' : ''} ring-1 ${isLight ? 'ring-gray-300' : 'ring-white/30'}`} style={{ ...dragStyle, overflow: 'hidden' }}>
+                <div className={`relative w-full max-w-5xl max-h-[90vh] flex flex-col rounded-2xl shadow-2xl ${isLight ? 'bg-white ring-1 ring-slate-200' : 'ring-1 ring-white/15'}`} style={{ ...dragStyle, overflow: 'hidden' }}>
                     {!isLight && (
                         <>
                             <div className="absolute inset-0 bg-gradient-to-br from-gray-900 to-blue-900" />

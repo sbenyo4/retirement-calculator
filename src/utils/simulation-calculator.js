@@ -40,12 +40,12 @@ function generateYearlyReturns(meanReturn, volatility, years) {
     return returns;
 }
 
-const shiftRatesMap = (rates, delta, floor = -Infinity) => {
+const shiftRatesMap = (rates, delta, floor = -Infinity, ceiling = Infinity) => {
     if (!rates || typeof rates !== 'object') return rates;
     const shifted = {};
     for (const [year, val] of Object.entries(rates)) {
         const parsed = parseFloat(val);
-        if (!isNaN(parsed)) shifted[year] = Math.max(floor, parsed + delta);
+        if (!isNaN(parsed)) shifted[year] = Math.min(ceiling, Math.max(floor, parsed + delta));
     }
     return shifted;
 };
@@ -80,17 +80,17 @@ export function calculateSimulation(inputs, type) {
     if (type === SIMULATION_TYPES.OPTIMISTIC) {
         const optimisticInputs = {
             ...baseInputs,
-            annualReturnRate: baseInputs.annualReturnRate + 1.5,
+            annualReturnRate: Math.min(100, baseInputs.annualReturnRate + 1.5),
         };
         if (baseInputs.variableRatesEnabled) {
-            optimisticInputs.variableRates = shiftRatesMap(baseInputs.variableRates, 1.5);
+            optimisticInputs.variableRates = shiftRatesMap(baseInputs.variableRates, 1.5, -Infinity, 100);
         }
         if (baseInputs.enableBuckets) {
-            optimisticInputs.bucketSafeRate = (parseFloat(baseInputs.bucketSafeRate) || 0) + 1.5;
-            optimisticInputs.bucketSurplusRate = (parseFloat(baseInputs.bucketSurplusRate) || 0) + 1.5;
+            optimisticInputs.bucketSafeRate = Math.min(100, (parseFloat(baseInputs.bucketSafeRate) || 0) + 1.5);
+            optimisticInputs.bucketSurplusRate = Math.min(100, (parseFloat(baseInputs.bucketSurplusRate) || 0) + 1.5);
             if (baseInputs.variableRatesEnabled) {
-                optimisticInputs.safeVariableRates = shiftRatesMap(baseInputs.safeVariableRates, 1.5);
-                optimisticInputs.surplusVariableRates = shiftRatesMap(baseInputs.surplusVariableRates, 1.5);
+                optimisticInputs.safeVariableRates = shiftRatesMap(baseInputs.safeVariableRates, 1.5, -Infinity, 100);
+                optimisticInputs.surplusVariableRates = shiftRatesMap(baseInputs.surplusVariableRates, 1.5, -Infinity, 100);
             }
         }
         const result = calculateRetirementProjection(optimisticInputs);
@@ -198,6 +198,8 @@ export function calculateSimulation(inputs, type) {
             balanceAtRetirement: median.balanceAtRetirement,
             ranOutAtAge: median.ranOutAtAge,
             surplus: median.surplus ?? baseResult.surplus,
+            requiredCapitalAtRetirement: median.requiredCapitalAtRetirement ?? baseResult.requiredCapitalAtRetirement,
+            maxSustainableNetWithdrawal: median.maxSustainableNetWithdrawal ?? baseResult.maxSustainableNetWithdrawal,
             initialGrossWithdrawal: median.initialGrossWithdrawal,
             initialNetWithdrawal: median.initialNetWithdrawal,
             averageGrossWithdrawal: median.averageGrossWithdrawal ?? baseResult.averageGrossWithdrawal,

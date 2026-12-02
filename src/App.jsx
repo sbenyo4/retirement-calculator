@@ -819,6 +819,7 @@ function MainApp() {
     try {
       const { calculateRetirementWithAI } = await import('./utils/ai-calculator');
       const result = await calculateRetirementWithAI(inputs, settings.aiProvider, settings.aiModel, settings.apiKeyOverride, results, t, { signal: controller.signal });
+      if (controller.signal.aborted) return;
 
       // Record successful call
       recordCall(settings.aiProvider, settings.aiModel);
@@ -826,15 +827,23 @@ function MainApp() {
       setAiResults(result);
       setAiInputsChanged(false);
     } catch (error) {
-      if (error.name === 'AbortError') return;
+      if (error.name === 'AbortError' || controller.signal.aborted) return;
       console.error("AI Error:", error);
       const message = error.message || '';
       const isRawJsonParseError = /Expected .+ in JSON at position|JSON\.parse|malformed JSON/i.test(message);
       setAiError(isRawJsonParseError ? t('errorJsonParse') : (message || t('unknownError')));
     } finally {
-      setAiLoading(false);
+      if (aiAbortRef.current === controller) {
+        setAiLoading(false);
+      }
     }
   }, [checkRateLimit, formatLimitMessage, inputs, settings.aiProvider, settings.aiModel, settings.apiKeyOverride, results, recordCall, t]);
+
+  useEffect(() => {
+    return () => {
+      aiAbortRef.current?.abort();
+    };
+  }, []);
 
   const toggleLanguage = () => {
     setLanguage(prev => prev === 'en' ? 'he' : 'en');

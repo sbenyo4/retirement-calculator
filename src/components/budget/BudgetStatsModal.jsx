@@ -108,9 +108,12 @@ export function BudgetStatsModal({
 
     // ── Helper: compute per-category totals for a given year index ──
     const computeCatTotals = useCallback((yi) => {
-        const { yearsToRet } = yearGeom;
+        const { yearsToRet, ages } = yearGeom;
         const currentYear = new Date().getFullYear();
-        const targetYear = currentYear + yearsToRet + yi;
+        const curAge = parseFloat(inputs.currentAge) || 30;
+        const targetYear = ages[yi] != null
+            ? currentYear + Math.round(ages[yi] - curAge)
+            : Math.round(currentYear + yearsToRet + yi);
         const yearsFromNow = yearsToRet + yi;
         const inflFactor   = localShowInflation ? Math.pow(1 + inflationRate, yearsFromNow) : 1;
 
@@ -150,7 +153,7 @@ export function BudgetStatsModal({
 
             return { cat, total: Math.round(total + retDelta), color: CAT_COLORS[i] };
         }).filter(c => c.total > 0);
-    }, [yearGeom, getResolvedItemsForYear, items, localShowInflation, inflationRate, retirementAdj, retirementModeByYear, defaultRetirementModeStartYear, retirementEndYear]);
+    }, [yearGeom, inputs.currentAge, getResolvedItemsForYear, items, localShowInflation, inflationRate, retirementAdj, retirementModeByYear, defaultRetirementModeStartYear, retirementEndYear]);
 
     // ── Default pie year: current age if already retired, else retirement start ──
     const defaultYearIdx = useMemo(() => {

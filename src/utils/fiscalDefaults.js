@@ -347,6 +347,18 @@ export function validateFiscalParameters(fiscalData) {
         allErrors.push('Pension exemption: invalid monthly cap or qualifying pension cap');
     }
 
+    const rawCredit = fiscalData.taxCreditPoints || DEFAULT_TAX_CREDIT_POINTS;
+    const creditValue = Number(rawCredit.valuePerPointMonthly);
+    const creditPoints = Number(rawCredit.defaultPoints);
+    const validTaxCreditPoints = {
+        valuePerPointMonthly: Number.isFinite(creditValue) && creditValue > 0
+            ? creditValue
+            : DEFAULT_TAX_CREDIT_POINTS.valuePerPointMonthly,
+        defaultPoints: Number.isFinite(creditPoints) && creditPoints >= 0
+            ? creditPoints
+            : DEFAULT_TAX_CREDIT_POINTS.defaultPoints,
+    };
+
     const isValid = allErrors.length === 0;
 
     return {
@@ -360,7 +372,8 @@ export function validateFiscalParameters(fiscalData) {
                 rate: exemptionRate,
                 maxMonthly: exemptionMonthly,
                 maxQualifiedIncome: exemptionQualified
-            }
+            },
+            taxCreditPoints: validTaxCreditPoints
         } : null
     };
 }

@@ -60,13 +60,13 @@ export function AmortizationTableModal({ isOpen, onClose, history, t, language }
     });
 
     // Theme-aware styling
-    const modalBg = theme === 'light' ? 'bg-white' : 'bg-gray-900';
-    const borderColor = theme === 'light' ? 'border-gray-300' : 'border-gray-700';
-    const headerBorder = theme === 'light' ? 'border-gray-200' : 'border-gray-700';
-    const textColor = theme === 'light' ? 'text-gray-800' : 'text-gray-100';
-    const subTextColor = theme === 'light' ? 'text-gray-600' : 'text-gray-400';
-    const tableBg = theme === 'light' ? 'bg-white' : 'bg-gray-800';
-    const tableHeaderBg = theme === 'light' ? 'bg-gray-50' : 'bg-gray-700';
+    const modalBg = theme === 'light' ? 'bg-white' : 'bg-gradient-to-br from-gray-900 to-blue-950';
+    const borderColor = theme === 'light' ? 'border-slate-200' : 'border-white/15';
+    const headerBorder = theme === 'light' ? 'border-slate-200' : 'border-white/10';
+    const textColor = theme === 'light' ? 'text-slate-800' : 'text-white';
+    const subTextColor = theme === 'light' ? 'text-slate-500' : 'text-gray-400';
+    const tableBg = theme === 'light' ? 'bg-white' : 'bg-slate-900/60';
+    const tableHeaderBg = theme === 'light' ? 'bg-slate-50' : 'bg-slate-800/95';
 
     // Dynamic color classes based on theme
     const balanceColor = (isNegative) => {
@@ -88,7 +88,7 @@ export function AmortizationTableModal({ isOpen, onClose, history, t, language }
         <div className="fixed inset-0 flex items-center justify-center p-4" style={overlayStyle} dir={language === 'he' ? 'rtl' : 'ltr'}>
             {/* Backdrop */}
             <div
-                className="absolute inset-0 backdrop-blur-md bg-black/50"
+                className="absolute inset-0 backdrop-blur-sm bg-black/55"
                 onClick={onClose}
             />
 
@@ -96,8 +96,9 @@ export function AmortizationTableModal({ isOpen, onClose, history, t, language }
             <div data-draggable-modal style={dragStyle} className={`relative ${modalBg} border ${borderColor} rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden`}>
                 {/* Header */}
                 <div onMouseDown={onDragMouseDown} className={`flex items-center justify-between p-4 border-b cursor-grab active:cursor-grabbing select-none ${headerBorder}`}>
-                    <h2 className={`text-lg font-bold ${textColor}`}>
-                        📊 {t('showYearlyProgress') || 'Year-by-Year Progress'}
+                    <h2 className={`text-lg font-bold flex items-center gap-2 ${textColor}`}>
+                        <Table size={18} className="text-blue-500 shrink-0" />
+                        <span>{t('showYearlyProgress') || 'Year-by-Year Progress'}</span>
                     </h2>
                     <button
                         onClick={onClose}

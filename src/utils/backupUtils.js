@@ -55,23 +55,23 @@ export async function exportFullAccountBackup(uid, currentInputs = null) {
         smartAlerts,
         tripPlans,
     ] = await Promise.all([
-        getProfiles(uid).catch(() => []),
-        getUserSettings(uid).catch(() => null),
-        getPensionSources(uid).catch(() => null),
-        getBudgetItems(uid).catch(() => null),
-        getBudgetAiInsight(uid).catch(() => null),
-        getChecklistState(uid).catch(() => null),
-        getChecklistOverview(uid).catch(() => null),
-        getGeneralReminders(uid).catch(() => null),
-        getDismissedReminders(uid).catch(() => []),
-        getSmartAlerts(uid).catch(() => null),
-        getTripPlans(uid).catch(() => []),
+        getProfiles(uid),
+        getUserSettings(uid),
+        getPensionSources(uid),
+        getBudgetItems(uid),
+        getBudgetAiInsight(uid),
+        getChecklistState(uid),
+        getChecklistOverview(uid),
+        getGeneralReminders(uid),
+        getDismissedReminders(uid),
+        getSmartAlerts(uid),
+        getTripPlans(uid),
     ]);
 
     // Fetch each profile's change history in parallel
     const profilesWithHistory = await Promise.all(
         (profiles || []).map(async (p) => {
-            const history = await getProfileHistory(uid, p.id).catch(() => []);
+            const history = await getProfileHistory(uid, p.id);
             return {
                 id: p.id,
                 name: p.name,

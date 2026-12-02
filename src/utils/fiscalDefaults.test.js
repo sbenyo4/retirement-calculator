@@ -30,10 +30,15 @@ describe('2026 fiscal defaults', () => {
         });
     });
 
-    it('validates the combined defaults with the qualifying pension exemption', () => {
-        const result = validateFiscalParameters(DEFAULT_FISCAL_PARAMETERS);
+    it('validates the combined defaults with the qualifying pension exemption and preserves taxCreditPoints', () => {
+        const customCredit = { valuePerPointMonthly: 250, defaultPoints: 2.75 };
+        const result = validateFiscalParameters({
+            ...DEFAULT_FISCAL_PARAMETERS,
+            taxCreditPoints: customCredit,
+        });
 
         expect(result.isValid).toBe(true);
         expect(result.correctedData.pensionExemption).toEqual(DEFAULT_PENSION_EXEMPTION);
+        expect(result.correctedData.taxCreditPoints).toEqual(customCredit);
     });
 });

@@ -569,10 +569,10 @@ export default function ProfileHistoryModal({
         }`;
 
     return createPortal(
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100000] p-4">
+        <div className="fixed inset-0 bg-black/55 backdrop-blur-sm flex items-center justify-center z-[100000] p-4">
             <div
                 data-draggable-modal
-                className={`relative w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-gray-300 text-gray-900' : 'ring-1 ring-white/30 text-white'
+                className={`relative w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-slate-200 text-gray-900' : 'ring-1 ring-white/15 text-white'
                     }`}
                 dir={he ? 'rtl' : 'ltr'}
                 style={dragStyle}

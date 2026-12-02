@@ -179,9 +179,9 @@ export default function AddEventModal({
     };
 
     return createPortal(
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[99999] p-4" dir={language === 'he' ? 'rtl' : 'ltr'} onClick={onCancel}>
+        <div className="fixed inset-0 bg-black/55 backdrop-blur-sm flex items-center justify-center z-[99999] p-4" dir={language === 'he' ? 'rtl' : 'ltr'} onClick={onCancel}>
             <div
-                className={`rounded-2xl w-full max-w-lg h-[min(600px,90vh)] shadow-xl flex flex-col relative overflow-hidden ${isLight ? 'bg-white ring-1 ring-gray-300' : 'ring-1 ring-white/30'}`}
+                className={`rounded-2xl w-full max-w-lg h-[min(600px,90vh)] shadow-2xl flex flex-col relative overflow-hidden ${isLight ? 'bg-white ring-1 ring-slate-200' : 'ring-1 ring-white/15'}`}
                 onClick={(e) => e.stopPropagation()}
                 style={dragStyle}
             >

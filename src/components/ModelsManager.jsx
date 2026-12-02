@@ -319,6 +319,7 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
                 }
             });
 
+            if (controller.signal.aborted) return;
             const comparison = compareModels(validFetched, currentConfig);
             setResults(comparison);
             
@@ -344,10 +345,12 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
             });
             setSelectedModels(initialSelection);
         } catch (err) {
-            if (err.name === 'AbortError') return;
+            if (err.name === 'AbortError' || controller.signal.aborted) return;
             setError(err.message);
         } finally {
-            setLoading(false);
+            if (abortRef.current === controller) {
+                setLoading(false);
+            }
         }
     };
 
@@ -496,17 +499,17 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
 
     return createPortal(
         <>
-        <div className={`fixed inset-0 z-40 ${isLight ? 'bg-black/50' : 'bg-black/70'}`} onClick={onClose} />
+        <div className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm" onClick={onClose} />
         <div
             ref={modalRef}
             style={modalStyle}
             dir={language === 'he' ? 'rtl' : 'ltr'}
-            className={`w-full max-w-3xl max-h-[85vh] flex flex-col rounded-2xl overflow-hidden shadow-2xl ${isLight ? 'bg-white' : 'bg-gray-900 border border-white/20'}`}
+            className={`w-full max-w-3xl max-h-[85vh] flex flex-col rounded-2xl overflow-hidden shadow-2xl ${isLight ? 'bg-white ring-1 ring-slate-200' : 'bg-gradient-to-br from-gray-900 to-blue-950 ring-1 ring-white/15'}`}
         >
                 {/* Header - draggable */}
                 <div
                     onMouseDown={handleDragStart}
-                    className={`p-4 border-b flex-shrink-0 cursor-grab active:cursor-grabbing select-none ${isLight ? 'bg-white border-gray-200' : 'bg-gray-900 border-white/20'}`}
+                    className={`p-4 border-b flex-shrink-0 cursor-grab active:cursor-grabbing select-none ${isLight ? 'bg-white border-slate-200' : 'bg-white/5 border-white/10'}`}
                 >
                     <div className="flex items-center justify-between">
                         <h2 className={`text-xl font-bold ${isLight ? 'text-gray-900' : 'text-white'}`}>

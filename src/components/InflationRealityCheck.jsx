@@ -74,7 +74,7 @@ export function InflationModal({ isOpen, onClose, t, language }) {
                 <div onMouseDown={onDragMouseDown} className={`flex items-center justify-between p-4 border-b shrink-0 relative z-10 cursor-grab active:cursor-grabbing select-none ${isLight ? 'border-slate-300' : 'border-white/10'}`}>
                     <div>
                         <h2 className="text-xl font-bold flex items-center gap-2">
-                            <span>🚀</span>
+                            <Rocket size={18} className="text-purple-500 shrink-0" />
                             {t('inflationRealityCheckTitle')}
                         </h2>
                         <p className={`text-sm ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>

@@ -3,7 +3,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useDraggable } from '../hooks/useDraggable';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { applyChartScenarioInput } from '../utils/chartScenarioInputs';
-import { X, ExternalLink, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, RotateCcw, BarChart3, ShieldCheck, Gem } from 'lucide-react';
+import { X, ExternalLink, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, RotateCcw, BarChart3, ShieldCheck, Gem, Flame } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
 export function SensitivityHeatmapButton({ onClick, t }) {
@@ -16,7 +16,7 @@ export function SensitivityHeatmapButton({ onClick, t }) {
             title={t('sensitivityHeatmapBtn') || 'Heatmap'}
             className={`flex items-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border ${isLight ? 'bg-orange-100 border-orange-300 text-orange-800 hover:bg-orange-200' : 'bg-gradient-to-r from-orange-500/20 to-red-500/20 border-orange-500/30 text-orange-200 hover:from-orange-500/30 hover:to-red-500/30'}`}
         >
-            <span>🔥</span>
+            <Flame size={14} className="text-orange-500" />
             <span className="hidden md:inline">{t('sensitivityHeatmapBtn') || 'Heatmap'}</span>
         </button>
     );
@@ -76,7 +76,7 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
                 <div onMouseDown={onDragMouseDown} className={`flex items-center justify-between p-3 border-b shrink-0 relative z-10 cursor-grab active:cursor-grabbing select-none ${isLight ? 'border-slate-300' : 'border-white/10'}`}>
                     <div>
                         <h2 className="text-lg font-bold flex items-center gap-2">
-                            <span>🔥</span>
+                            <Flame size={18} className="text-orange-500 shrink-0" />
                             {t('sensitivityHeatmap')}
                             {sourceName && (
                                 <span className={`text-sm font-normal mx-2 ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
