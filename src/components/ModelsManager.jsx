@@ -62,6 +62,7 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
         setBackupPin('');
         setPendingImportBytes(null);
     };
+    const backupMsgTimerRef = useRef(null);
 
     const runRestoreBackup = async (parsed) => {
         if (!parsed || typeof parsed !== 'object' || (!Array.isArray(parsed.profiles) && !parsed.activeInputs && !parsed.settings && !parsed.pensionSources && !parsed.budgetItems)) {
@@ -90,7 +91,8 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
                 : (extraCount > 0
                     ? `Restored ${importedProfiles} profiles + ${extraCount} app sections!`
                     : `Imported ${importedProfiles} profiles!`));
-            setTimeout(() => setBackupMsg(''), 4500);
+            clearTimeout(backupMsgTimerRef.current);
+            backupMsgTimerRef.current = setTimeout(() => setBackupMsg(''), 4500);
         } catch (err) {
             setBackupError(err?.message || (language === 'he' ? 'שגיאה בייבוא הקובץ' : 'Import failed'));
         } finally {
@@ -162,7 +164,8 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
                 setBackupMsg(language === 'he'
                     ? `יוצא גיבוי מלא מוצפן ומכווץ (${sizeKb} KB, ${payload.profiles?.length || 0} פרופילים)`
                     : `Encrypted & compressed backup exported (${sizeKb} KB, ${payload.profiles?.length || 0} profiles)`);
-                setTimeout(() => setBackupMsg(''), 4500);
+                clearTimeout(backupMsgTimerRef.current);
+            backupMsgTimerRef.current = setTimeout(() => setBackupMsg(''), 4500);
             } else if (backupPinMode === 'import' && pendingImportBytes) {
                 let parsed;
                 try {
@@ -274,7 +277,10 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
     }, []);
 
     useEffect(() => {
-        return () => { abortRef.current?.abort(); };
+        return () => {
+            abortRef.current?.abort();
+            clearTimeout(backupMsgTimerRef.current);
+        };
     }, []);
 
     const handleRefresh = async () => {

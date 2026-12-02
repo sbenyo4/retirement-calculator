@@ -1,5 +1,7 @@
 const PIN_PATTERN = /^\d{4,8}$/;
 const PIN_HASH_ITERATIONS = 210_000;
+const MIN_PIN_ITERATIONS = 100_000;
+const MAX_PIN_ITERATIONS = 1_000_000;
 const PIN_HASH_BYTES = 32;
 const PIN_SALT_BYTES = 16;
 
@@ -79,10 +81,18 @@ export async function createPinLock(pin) {
 export async function verifyPinLock(pin, pinLock) {
     if (!isValidPin(pin) || !pinLock?.salt || !pinLock?.hash) return false;
 
-    const salt = fromBase64(pinLock.salt);
-    const expectedHash = fromBase64(pinLock.hash);
-    const iterations = Number(pinLock.iterations) || PIN_HASH_ITERATIONS;
-    const actualHash = await derivePinHash(pin, salt, iterations);
+    const iterations = pinLock.iterations === undefined ? PIN_HASH_ITERATIONS : Number(pinLock.iterations);
+    if (!Number.isInteger(iterations) || iterations < MIN_PIN_ITERATIONS || iterations > MAX_PIN_ITERATIONS) {
+        return false;
+    }
 
-    return equalBytes(actualHash, expectedHash);
+    try {
+        const salt = fromBase64(pinLock.salt);
+        const expectedHash = fromBase64(pinLock.hash);
+        if (salt.length === 0 || expectedHash.length !== PIN_HASH_BYTES) return false;
+        const actualHash = await derivePinHash(pin, salt, iterations);
+        return equalBytes(actualHash, expectedHash);
+    } catch {
+        return false;
+    }
 }

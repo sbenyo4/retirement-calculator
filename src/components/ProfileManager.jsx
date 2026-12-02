@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
 import { Save, Trash2, Upload, RotateCcw, Pencil, Check, X, History } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
@@ -16,6 +16,13 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
     const [isRenaming, setIsRenaming] = useState(false);
     const [renameInput, setRenameInput] = useState('');
     const [confirmState, setConfirmState] = useState(null);
+    const msgTimerRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            clearTimeout(msgTimerRef.current);
+        };
+    }, []);
 
     // Sync selectedProfileId with lastLoadedProfileId on mount/change
     useEffect(() => {
@@ -362,7 +369,8 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
 
     const showMessage = (msg) => {
         setSaveMessage(msg);
-        setTimeout(() => setSaveMessage(''), 2000);
+        clearTimeout(msgTimerRef.current);
+        msgTimerRef.current = setTimeout(() => setSaveMessage(''), 2000);
     };
 
     const deleteProfile = (id) => {

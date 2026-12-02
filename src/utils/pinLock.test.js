@@ -18,4 +18,10 @@ describe('PIN lock', () => {
         await expect(verifyPinLock('4826', lock)).resolves.toBe(true);
         await expect(verifyPinLock('4827', lock)).resolves.toBe(false);
     });
+
+    it('rejects corrupt base64 or out-of-bounds iterations without throwing', async () => {
+        await expect(verifyPinLock('1234', { salt: '!!!not-base64!!!', hash: '@@@', iterations: 210_000 })).resolves.toBe(false);
+        await expect(verifyPinLock('1234', { salt: 'AAAA', hash: 'AAAA', iterations: 10 })).resolves.toBe(false);
+        await expect(verifyPinLock('1234', { salt: 'AAAA', hash: 'AAAA', iterations: 50_000_000 })).resolves.toBe(false);
+    });
 });

@@ -316,7 +316,7 @@ export default function InputForm({
                     <h2 className={`text-sm font-semibold ${headerLabelClass}`}>{t('calculationMode')}</h2>
                 </div>
 
-                <div className={`grid grid-cols-5 gap-2 p-1 rounded-lg ${isLight ? 'bg-slate-200' : 'bg-black/20'}`}>
+                <div className={`grid grid-cols-5 gap-1 p-1 rounded-xl border ${isLight ? 'bg-slate-200/70 border-slate-200/80' : 'bg-black/25 border-white/10'}`}>
                     {[
                         { id: 'mathematical', icon: Calculator, label: t('mathematical') },
                         { id: 'ai', icon: Sparkles, label: t('aiMode') },
@@ -327,15 +327,17 @@ export default function InputForm({
                         <button
                             key={mode.id}
                             onClick={() => setCalculationMode(mode.id)}
-                            className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all ${calculationMode === mode.id
-                                ? 'bg-blue-600 shadow-lg mode-btn-active text-white'
+                            className={`flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-all ${calculationMode === mode.id
+                                ? (isLight
+                                    ? 'bg-white text-blue-600 shadow-sm ring-1 ring-slate-200/80 font-semibold mode-btn-active'
+                                    : 'bg-white/15 text-white shadow-sm ring-1 ring-white/15 font-semibold mode-btn-active')
                                 : (isLight
-                                    ? 'bg-white text-slate-700 shadow-sm hover:bg-slate-50'
-                                    : 'text-gray-400 hover:bg-white/5 hover:text-gray-200')
+                                    ? 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                                    : 'text-slate-400 hover:text-slate-100 hover:bg-white/5')
                                 }`}
                             title={mode.label}
                         >
-                            <mode.icon size={20} />
+                            <mode.icon size={20} className={calculationMode === mode.id && !isLight ? 'text-blue-400' : ''} />
                             <span className="text-xs mt-1 font-medium hidden md:block">{mode.label}</span>
                         </button>
                     ))}
@@ -554,30 +556,38 @@ export default function InputForm({
             </div>
 
             {/* View Toggle (Parameters / Events) */}
-            <div className={`flex p-1 rounded-lg mb-2 ${isLight ? 'bg-gray-100' : 'bg-white/5'}`}>
+            <div className={`flex p-1 gap-1 rounded-xl mb-2 border ${isLight ? 'bg-slate-200/70 border-slate-200/80' : 'bg-black/25 border-white/10'}`}>
                 <button
                     onClick={() => setActiveView('parameters')}
-                    className={`flex-1 flex items-center justify-center gap-2 py-1.5 rounded-md text-xs font-medium transition-all ${activeView === 'parameters'
-                        ? (isLight ? 'bg-white text-blue-600 shadow-sm' : 'bg-blue-600 text-white shadow')
-                        : (isLight ? 'text-gray-500 hover:text-gray-700' : 'text-gray-400 hover:text-gray-200')
+                    className={`flex-1 flex items-center justify-center gap-2 py-1.5 rounded-lg text-xs transition-all ${activeView === 'parameters'
+                        ? (isLight
+                            ? 'bg-white text-blue-600 font-semibold shadow-sm ring-1 ring-slate-200/80'
+                            : 'bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/15')
+                        : (isLight
+                            ? 'font-medium text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                            : 'font-medium text-slate-400 hover:text-slate-100 hover:bg-white/5')
                         }`}
                 >
-                    <Settings size={14} />
+                    <Settings size={14} className={activeView === 'parameters' && !isLight ? 'text-blue-400' : ''} />
                     {t('parameters')}
                 </button>
                 <button
                     onClick={() => setActiveView('events')}
-                    className={`flex-1 flex items-center justify-center gap-2 py-1.5 rounded-md text-xs font-medium transition-all ${activeView === 'events'
-                        ? (isLight ? 'bg-white text-blue-600 shadow-sm' : 'bg-blue-600 text-white shadow')
-                        : (isLight ? 'text-gray-500 hover:text-gray-700' : 'text-gray-400 hover:text-gray-200')
+                    className={`flex-1 flex items-center justify-center gap-2 py-1.5 rounded-lg text-xs transition-all ${activeView === 'events'
+                        ? (isLight
+                            ? 'bg-white text-blue-600 font-semibold shadow-sm ring-1 ring-slate-200/80'
+                            : 'bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/15')
+                        : (isLight
+                            ? 'font-medium text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                            : 'font-medium text-slate-400 hover:text-slate-100 hover:bg-white/5')
                         }`}
                 >
-                    <Calendar size={14} />
+                    <Calendar size={14} className={activeView === 'events' && !isLight ? 'text-blue-400' : ''} />
                     {t ? t('lifeEventsTimeline') || 'Life Events' : 'Life Events'}
                     {inputs.lifeEvents?.length > 0 && (
-                        <span className={`px-1.5 py-0.5 rounded-full text-[9px] ${activeView === 'events'
-                            ? 'bg-white/20 text-current'
-                            : (isLight ? 'bg-gray-200 text-gray-600' : 'bg-gray-700 text-gray-300')
+                        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none tabular-nums ${activeView === 'events'
+                            ? (isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/25 text-blue-300')
+                            : (isLight ? 'bg-slate-300/70 text-slate-700' : 'bg-white/10 text-slate-300')
                             }`}>
                             {inputs.lifeEvents.length}
                         </span>

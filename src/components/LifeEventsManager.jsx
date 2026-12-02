@@ -354,7 +354,7 @@ export default function LifeEventsManager({
                                     <div
                                         key={event.id}
                                         data-event-item
-                                        className={`${classes.container} border ${effectiveEnabled ? classes.border : 'border-gray-600'} rounded-lg px-2 py-1.5 ${!effectiveEnabled ? 'opacity-50' : ''} select-none h-[48px] flex flex-col justify-center`}
+                                        className={`${classes.container} border ${effectiveEnabled ? classes.border : (classes.isLight ? 'border-slate-300' : 'border-gray-600')} rounded-lg px-2 py-1.5 ${!effectiveEnabled ? 'opacity-65' : ''} select-none h-[48px] flex flex-col justify-center`}
                                     >
                                         <div className="flex items-center justify-between gap-2">
                                             <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -368,13 +368,13 @@ export default function LifeEventsManager({
                                                         {event.endDate && <span>{language === 'he' ? '←' : '→'} {formatDate(event.endDate)}</span>}
                                                         {autoDisabled && (
                                                             <span
-                                                                className="px-1 py-0 rounded bg-gray-500/25 text-gray-300 text-[9px] font-medium"
+                                                                className={`px-1.5 py-0.5 rounded text-[9px] font-semibold leading-none ${classes.isLight ? 'bg-slate-200 text-slate-700' : 'bg-gray-500/25 text-gray-300'}`}
                                                                 title={(t && t('pastEventAutoDisabled')) || (language === 'he' ? 'כבוי אוטומטית — תאריך האירוע עבר (ניתן לשנות בהגדרות הכלליות)' : 'Auto-disabled — event date has passed (configurable in General Settings)')}
                                                             >
                                                                 {(t && t('pastEventBadge')) || (language === 'he' ? 'עבר' : 'Past')}
                                                             </span>
                                                         )}
-                                                        <span className="text-yellow-400 font-medium ml-1">
+                                                        <span className={`${classes.isLight ? 'text-amber-600' : 'text-yellow-400'} font-medium tabular-nums ms-1`}>
                                                             {formatAmount(event)}
                                                         </span>
                                                     </div>

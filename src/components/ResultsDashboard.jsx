@@ -898,37 +898,45 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     return (
         <div className="space-y-3 flex flex-col">
             {/* View Toggle */}
-            <div className={`flex p-1 rounded-lg shrink-0 ${isLight ? 'bg-white border border-slate-200' : 'bg-white/5'}`}>
+            <div className={`flex p-1.5 gap-1.5 rounded-xl shrink-0 border ${isLight ? 'bg-slate-200/70 border-slate-200/80' : 'bg-slate-900/50 border-white/10'}`}>
                 <button
                     onClick={() => setActiveTab('numerical')}
-                    className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-md text-sm font-medium transition-all ${activeTab === 'numerical'
-                        ? 'bg-blue-600 text-white shadow-md'
-                        : (isLight ? 'text-slate-500 hover:bg-slate-100' : 'text-gray-400 hover:bg-white/5 hover:text-gray-200')
+                    className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-[15px] transition-all ${activeTab === 'numerical'
+                        ? (isLight
+                            ? 'bg-white text-blue-600 font-semibold shadow-sm ring-1 ring-slate-200/80'
+                            : 'bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/15')
+                        : (isLight
+                            ? 'font-medium text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                            : 'font-medium text-slate-400 hover:text-slate-100 hover:bg-white/5')
                         }`}
                 >
-                    <LayoutDashboard size={16} />
+                    <LayoutDashboard size={18} className={activeTab === 'numerical' && !isLight ? 'text-blue-400' : ''} />
                     {t('numericalResults') || 'Numerical Results'}
                 </button>
                 <button
                     onClick={() => setActiveTab('insights')}
-                    className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-md text-sm font-medium transition-all ${activeTab === 'insights'
-                        ? 'bg-purple-600 text-white shadow-md'
+                    className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-[15px] transition-all ${activeTab === 'insights'
+                        ? (isLight
+                            ? 'bg-white text-purple-600 font-semibold shadow-sm ring-1 ring-slate-200/80'
+                            : 'bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/15')
                         : aiInsightsData?.readinessScore != null
-                            ? (isLight ? 'text-slate-500 bg-purple-50 hover:bg-purple-100' : 'text-gray-400 bg-purple-500/10 hover:bg-purple-500/20 hover:text-gray-200')
-                            : (isLight ? 'text-slate-500 hover:bg-slate-100' : 'text-gray-400 hover:bg-white/5 hover:text-gray-200')
+                            ? (isLight
+                                ? 'font-medium text-purple-700/80 hover:text-purple-900 hover:bg-white/60'
+                                : 'font-medium text-purple-300/80 hover:text-purple-200 hover:bg-white/5')
+                            : (isLight
+                                ? 'font-medium text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                                : 'font-medium text-slate-400 hover:text-slate-100 hover:bg-white/5')
                         }`}
                 >
-                    <BrainCircuit size={16} />
+                    <BrainCircuit size={18} className={activeTab === 'insights' && !isLight ? 'text-purple-400' : ''} />
                     {t('aiInsights') || 'AI Insights'}
                     {aiInsightsData?.readinessScore != null && (
-                        <span className={`text-xs font-bold px-1.5 py-0.5 rounded-full leading-none ${
-                            activeTab === 'insights'
-                                ? 'bg-white/20 text-white'
-                                : aiInsightsData.readinessScore > 75
-                                    ? (isLight ? 'bg-green-100 text-green-700' : 'bg-green-500/20 text-green-400')
-                                    : aiInsightsData.readinessScore > 50
-                                        ? (isLight ? 'bg-yellow-100 text-yellow-700' : 'bg-yellow-500/20 text-yellow-400')
-                                        : (isLight ? 'bg-red-100 text-red-700' : 'bg-red-500/20 text-red-400')
+                        <span className={`text-xs font-bold px-1.5 py-0.5 rounded-full leading-none tabular-nums ${
+                            aiInsightsData.readinessScore > 75
+                                ? (isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300')
+                                : aiInsightsData.readinessScore > 50
+                                    ? (isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/20 text-amber-300')
+                                    : (isLight ? 'bg-rose-100 text-rose-700' : 'bg-rose-500/20 text-rose-300')
                         }`}>
                             {aiInsightsData.readinessScore}
                         </span>
@@ -936,12 +944,16 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 </button>
                 <button
                     onClick={() => setActiveTab('budget')}
-                    className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-md text-sm font-medium transition-all ${activeTab === 'budget'
-                        ? 'bg-emerald-600 text-white shadow-md'
-                        : (isLight ? 'text-slate-500 hover:bg-slate-100' : 'text-gray-400 hover:bg-white/5 hover:text-gray-200')
+                    className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-[15px] transition-all ${activeTab === 'budget'
+                        ? (isLight
+                            ? 'bg-white text-emerald-600 font-semibold shadow-sm ring-1 ring-slate-200/80'
+                            : 'bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/15')
+                        : (isLight
+                            ? 'font-medium text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                            : 'font-medium text-slate-400 hover:text-slate-100 hover:bg-white/5')
                         }`}
                 >
-                    <Wallet size={16} />
+                    <Wallet size={18} className={activeTab === 'budget' && !isLight ? 'text-emerald-400' : ''} />
                     {t('budget') || 'Budget'}
                 </button>
             </div>

@@ -11,6 +11,7 @@ import {
 } from 'chart.js';
 import ChartDataLabels from 'chartjs-plugin-datalabels';
 import { useDraggable } from '../hooks/useDraggable';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useTheme } from '../contexts/ThemeContext';
 import { formatCurrency as formatCurrencyUtil } from '../utils/formatters';
 import {
@@ -1767,12 +1768,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
     };
 
     // Lock body scroll when modal is open
-    useEffect(() => {
-        document.body.style.overflow = 'hidden';
-        return () => {
-            document.body.style.overflow = 'unset';
-        };
-    }, []);
+    useBodyScrollLock(true);
 
     // Monthly expenses - use average from results (considers life events) if available
     // Falls back to initial value if no results yet

@@ -109,7 +109,7 @@ export const generateInsightPrompt = (inputs, results, language) => {
     // Handle Variable Rates
     let returnRateText = `${inputs.annualReturnRate}%`;
     if (inputs.variableRatesEnabled && inputs.variableRates) {
-        const rates = Object.values(inputs.variableRates);
+        const rates = Object.values(inputs.variableRates).map(v => parseFloat(v)).filter(Number.isFinite);
         if (rates.length > 0) {
             const avgRate = (rates.reduce((a, b) => a + b, 0) / rates.length).toFixed(1);
             returnRateText = `Variable Rates Active (Avg: ${avgRate}%, Range: ${Math.min(...rates)}% - ${Math.max(...rates)}%)`;
@@ -160,8 +160,8 @@ export const generateInsightPrompt = (inputs, results, language) => {
             }
         }
         if (inputs.variableRatesEnabled) {
-            const safeRates = Object.values(inputs.safeVariableRates || {});
-            const surplusRates = Object.values(inputs.surplusVariableRates || {});
+            const safeRates = Object.values(inputs.safeVariableRates || {}).map(v => parseFloat(v)).filter(Number.isFinite);
+            const surplusRates = Object.values(inputs.surplusVariableRates || {}).map(v => parseFloat(v)).filter(Number.isFinite);
             if (safeRates.length > 0) {
                 const avgSafe = (safeRates.reduce((a, b) => a + b, 0) / safeRates.length).toFixed(1);
                 bucketRatesText += `\n    - Safe Bucket Variable Rates: Avg ${avgSafe}%, Range ${Math.min(...safeRates)}% - ${Math.max(...safeRates)}%`;
@@ -177,61 +177,54 @@ export const generateInsightPrompt = (inputs, results, language) => {
     // --- Sensitivity / "What Moves the Needle" Calculation ---
     // We run a few quick simulations to give the AI hard data on what changes impact the result the most.
     let sensitivityText = "";
-    try {
+    {
         const baseBalance = results.balanceAtEnd;
-        const sensitivtyScenarios = [];
+        const sensitivityScenarios = [];
+        const runSensitivity = (name, modInputs) => {
+            try {
+                const res = calculateRetirementProjection(modInputs);
+                if (res && Number.isFinite(res.balanceAtEnd)) {
+                    sensitivityScenarios.push({ name, diff: res.balanceAtEnd - baseBalance });
+                }
+            } catch (err) {
+                logger.warn(`Sensitivity scenario "${name}" skipped:`, err);
+            }
+        };
 
         // 1. Delay Retirement (Work 1 more year)
-        const delayRetireInputs = { ...inputs, retirementStartAge: (parseFloat(inputs.retirementStartAge) || 67) + 1 };
-        if (delayRetireInputs.retirementStartAge <= 80) { // sanity check
-            const res = calculateRetirementProjection(delayRetireInputs);
-            sensitivtyScenarios.push({ name: "Delaying Retirement by 1 year", diff: res.balanceAtEnd - baseBalance });
+        const delayRetireAge = (parseFloat(inputs.retirementStartAge) || 67) + 1;
+        const endAge = parseFloat(inputs.retirementEndAge) || 90;
+        if (delayRetireAge <= 80 && delayRetireAge < endAge) {
+            runSensitivity("Delaying Retirement by 1 year", { ...inputs, retirementStartAge: delayRetireAge });
         }
 
         // 2. Higher Returns (+1% Accumulation)
-        const higherReturnInputs = { ...inputs, annualReturnRate: (parseFloat(inputs.annualReturnRate) || 0) + 1 };
-        const resReturn = calculateRetirementProjection(higherReturnInputs);
-        sensitivtyScenarios.push({ name: "Increasing Annual Return by 1%", diff: resReturn.balanceAtEnd - baseBalance });
+        runSensitivity("Increasing Annual Return by 1%", { ...inputs, annualReturnRate: Math.min(100, (parseFloat(inputs.annualReturnRate) || 0) + 1) });
 
         // 3. Save More (+500 monthly)
-        const saveMoreInputs = { ...inputs, monthlyContribution: (parseFloat(inputs.monthlyContribution) || 0) + 500 };
-        const resSave = calculateRetirementProjection(saveMoreInputs);
-        sensitivtyScenarios.push({ name: "Saving 500 more per month", diff: resSave.balanceAtEnd - baseBalance });
+        runSensitivity("Saving 500 more per month", { ...inputs, monthlyContribution: (parseFloat(inputs.monthlyContribution) || 0) + 500 });
 
         // 4. Spend Less (-500 monthly in retirement)
-        const spendLessInputs = { ...inputs, monthlyNetIncomeDesired: (parseFloat(inputs.monthlyNetIncomeDesired) || 0) - 500 };
-        const resSpend = calculateRetirementProjection(spendLessInputs);
-        sensitivtyScenarios.push({ name: "Reducing Retirement Spending by 500/mo", diff: resSpend.balanceAtEnd - baseBalance });
+        const reducedSpend = Math.max(0, (parseFloat(inputs.monthlyNetIncomeDesired) || 0) - 500);
+        runSensitivity("Reducing Retirement Spending by 500/mo", { ...inputs, monthlyNetIncomeDesired: reducedSpend });
 
         // 5. Bucket Specifics (if enabled)
         if (inputs.enableBuckets) {
-            // Safe Rate +1%
-            const safeInputs = { ...inputs, bucketSafeRate: (parseFloat(inputs.bucketSafeRate) || 0) + 1 };
-            const resSafe = calculateRetirementProjection(safeInputs);
-            sensitivtyScenarios.push({ name: "Improving Safe Bucket Return by 1%", diff: resSafe.balanceAtEnd - baseBalance });
-
-            // Surplus Rate +1%
-            const surplusInputs = { ...inputs, bucketSurplusRate: (parseFloat(inputs.bucketSurplusRate) || 0) + 1 };
-            const resSurplus = calculateRetirementProjection(surplusInputs);
-            sensitivtyScenarios.push({ name: "Improving Surplus Bucket Return by 1%", diff: resSurplus.balanceAtEnd - baseBalance });
+            runSensitivity("Improving Safe Bucket Return by 1%", { ...inputs, bucketSafeRate: Math.min(100, (parseFloat(inputs.bucketSafeRate) || 0) + 1) });
+            runSensitivity("Improving Surplus Bucket Return by 1%", { ...inputs, bucketSurplusRate: Math.min(100, (parseFloat(inputs.bucketSurplusRate) || 0) + 1) });
         }
 
         // 6. Inflation Impact (+1%)
-        const inflationInputs = { ...inputs, inflationRate: (parseFloat(inputs.inflationRate) || 0) + 1 };
-        const resInflation = calculateRetirementProjection(inflationInputs);
-        sensitivtyScenarios.push({ name: "Increasing Inflation by 1%", diff: resInflation.balanceAtEnd - baseBalance });
+        runSensitivity("Increasing Inflation by 1%", { ...inputs, inflationRate: (parseFloat(inputs.inflationRate) || 0) + 1 });
 
-        // Format for AI
-        // Sort by impact (absolute value)
-        sensitivtyScenarios.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
-
-        sensitivityText = sensitivtyScenarios.map(s =>
-            `- ${s.name}: ${s.diff >= 0 ? '+' : ''}${currency}${Math.round(s.diff).toLocaleString()} change in final balance`
-        ).join('\n    ');
-
-    } catch (err) {
-        logger.warn("Failed to generate sensitivity data for AI:", err);
-        sensitivityText = "Data unavailable";
+        if (sensitivityScenarios.length > 0) {
+            sensitivityScenarios.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
+            sensitivityText = sensitivityScenarios.map(s =>
+                `- ${s.name}: ${s.diff >= 0 ? '+' : ''}${currency}${Math.round(s.diff).toLocaleString()} change in final balance`
+            ).join('\n    ');
+        } else {
+            sensitivityText = "Data unavailable";
+        }
     }
 
     // Format Crash Scenario (supports both real historical sequences and parametric crashes)
@@ -246,7 +239,7 @@ export const generateInsightPrompt = (inputs, results, language) => {
             const seqStr = s.historicalRates.map((r) => `${r > 0 ? '+' : ''}${r}%`).join(', ');
             crashScenarioText = `ACTIVE — Real historical market crash sequence:\n    - Years: ${s.startYear}–${endYr} (${s.historicalRates.length} years)\n    - Annual Returns Sequence: [${seqStr}]\n    -${bucketNote || ' No bucket strategy active.'}`;
         } else {
-            crashScenarioText = `ACTIVE — Market crash scenario is enabled:\n    - Crash Start Year: ${s.startYear}\n    - Crash Depth: ${s.crashDepth}%\n    - Recovery Period: ${s.recoveryYears} years (${s.recoveryShape} recovery)\n    - Recovery Mode: ${s.recoveryMode === 'rate' ? `Target avg rate of ${s.targetAvgRate}% during recovery` : 'Recover to original value'}\n    -${bucketNote || ' No bucket strategy active.'}`;
+            crashScenarioText = `ACTIVE — Market crash scenario is enabled:\n    - Crash Start Year: ${s.startYear}\n    - Crash Depth: ${s.crashDepth}%\n    - Recovery Period: ${s.recoveryYears} years (${s.recoveryShape} recovery)\n    - Recovery Mode: ${s.recoveryMode === 'value' ? `Recover portfolio value to target avg rate of ${s.targetAvgRate}%` : 'Gradually recover return rate back to base rate'}\n    -${bucketNote || ' No bucket strategy active.'}`;
         }
     }
 
@@ -553,7 +546,7 @@ CRITICAL RULE: Every field MUST cite exact ${currency} amounts and years from th
 CRASH PARAMETERS:
 - Depth: ${Math.abs(s.crashDepth ?? 20)}% drop
 - Recovery: ${s.recoveryYears ?? 5} years (${s.recoveryShape ?? 'linear'})
-- Recovery mode: ${s.recoveryMode === 'value' ? 'Recover to original value' : `Target avg rate of ${s.targetAvgRate}% during recovery`}
+- Recovery mode: ${s.recoveryMode === 'value' ? `Recover portfolio value to target avg rate of ${s.targetAvgRate}%` : 'Gradually recover return rate back to base rate'}
 - Bucket strategy: ${analysisInputs?.enableBuckets ? `Active — safe bucket is currently ${s.affectsSafeBucket ? 'exposed' : 'shielded'}` : 'None'}
 
 YEAR SWEEP (crash tested from ${sweep[0]?.year ?? '?'} to ${sweep[sweep.length - 1]?.year ?? '?'}):

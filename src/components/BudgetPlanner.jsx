@@ -24,6 +24,7 @@ import { feature as topoFeature } from 'topojson-client';
 import { geoMercator, geoPath as d3GeoPath } from 'd3-geo';
 import { useDraggable } from '../hooks/useDraggable';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { getProjectedAgeDate, getProjectedYear } from '../utils/dateUtils';
 
 const SAVE_DEBOUNCE_MS = 1000;
@@ -378,12 +379,7 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
     const [nightsOverride, setNightsOverride] = useState(null);
     const { currentUser } = useAuth();
 
-    useEffect(() => {
-        if (!isOpen) return;
-        const prev = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
-        return () => { document.body.style.overflow = prev; };
-    }, [isOpen]);
+    useBodyScrollLock(isOpen);
 
     const toggleCard = i => setOpenCard(prev => prev === i ? null : i);
 
@@ -2447,6 +2443,12 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
                 setCanRedo(false);
             }
         }, 1200);
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            clearTimeout(historyDebounceRef.current);
+        };
     }, []);
 
     const pushHistoryNow = useCallback(() => {

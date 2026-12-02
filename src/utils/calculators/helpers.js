@@ -47,9 +47,11 @@ export const isEventActive = (event, currentMonth) => {
  * @returns {number}
  */
 export const getMonthlyAmount = (event) => {
-    return event.monthlyChange !== undefined && event.monthlyChange !== null
+    const raw = event.monthlyChange !== undefined && event.monthlyChange !== null
         ? event.monthlyChange
-        : (event.amount || 0);
+        : event.amount;
+    const parsed = parseFloat(raw);
+    return Number.isFinite(parsed) ? parsed : 0;
 };
 
 /**

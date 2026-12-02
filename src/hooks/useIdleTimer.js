@@ -59,7 +59,16 @@ export function useIdleTimer({ timeoutMinutes = 5, onLogout, enabled = true, tra
 
     // Activity listener
     useEffect(() => {
-        if (!enabled) return;
+        if (!enabled) {
+            if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+            clearCountdown();
+            if (warningActiveRef.current) {
+                warningActiveRef.current = false;
+                setWarningActive(false);
+                setSecondsLeft(WARNING_SECONDS);
+            }
+            return;
+        }
 
         const handleActivity = () => {
             // Ignore activity while warning is shown — user must click the button
