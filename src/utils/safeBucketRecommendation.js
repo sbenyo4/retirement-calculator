@@ -287,6 +287,99 @@ export function evaluateResilienceMatrix({
 }
 
 /**
+ * For each historical crash preset, sweeps Safe Bucket sizes (from 0 = no bucket up to max)
+ * and returns the optimal Safe Bucket size for that specific crash (prioritizing survival,
+ * then highest end balance — returning 0 / "no bucket" when 0 wins).
+ */
+export function computeOptimalSafeBucketPerCrash({
+    inputs,
+    totalRetYears,
+    autoCapped,
+    amountForYears,
+    drawMode,
+    weakOrder,
+    refill = false,
+    refillTaxable = true,
+    retirementStartYear,
+}) {
+    if (!inputs || !(totalRetYears > 0) || !(autoCapped > 0)) return {};
+
+    const roundedMax = Math.round(totalRetYears * 10) / 10;
+    const stopSet = new Set([0]);
+    for (let y = 1; y <= Math.min(6, Math.floor(totalRetYears)); y++) stopSet.add(y);
+    for (let y = 8; y < totalRetYears; y += 2) stopSet.add(y);
+    stopSet.add(roundedMax);
+    const yearStops = [...stopSet].sort((a, b) => a - b);
+
+    const out = {};
+    for (const preset of HISTORICAL_CRASH_PRESETS) {
+        const scenario = buildCrashScenario(preset, retirementStartYear);
+        let presetFastOpts = null;
+        let best = null;
+        let zeroEndBalance = 0;
+
+        for (const yrs of yearStops) {
+            const isMax = Math.abs(yrs - roundedMax) <= 0.05;
+            const amt = yrs === 0 ? 0 : (isMax ? null : amountForYears(yrs));
+            try {
+                const proj = calculateRetirementProjection({
+                    ...inputs,
+                    scenarioEnabled: true,
+                    scenario,
+                    bucketSafeAmount: amt,
+                    bucketSafeDrawMode: drawMode,
+                    bucketSafeWeakOrder: weakOrder,
+                    bucketSafeRefill: refill,
+                    bucketSafeRefillTaxable: refillTaxable,
+                }, null, presetFastOpts);
+
+                if (!presetFastOpts && proj?._accumResult) {
+                    presetFastOpts = { precomputedAccum: proj._accumResult, skipValidation: true, skipNI: true };
+                }
+
+                const endBalance = proj?.balanceAtEnd || 0;
+                const ranOutAtAge = proj?.ranOutAtAge ?? null;
+                const survived = ranOutAtAge === null;
+                if (yrs === 0) zeroEndBalance = endBalance;
+
+                const candidate = {
+                    years: yrs,
+                    amount: yrs === 0 ? 0 : (isMax ? Math.round(autoCapped) : amt),
+                    isMax,
+                    isZero: yrs === 0,
+                    endBalance,
+                    ranOutAtAge,
+                    survived,
+                };
+
+                if (!best) {
+                    best = candidate;
+                } else if (candidate.survived && !best.survived) {
+                    best = candidate;
+                } else if (candidate.survived === best.survived) {
+                    if (candidate.survived) {
+                        if (candidate.endBalance > best.endBalance + 100) best = candidate;
+                    } else if ((candidate.ranOutAtAge || 0) > (best.ranOutAtAge || 0)) {
+                        best = candidate;
+                    }
+                }
+            } catch {
+                // Skip invalid probe
+            }
+        }
+
+        if (best) {
+            out[preset.id] = {
+                ...best,
+                deltaVsZero: best.endBalance - zeroEndBalance,
+            };
+        }
+    }
+
+    return out;
+}
+
+/**
  * Sweeps crash start year across the retirement horizon to reveal the "Danger Zone"
  * (which crash start years hurt End Balance most, and where the Safe Bucket helps most).
  */

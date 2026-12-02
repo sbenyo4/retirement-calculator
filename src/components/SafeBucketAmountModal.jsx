@@ -20,6 +20,7 @@ import {
     computeDualCurve,
     recommendSafeBucket,
     evaluateResilienceMatrix,
+    computeOptimalSafeBucketPerCrash,
     computeCrashTimingSweep,
 } from '../utils/safeBucketRecommendation';
 import BucketWithdrawalsChart from './BucketWithdrawalsChart';
@@ -375,6 +376,22 @@ export default function SafeBucketAmountModal({
             retirementEndAge,
         });
     }, [isOpen, activeStressPreset, curvePoints, riskProfile, retirementEndAge]);
+
+    // Per-crash optimal Safe Bucket recommendation (independent of slider position — zero drag overhead)
+    const optimalByCrash = useMemo(() => {
+        if (!isOpen || !baseInputs || totalRetYears <= 0 || autoCapped <= 0) return {};
+        return computeOptimalSafeBucketPerCrash({
+            inputs: baseInputs,
+            totalRetYears,
+            autoCapped,
+            amountForYears,
+            drawMode,
+            weakOrder,
+            refill: refillEnabled,
+            refillTaxable,
+            retirementStartYear: effectiveStressStartYear,
+        });
+    }, [isOpen, baseInputs, totalRetYears, autoCapped, amountForYears, drawMode, weakOrder, refillEnabled, refillTaxable, effectiveStressStartYear]);
 
     // 4-Crash Resilience Matrix for the currently selected Safe Bucket amount (debounced on slider drag)
     const resilienceMatrix = useMemo(() => {
@@ -1784,6 +1801,47 @@ export default function SafeBucketAmountModal({
                                                             ? <><span dir="ltr" className="inline-block">{item.savedVsZero > 0 ? '+' : ''}{fmtShort(item.savedVsZero)}</span> {isHe ? 'מול 0' : 'vs 0'}</>
                                                             : (isHe ? 'ללא שינוי מול 0' : 'Same as 0')}
                                                 </div>
+                                                {optimalByCrash[item.id] && (() => {
+                                                    const opt = optimalByCrash[item.id];
+                                                    const label = opt.isZero
+                                                        ? (isHe ? 'מומלץ: בלי דלי' : 'Best: None (0)')
+                                                        : opt.isMax
+                                                            ? (isHe ? `מומלץ: מקס׳ (${opt.years} ש׳)` : `Best: Max (${opt.years}y)`)
+                                                            : (isHe ? `מומלץ: ${opt.years} ש׳ (${fmtShort(opt.amount)})` : `Best: ${opt.years}y (${fmtShort(opt.amount)})`);
+                                                    const applyOpt = (e) => {
+                                                        e.stopPropagation();
+                                                        hasEditedRef.current = true;
+                                                        if (opt.isMax) {
+                                                            setMode('auto');
+                                                            setAmountStr(String(Math.round(autoCapped)));
+                                                        } else {
+                                                            setMode('custom');
+                                                            setAmountStr(String(Math.round(opt.amount)));
+                                                        }
+                                                        setStressCrashId(item.id);
+                                                    };
+                                                    return (
+                                                        <div
+                                                            role="button"
+                                                            tabIndex={0}
+                                                            onClick={applyOpt}
+                                                            onKeyDown={(e) => {
+                                                                if (e.key === 'Enter' || e.key === ' ') {
+                                                                    e.preventDefault();
+                                                                    applyOpt(e);
+                                                                }
+                                                            }}
+                                                            title={isHe
+                                                                ? `לחץ להחלת הדלי האופטימלי עבור ${item.he} (יתרה סופית: ${fmtShort(opt.endBalance)})`
+                                                                : `Click to apply optimal Safe Bucket for ${item.en} (end balance: ${fmtShort(opt.endBalance)})`}
+                                                            className={`mt-1.5 px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold truncate transition-colors border ${opt.isZero
+                                                                ? (isLight ? 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100' : 'bg-amber-500/15 border-amber-400/30 text-amber-300 hover:bg-amber-500/25')
+                                                                : (isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100' : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300 hover:bg-emerald-500/25')}`}
+                                                        >
+                                                            {label}
+                                                        </div>
+                                                    );
+                                                })()}
                                             </button>
                                         );
                                     })}
