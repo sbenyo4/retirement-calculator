@@ -626,8 +626,11 @@ export default function InputForm({
                                 value={inputs.birthdate}
                                 onChange={handleBirthdateChange}
                                 icon={<Calendar size={14} />}
-                                extraContent={isAgeManual && (
-                                    <span className={`absolute ${language === 'he' ? 'right-12' : 'right-8'} top-1/2 -translate-y-1/2 text-[10px] bg-yellow-500/20 text-yellow-500 px-1 rounded`}>
+                                titleActions={isAgeManual && (
+                                    <span
+                                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded leading-none ${isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300'}`}
+                                        title={language === 'he' ? 'הגיל הוזן ידנית — תאריך הלידה אינו בשימוש' : 'Age entered manually — birthdate is overridden'}
+                                    >
                                         {t ? t('manual') : 'Manual'}
                                     </span>
                                 )}

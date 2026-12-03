@@ -1016,7 +1016,7 @@ function buildItemChatSystemPrompt(item, inputs, results, aiExplanation, languag
         `Monthly desired income: ${fmt(inputs?.monthlyNetIncomeDesired)} ILS`,
         `Current savings: ${fmt(inputs?.currentSavings)} ILS`,
         results?.balanceAtRetirement ? `Projected balance at retirement: ${fmt(results.balanceAtRetirement)} ILS` : null,
-        results?.ranOutAtAge ? `WARNING: funds run out at age ${results.ranOutAtAge}` : null,
+        results?.ranOutAtAge ? `WARNING: funds run out at age ${Number(results.ranOutAtAge).toFixed(2)}` : null,
     ].filter(Boolean).join('\n');
     const itemInfo = [
         `Topic: ${item.title}`,

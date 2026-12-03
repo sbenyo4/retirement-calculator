@@ -521,6 +521,9 @@ export default function RetirementSummaryView({
     const endBalance = results?.balanceAtEnd ?? 0;
     const balanceAtRetirement = results?.balanceAtRetirement ?? 0;
     const hasSurplus = !results?.ranOutAtAge && endBalance >= 0;
+    const avgNetWithdrawal = Math.round(results?.averageNetWithdrawal || results?.initialNetWithdrawal || desiredMonthly || 0);
+    const avgGrossWithdrawal = Math.round(results?.averageGrossWithdrawal || results?.initialGrossWithdrawal || 0);
+    const maxSustainableMonthly = Math.round(results?.maxSustainableNetWithdrawal || 0);
 
     // Decumulation withdrawals, required capital, tax & bucket breakdown
     const bridgeStats = useMemo(() => {
@@ -719,7 +722,7 @@ export default function RetirementSummaryView({
                         </p>
                     </div>
                 </div>
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
                     <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${
                         hasSurplus
                             ? (isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300')
@@ -728,8 +731,37 @@ export default function RetirementSummaryView({
                         {hasSurplus ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
                         {hasSurplus
                             ? (isHe ? 'תוכנית מאוזנת (עודף)' : 'On Track (Surplus)')
-                            : (isHe ? `גירעון בגיל ${results?.ranOutAtAge || retEndAge}` : `Shortfall at ${results?.ranOutAtAge || retEndAge}`)}
+                            : (isHe ? `גירעון בגיל ${results?.ranOutAtAge != null ? Number(results.ranOutAtAge).toFixed(2) : retEndAge}` : `Shortfall at ${results?.ranOutAtAge != null ? Number(results.ranOutAtAge).toFixed(2) : retEndAge}`)}
                     </span>
+                    {aiScore != null ? (
+                        <span
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border tabular-nums ${
+                                aiScore >= 75
+                                    ? (isLight ? 'bg-purple-50 border-purple-200 text-purple-700' : 'bg-purple-500/15 border-purple-400/30 text-purple-200')
+                                    : aiScore >= 50
+                                        ? (isLight ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-amber-500/15 border-amber-400/30 text-amber-200')
+                                        : (isLight ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-rose-500/15 border-rose-400/30 text-rose-200')
+                            }`}
+                            title={isHe
+                                ? `ציון מוכנות AI · שורד ${crashSummary.survivedCount}/${crashSummary.totalCount} משברים${monteCarlo ? ` · מונטה קרלו ${monteCarlo.successRatePct}%` : ''}`
+                                : `AI Readiness Score · ${crashSummary.survivedCount}/${crashSummary.totalCount} crashes${monteCarlo ? ` · MC ${monteCarlo.successRatePct}%` : ''}`}
+                        >
+                            <BrainCircuit size={14} className={isLight ? 'text-purple-600' : 'text-purple-400'} />
+                            <span>{isHe ? 'ציון AI:' : 'AI Score:'}</span>
+                            <strong dir="ltr" className={aiScoreColor}>{aiScore}/100</strong>
+                        </span>
+                    ) : (
+                        <span
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border tabular-nums ${
+                                crashSummary.survivedCount === crashSummary.totalCount
+                                    ? (isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300')
+                                    : (isLight ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-amber-500/15 border-amber-400/30 text-amber-300')
+                            }`}
+                        >
+                            <ShieldCheck size={14} />
+                            <span>{isHe ? `משברים: ${crashSummary.survivedCount}/${crashSummary.totalCount}` : `Crashes: ${crashSummary.survivedCount}/${crashSummary.totalCount}`}</span>
+                        </span>
+                    )}
                     <button
                         type="button"
                         onClick={() => window.print()}
@@ -755,25 +787,89 @@ export default function RetirementSummaryView({
                     <div className={`text-2xl font-extrabold tabular-nums mt-0.5 ${hasSurplus ? textPrimary : (isLight ? 'text-rose-600' : 'text-rose-400')}`}>
                         {fmtShort(endBalance)}
                     </div>
-                    <div className={`text-[11px] ${textMuted} mt-0.5 truncate`}>
-                        {fireMetrics && fireMetrics.inflationRate > 0 ? (
+                    {(() => {
+                        const gap = bridgeStats.fundingGap;
+                        const req = bridgeStats.requiredCapital;
+                        const gapColor = gap < 0
+                            ? (isLight ? 'text-rose-600' : 'text-rose-400')
+                            : (req > 0 && gap < req * 0.15)
+                                ? (isLight ? 'text-amber-600' : 'text-amber-400')
+                                : (isLight ? 'text-emerald-600' : 'text-emerald-400');
+                        const gapTooltip = isHe
+                            ? `הון בפרישה: ${fmt(balanceAtRetirement)} · נדרש למימון: ${fmt(req)} · הפרש: ${fmtSigned(gap)}`
+                            : `At retire: ${fmt(balanceAtRetirement)} · Required: ${fmt(req)} · Gap: ${fmtSigned(gap)}`;
+                        return (
+                            <div className={`text-[11px] ${textMuted} mt-0.5 truncate tabular-nums`} title={gapTooltip}>
+                                {fireMetrics && fireMetrics.inflationRate > 0 ? (
+                                    <>
+                                        {isHe ? 'ריאלי: ' : 'Real: '}
+                                        <span className={`font-semibold ${textSecondary}`}>{fmtShort(fireMetrics.realEndBalance)}</span>
+                                        <span className="mx-1">·</span>
+                                        {isHe ? 'בפרישה: ' : 'Retire: '}
+                                        <span className="inline-flex items-baseline gap-1">
+                                            <span dir="ltr" className={textSecondary}>{fmtShort(balanceAtRetirement)}</span>
+                                            {req > 0 && (
+                                                <span dir="ltr" className={`font-semibold ${gapColor}`}>
+                                                    ({fmtSignedShort(gap)})
+                                                </span>
+                                            )}
+                                        </span>
+                                    </>
+                                ) : (
+                                    <>
+                                        {isHe ? 'הון בפרישה: ' : 'At retire: '}
+                                        <span className="inline-flex items-baseline gap-1">
+                                            <span dir="ltr" className={`font-semibold ${textSecondary}`}>{fmtShort(balanceAtRetirement)}</span>
+                                            {req > 0 && (
+                                                <span dir="ltr" className={`font-semibold ${gapColor}`}>
+                                                    ({fmtSignedShort(gap)})
+                                                </span>
+                                            )}
+                                        </span>
+                                    </>
+                                )}
+                            </div>
+                        );
+                    })()}
+                </div>
+
+                {/* KPI 2: Average Monthly Withdrawal */}
+                <div className={`${cardCls} rounded-xl px-3.5 py-2.5 flex flex-col justify-between`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <span className={`text-xs font-semibold ${textMuted}`}>
+                            {isHe ? 'משיכה חודשית ממוצעת' : 'Avg Monthly Withdrawal'}
+                        </span>
+                        <TrendingUp size={15} className={isLight ? 'text-cyan-600' : 'text-cyan-400'} />
+                    </div>
+                    <div className={`text-2xl font-extrabold tabular-nums mt-0.5 ${textPrimary}`}>
+                        <span>{fmt(avgNetWithdrawal)}</span>
+                        <span className={`text-sm font-medium ${textMuted} ms-1`}>{isHe ? '/ח׳' : '/mo'}</span>
+                    </div>
+                    <div className={`text-[11px] ${textMuted} mt-0.5 truncate tabular-nums`}>
+                        {avgGrossWithdrawal > 0 && avgGrossWithdrawal !== avgNetWithdrawal ? (
                             <>
-                                {isHe ? 'ריאלי היום: ' : 'Real today: '}
-                                <span className={`font-semibold ${textSecondary}`}>{fmtShort(fireMetrics.realEndBalance)}</span>
-                                <span className="mx-1">·</span>
-                                {isHe ? 'בפרישה: ' : 'Retire: '}
-                                <span className={textSecondary}>{fmtShort(balanceAtRetirement)}</span>
+                                {isHe ? 'ברוטו: ' : 'Gross: '}
+                                <span className={`font-semibold ${textSecondary}`}>{fmt(avgGrossWithdrawal)}</span>
+                                {maxSustainableMonthly > 0 && (
+                                    <>
+                                        <span className="mx-1">·</span>
+                                        {isHe ? 'מקס׳: ' : 'Max: '}
+                                        <span className={textSecondary}>{fmt(maxSustainableMonthly)}</span>
+                                    </>
+                                )}
+                            </>
+                        ) : maxSustainableMonthly > 0 ? (
+                            <>
+                                {isHe ? 'משיכה מקס׳ אפשרית: ' : 'Max sustainable: '}
+                                <span className={`font-semibold ${textSecondary}`}>{fmt(maxSustainableMonthly)}</span>
                             </>
                         ) : (
-                            <>
-                                {isHe ? 'הון בפרישה: ' : 'At retire: '}
-                                <span className={`font-semibold ${textSecondary}`}>{fmtShort(balanceAtRetirement)}</span>
-                            </>
+                            <span>{isHe ? 'נטו ממוצע בתקופת הפרישה' : 'Average net in retirement'}</span>
                         )}
                     </div>
                 </div>
 
-                {/* KPI 2: Budget vs Target */}
+                {/* KPI 3: Budget vs Target */}
                 <div className={`${cardCls} rounded-xl px-3.5 py-2.5 flex flex-col justify-between`}>
                     <div className="flex items-center justify-between gap-2">
                         <span className={`text-xs font-semibold ${textMuted}`}>
@@ -805,7 +901,7 @@ export default function RetirementSummaryView({
                     </div>
                 </div>
 
-                {/* KPI 3: Official Pension (net pension only as main figure, +4% capital underneath) */}
+                {/* KPI 4: Official Pension (net pension only as main figure, +4% capital underneath) */}
                 <div className={`${cardCls} rounded-xl px-3.5 py-2.5 flex flex-col justify-between`}>
                     <div className="flex items-center justify-between gap-2">
                         <span className={`text-xs font-semibold ${textMuted}`}>
@@ -827,40 +923,6 @@ export default function RetirementSummaryView({
                                 ? `+ ${pensionInterestRate}% מהון: ${fmt(pensionSummary.atOfficial.interestMonthly)}/ח׳`
                                 : `+ ${pensionInterestRate}% capital: ${fmt(pensionSummary.atOfficial.interestMonthly)}/mo`)
                             : (isHe ? 'לא הוגדרו קצבאות' : 'No pension sources')}
-                    </div>
-                </div>
-
-                {/* KPI 4: Crash Resilience & AI */}
-                <div className={`${cardCls} rounded-xl px-3.5 py-2.5 flex flex-col justify-between`}>
-                    <div className="flex items-center justify-between gap-2">
-                        <span className={`text-xs font-semibold ${textMuted}`}>
-                            {aiScore != null
-                                ? (isHe ? 'ציון מוכנות AI' : 'AI Readiness Score')
-                                : (isHe ? 'עמידות במשברים' : 'Crash Resilience')}
-                        </span>
-                        {aiScore != null
-                            ? <BrainCircuit size={15} className={isLight ? 'text-purple-600' : 'text-purple-400'} />
-                            : <ShieldCheck size={15} className={isLight ? 'text-emerald-600' : 'text-emerald-400'} />}
-                    </div>
-                    <div className={`text-2xl font-extrabold tabular-nums mt-0.5 ${
-                        aiScore != null
-                            ? aiScoreColor
-                            : (crashSummary.survivedCount === crashSummary.totalCount
-                                ? (isLight ? 'text-emerald-600' : 'text-emerald-400')
-                                : (isLight ? 'text-amber-600' : 'text-amber-400'))
-                    }`}>
-                        <span dir="ltr" className="inline-block">
-                            {aiScore != null ? `${aiScore} / 100` : `${crashSummary.survivedCount} / ${crashSummary.totalCount}`}
-                        </span>
-                    </div>
-                    <div className={`text-[11px] ${textMuted} mt-0.5 truncate`}>
-                        {aiScore != null
-                            ? (isHe
-                                ? `שורד ${crashSummary.survivedCount}/${crashSummary.totalCount} משברים${monteCarlo ? ` · מונטה קרלו ${monteCarlo.successRatePct}%` : ''}`
-                                : `${crashSummary.survivedCount}/${crashSummary.totalCount} crashes${monteCarlo ? ` · MC ${monteCarlo.successRatePct}%` : ''}`)
-                            : (monteCarlo
-                                ? (isHe ? `מונטה קרלו: ${monteCarlo.successRatePct}% הצלחה` : `Monte Carlo: ${monteCarlo.successRatePct}% success`)
-                                : (isHe ? 'משברים היסטוריים · טרם הופק AI' : 'Historical crashes · Run AI'))}
                     </div>
                 </div>
             </div>
@@ -1449,7 +1511,7 @@ export default function RetirementSummaryView({
                                                         </span>
                                                     )}
                                                 </>
-                                            ) : (isHe ? `נגמר בגיל ${c.ranOutAtAge || '—'}` : `Out @ ${c.ranOutAtAge || '—'}`)}
+                                            ) : (isHe ? `נגמר בגיל ${c.ranOutAtAge != null ? Number(c.ranOutAtAge).toFixed(2) : '—'}` : `Out @ ${c.ranOutAtAge != null ? Number(c.ranOutAtAge).toFixed(2) : '—'}`)}
                                         </span>
                                     </div>
                                     <div className={`w-full h-1.5 rounded-full overflow-hidden ${isLight ? 'bg-slate-100' : 'bg-white/10'}`}>

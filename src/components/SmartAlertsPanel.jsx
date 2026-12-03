@@ -127,7 +127,7 @@ function buildTestRows(alert, appState, isHe) {
         rows.push([txt('Withdrawal rate (annual)', 'שיעור משיכה (שנתי)'), rate != null ? pct(rate) : '—']);
         rows.push([txt('Threshold', 'סף'), `${c.operator}${pct(c.threshold)}`]);
     } else if (c.type === 'ran_out_before_age') {
-        rows.push([txt('Funds run out at age', 'הכסף נגמר בגיל'), appState.ranOutAtAge != null ? String(appState.ranOutAtAge) : txt('Never', 'לא נגמר')]);
+        rows.push([txt('Funds run out at age', 'הכסף נגמר בגיל'), appState.ranOutAtAge != null ? Number(appState.ranOutAtAge).toFixed(2) : txt('Never', 'לא נגמר')]);
         rows.push([txt('Threshold age', 'גיל סף'), String(c.age)]);
     } else if (c.type === 'balance_at_end') {
         rows.push([txt('Balance at end of period', 'יתרה בסוף התקופה'), fmt(appState.balanceAtEnd)]);
