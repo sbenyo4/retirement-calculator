@@ -1804,7 +1804,13 @@ export default function RetirementSummaryView({
                                 pct={checklistSummary.pctDone}
                                 size={62}
                                 stroke={6}
-                                colorClass="stroke-emerald-500"
+                                colorClass={
+                                    checklistSummary.pctDone >= 80
+                                        ? 'stroke-emerald-500'
+                                        : checklistSummary.pctDone >= 40
+                                            ? 'stroke-amber-500'
+                                            : 'stroke-rose-500'
+                                }
                                 trackClass={isLight ? 'stroke-slate-200' : 'stroke-white/10'}
                                 label={`${checklistSummary.pctDone}%`}
                             />
