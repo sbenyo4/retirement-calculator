@@ -69,13 +69,17 @@ export function useCalculation(inputs, settings) {
                     setIsCalculating(false);
                     setValidationError(errorMessage);
                     setResults(null);
+                    setGoalSeekWithdrawal(null);
                 }
             );
         } else {
             setIsCalculating(false);
             setValidationError(null);
             setResults(null);
+            setGoalSeekWithdrawal(null);
             setSimulationResults(null);
+            lastSimInputs.current = null;
+            lastSimType.current = null;
         }
     }, [memoizedDebouncedInputs, runProjection]);
 
@@ -91,14 +95,13 @@ export function useCalculation(inputs, settings) {
                 lastSimType.current !== simulationType;
 
             if (shouldUpdate) {
-                lastSimInputs.current = memoizedDebouncedInputs;
-                lastSimType.current = simulationType;
-
                 runSimulation(
                     memoizedDebouncedInputs,
                     simulationType,
                     (result) => {
                         if (simGenerationRef.current !== simGen) return; // stale — discard
+                        lastSimInputs.current = memoizedDebouncedInputs;
+                        lastSimType.current = simulationType;
                         setSimulationError(null);
                         setSimulationResults(result);
                     },

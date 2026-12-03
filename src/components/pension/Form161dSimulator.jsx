@@ -28,12 +28,20 @@ export function Form161dSimulator({
     const commutationAmount = onChangeForm161d ? (parseFloat(form161d?.commutationAmount) || 0) : localCommutationAmount;
     const commutationSource = onChangeForm161d ? (form161d?.commutationSource === 'pension' ? 'pension' : 'provident') : localCommutationSource;
 
+    const maxMonthlyExemption = fiscalParameters?.pensionExemption?.maxMonthly ?? 5422;
+    const totalExemptBasket = maxMonthlyExemption * 180;
+
     const setPastSeverance = (val) => {
         const next = Math.max(0, parseFloat(val) || 0);
+        const maxCommutation = Math.max(0, totalExemptBasket - next * 1.35);
+        const clampedCommutation = Math.min(commutationAmount, maxCommutation);
         if (onChangeForm161d) {
-            onChangeForm161d({ pastExemptSeverance: next, commutationAmount, commutationSource });
+            onChangeForm161d({ pastExemptSeverance: next, commutationAmount: clampedCommutation, commutationSource });
         } else {
             setLocalPastSeverance(next);
+            if (clampedCommutation !== localCommutationAmount) {
+                setLocalCommutationAmount(clampedCommutation);
+            }
         }
     };
     const setCommutationAmount = (val) => {

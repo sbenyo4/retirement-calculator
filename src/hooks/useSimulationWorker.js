@@ -97,6 +97,9 @@ export function useSimulationWorker() {
         const calcInputs = stripNonCalcFields(inputs);
         const cacheKey = simulationType + '|' + JSON.stringify(calcInputs);
         if (cacheRef.current.key === cacheKey && cacheRef.current.result !== null) {
+            // Invalidate any in-flight worker job so its late response cannot poison the cache or overwrite UI
+            requestIdRef.current += 1;
+            simCallbackRef.current = null;
             onResult(cacheRef.current.result);
             return;
         }
@@ -111,13 +114,18 @@ export function useSimulationWorker() {
         const worker = getWorker();
         if (worker) {
             simCallbackRef.current = { requestId: currentRequestId, onResult: handleResult, onError };
-            worker.postMessage({ requestId: currentRequestId, inputs: calcInputs, simulationType });
+            try {
+                worker.postMessage({ requestId: currentRequestId, inputs: calcInputs, simulationType });
+            } catch (err) {
+                simCallbackRef.current = null;
+                onError(err?.message || 'Failed to post simulation to worker');
+            }
         } else {
             try {
                 const result = calculateSimulation(calcInputs, simulationType);
                 handleResult(result);
             } catch (err) {
-                onError(err.message);
+                onError(err?.message || 'Simulation failed');
             }
         }
     }, [getWorker]);
@@ -129,13 +137,18 @@ export function useSimulationWorker() {
         const worker = getWorker();
         if (worker) {
             projCallbackRef.current = { requestId: currentRequestId, onResult, onError };
-            worker.postMessage({ requestId: currentRequestId, type: 'projection', inputs: calcInputs });
+            try {
+                worker.postMessage({ requestId: currentRequestId, type: 'projection', inputs: calcInputs });
+            } catch (err) {
+                projCallbackRef.current = null;
+                onError(err?.message || 'Failed to post projection to worker');
+            }
         } else {
             try {
                 const result = runProjectionWithGoalSeek(calcInputs);
                 onResult(result);
             } catch (err) {
-                onError(err.message);
+                onError(err?.message || 'Projection failed');
             }
         }
     }, [getWorker]);

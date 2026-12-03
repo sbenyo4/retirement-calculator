@@ -1,0 +1,1070 @@
+import { calculateRetirementProjection } from './calculator';
+import { HISTORICAL_CRASH_PRESETS } from './scenarioUtils';
+import { getRetirementStartYear, buildCrashScenario } from './safeBucketRecommendation';
+import { toMonthly, effectiveIsFixed, isBudgetItemPaused } from '../components/budget/budgetUtils';
+import { getProjectedYear } from './dateUtils';
+import { EVENT_TYPES } from '../constants';
+
+/**
+ * Sweeps every possible crash start year (from current year through bridge end year)
+ * for each of the 4 historical crash presets and reports the TRUE worst-case year per crash.
+ */
+export function computeCrashResilienceSummary(inputs) {
+    if (!inputs) return { crashes: [], survivedCount: 0, totalCount: 0, worstCrash: null };
+
+    const nowYear = new Date().getFullYear();
+    const retStartYear = getRetirementStartYear(inputs);
+    const endYearRaw = getProjectedYear(inputs.retirementEndAge, inputs.currentAge, inputs.birthdate, inputs.manualAge);
+    const sweepStart = Math.min(nowYear, retStartYear);
+    const sweepEnd = Math.max(
+        retStartYear,
+        Number.isFinite(endYearRaw) ? Math.min(endYearRaw, sweepStart + 35) : retStartYear + 10
+    );
+
+    const crashes = HISTORICAL_CRASH_PRESETS.map((preset) => {
+        let worst = null;
+
+        for (let yr = sweepStart; yr <= sweepEnd; yr++) {
+            const scenario = buildCrashScenario(preset, yr);
+            const res = calculateRetirementProjection({
+                ...inputs,
+                scenarioEnabled: true,
+                scenario,
+            });
+            const endBalance = res?.balanceAtEnd ?? 0;
+            const ranOut = Boolean(res?.ranOutAtAge) || endBalance <= 0;
+            const ranOutAtAge = res?.ranOutAtAge ?? null;
+
+            const isWorse =
+                !worst ||
+                (ranOut && !worst.ranOut) ||
+                (ranOut && worst.ranOut && (ranOutAtAge ?? Infinity) < (worst.ranOutAtAge ?? Infinity)) ||
+                (!ranOut && !worst.ranOut && endBalance < worst.endBalance);
+
+            if (isWorse) {
+                worst = {
+                    endBalance,
+                    ranOut,
+                    ranOutAtAge,
+                    worstStartYear: yr,
+                };
+            }
+        }
+
+        return {
+            id: preset.id,
+            he: preset.he,
+            en: preset.en,
+            endBalance: worst?.endBalance ?? 0,
+            survived: !(worst?.ranOut ?? true),
+            ranOutAtAge: worst?.ranOutAtAge ?? null,
+            worstStartYear: worst?.worstStartYear ?? retStartYear,
+        };
+    });
+
+    // 5th crash scenario: immediate -30% crash tomorrow morning (before retirement)
+    {
+        const curSavings = Math.max(0, parseFloat(inputs.currentSavings) || 0);
+        const curExempt = Math.max(0, parseFloat(inputs.taxExemptSavings) || 0);
+        const tomorrowRes = calculateRetirementProjection({
+            ...inputs,
+            currentSavings: Math.round(curSavings * 0.7),
+            taxExemptSavings: Math.round(curExempt * 0.7),
+            scenarioEnabled: false,
+        });
+        const endBalance = tomorrowRes?.balanceAtEnd ?? 0;
+        const ranOut = Boolean(tomorrowRes?.ranOutAtAge) || endBalance <= 0;
+        crashes.push({
+            id: 'tomorrow30',
+            he: 'מפולת מחר (-30%)',
+            en: 'Tomorrow Crash (-30%)',
+            endBalance,
+            survived: !ranOut,
+            ranOutAtAge: tomorrowRes?.ranOutAtAge ?? null,
+            worstStartYear: nowYear,
+            isTomorrowCrash: true,
+        });
+    }
+
+    const survivedCount = crashes.filter((c) => c.survived).length;
+    const worstCrash = crashes.reduce(
+        (worst, cur) => (!worst || cur.endBalance < worst.endBalance ? cur : worst),
+        null
+    );
+
+    return {
+        crashes,
+        survivedCount,
+        totalCount: crashes.length,
+        worstCrash,
+    };
+}
+
+/**
+ * Computes a tornado-style ranking of which single parameter changes move
+ * balanceAtEnd the most (sorted descending by total impact spread).
+ */
+export function computeTopSensitivityDrivers(inputs, baselineEndBalance) {
+    if (!inputs || !Number.isFinite(baselineEndBalance)) return [];
+
+    const curAge = parseFloat(inputs.currentAge) || 40;
+    const retStart = parseFloat(inputs.retirementStartAge) || 60;
+    const retEnd = parseFloat(inputs.retirementEndAge) || 65;
+    const retRate = parseFloat(inputs.annualReturnRate) || 0;
+    const infRate = parseFloat(inputs.inflationRate) || 0;
+    const desired = parseFloat(inputs.monthlyNetIncomeDesired) || 0;
+    const contrib = parseFloat(inputs.monthlyContribution) || 0;
+    const hasBuckets = Boolean(inputs.enableBuckets);
+    const surplusRate = parseFloat(inputs.bucketSurplusRate) || retRate;
+
+    const evalEnd = (patch) => {
+        const res = calculateRetirementProjection({ ...inputs, ...patch });
+        return Number.isFinite(res?.balanceAtEnd) ? res.balanceAtEnd : baselineEndBalance;
+    };
+
+    const shiftRatesMap = (map, delta) => {
+        if (!map || typeof map !== 'object') return map;
+        const next = {};
+        for (const [k, v] of Object.entries(map)) {
+            const num = parseFloat(v);
+            next[k] = Number.isFinite(num) ? num + delta : v;
+        }
+        return next;
+    };
+
+    const drivers = [];
+
+    // 1. Return rate (±1%) — also shifts variableRates / surplusVariableRates when enabled
+    {
+        const vrEnabled = Boolean(inputs.variableRatesEnabled);
+        const upPatch = {
+            annualReturnRate: retRate + 1,
+            ...(hasBuckets ? { bucketSurplusRate: surplusRate + 1 } : {}),
+            ...(vrEnabled && inputs.variableRates ? { variableRates: shiftRatesMap(inputs.variableRates, 1) } : {}),
+            ...(vrEnabled && hasBuckets && inputs.surplusVariableRates ? { surplusVariableRates: shiftRatesMap(inputs.surplusVariableRates, 1) } : {}),
+        };
+        const downPatch = {
+            annualReturnRate: Math.max(-5, retRate - 1),
+            ...(hasBuckets ? { bucketSurplusRate: Math.max(-5, surplusRate - 1) } : {}),
+            ...(vrEnabled && inputs.variableRates ? { variableRates: shiftRatesMap(inputs.variableRates, -1) } : {}),
+            ...(vrEnabled && hasBuckets && inputs.surplusVariableRates ? { surplusVariableRates: shiftRatesMap(inputs.surplusVariableRates, -1) } : {}),
+        };
+        const up = evalEnd(upPatch) - baselineEndBalance;
+        const down = evalEnd(downPatch) - baselineEndBalance;
+        drivers.push({
+            id: 'return',
+            he: 'תשואה שנתית (±1%)',
+            en: 'Annual return (±1%)',
+            upside: up,
+            downside: down,
+            spread: Math.abs(up) + Math.abs(down),
+        });
+    }
+
+    // 2. Monthly spending (±₪2,000)
+    if (desired > 0) {
+        const step = 2000;
+        const up = evalEnd({ monthlyNetIncomeDesired: Math.max(0, desired - step) }) - baselineEndBalance;
+        const down = evalEnd({ monthlyNetIncomeDesired: desired + step }) - baselineEndBalance;
+        drivers.push({
+            id: 'spending',
+            he: 'הוצאה חודשית (±₪2,000)',
+            en: 'Monthly spending (±₪2,000)',
+            upside: up,
+            downside: down,
+            spread: Math.abs(up) + Math.abs(down),
+        });
+    }
+
+    // 3. Retirement start age (+1 yr / One More Year, and -1 yr when room exists)
+    if (retStart + 1 <= retEnd) {
+        const up = evalEnd({ retirementStartAge: retStart + 1 }) - baselineEndBalance;
+        const earlierDelta = Math.min(1, Math.max(0, retStart - curAge));
+        const hasEarlier = earlierDelta >= 0.25;
+        const down = hasEarlier
+            ? evalEnd({ retirementStartAge: Math.round((retStart - earlierDelta) * 10) / 10 }) - baselineEndBalance
+            : 0;
+        const symmetric = Math.abs(earlierDelta - 1) < 0.05;
+        drivers.push({
+            id: 'retAge',
+            he: symmetric ? 'גיל פרישה (±שנה)' : 'עוד שנת עבודה (+1 ש׳)',
+            en: symmetric ? 'Retirement age (±1 yr)' : 'One More Year (+1 yr)',
+            upside: up,
+            downside: down,
+            spread: Math.abs(up) + Math.abs(down),
+        });
+    }
+
+    // 4. Inflation (±0.5%)
+    {
+        const up = evalEnd({ inflationRate: Math.max(0, infRate - 0.5) }) - baselineEndBalance;
+        const down = evalEnd({ inflationRate: infRate + 0.5 }) - baselineEndBalance;
+        drivers.push({
+            id: 'inflation',
+            he: 'אינפלציה (±0.5%)',
+            en: 'Inflation (±0.5%)',
+            upside: up,
+            downside: down,
+            spread: Math.abs(up) + Math.abs(down),
+        });
+    }
+
+    // 5. Monthly contribution (±₪2,000) if still accumulating
+    if (retStart - curAge >= 0.25) {
+        const step = 2000;
+        const up = evalEnd({ monthlyContribution: contrib + step }) - baselineEndBalance;
+        const down = evalEnd({ monthlyContribution: Math.max(0, contrib - step) }) - baselineEndBalance;
+        drivers.push({
+            id: 'contribution',
+            he: 'הפקדה חודשית (±₪2,000)',
+            en: 'Monthly contribution (±₪2,000)',
+            upside: up,
+            downside: down,
+            spread: Math.abs(up) + Math.abs(down),
+        });
+    }
+
+    return drivers
+        .filter((d) => d.spread > 100)
+        .sort((a, b) => b.spread - a.spread);
+}
+
+/**
+ * Evaluates "One More Year" syndrome: delaying retirementStartAge by +1 year
+ * vs the current plan — end balance gain, 4% monthly income boost, and crash resilience gain.
+ */
+export function computeOneMoreYearAnalysis(inputs, baselineResults, baseCrashSummary = null) {
+    if (!inputs) return null;
+    const retStart = parseFloat(inputs.retirementStartAge) || 0;
+    const retEnd = parseFloat(inputs.retirementEndAge) || 0;
+    if (retStart + 1 >= retEnd) return null;
+
+    const delayedAge = Math.round((retStart + 1) * 10) / 10;
+    const delayedInputs = { ...inputs, retirementStartAge: delayedAge };
+    const delayedRes = calculateRetirementProjection(delayedInputs);
+
+    const baseEnd = baselineResults?.balanceAtEnd ?? 0;
+    const delayedEnd = delayedRes?.balanceAtEnd ?? 0;
+    const endBalanceGain = delayedEnd - baseEnd;
+    const endBalanceGainPct = baseEnd > 0 ? (endBalanceGain / baseEnd) * 100 : null;
+    const interestRate = parseFloat(inputs.pensionInterestRate) || 4;
+    const curAge = parseFloat(inputs.currentAge) || 0;
+    const inflationRate = parseFloat(inputs.inflationRate) || 0;
+    const deflatorToEnd = Math.pow(1 + inflationRate / 100, Math.max(0, retEnd - curAge));
+    const endBalanceGainReal = deflatorToEnd > 0 ? endBalanceGain / deflatorToEnd : endBalanceGain;
+    const monthlyPerpetualGain = Math.round((endBalanceGainReal * (interestRate / 100)) / 12);
+
+    const baseCrash = baseCrashSummary || computeCrashResilienceSummary(inputs);
+    const delayedCrash = computeCrashResilienceSummary(delayedInputs);
+    const worstCrashGain = (delayedCrash.worstCrash?.endBalance ?? 0) - (baseCrash.worstCrash?.endBalance ?? 0);
+
+    const baseRanOut = Boolean(baselineResults?.ranOutAtAge) || baseEnd <= 0;
+    const allSurvivedBefore = baseCrash.totalCount > 0 && baseCrash.survivedCount === baseCrash.totalCount;
+    const verdict = baseRanOut || delayedCrash.survivedCount > baseCrash.survivedCount
+        ? 'protective'
+        : allSurvivedBefore
+            ? 'optional'
+            : 'helpful';
+
+    return {
+        currentRetAge: retStart,
+        delayedRetAge: delayedAge,
+        baseEndBalance: baseEnd,
+        delayedEndBalance: delayedEnd,
+        endBalanceGain,
+        endBalanceGainPct,
+        monthlyPerpetualGain,
+        interestRate,
+        survivedBefore: baseCrash.survivedCount,
+        survivedAfter: delayedCrash.survivedCount,
+        totalCrashes: baseCrash.totalCount,
+        worstCrashNameHe: baseCrash.worstCrash?.he || '',
+        worstCrashNameEn: baseCrash.worstCrash?.en || '',
+        worstCrashGain,
+        verdict,
+    };
+}
+
+/**
+ * Computes FIRE readiness, Safe Withdrawal Rate (4% rule), real purchasing power,
+ * break-even return rate (Margin of Safety), Coast FIRE status, and guaranteed pension floor.
+ */
+export function computeFireAndSafetyMetrics(inputs, results, budgetSummary = null, pensionAtOfficial = null) {
+    if (!inputs || !results) return null;
+
+    const currentAge = parseFloat(inputs.currentAge) || 0;
+    const retStartAge = parseFloat(inputs.retirementStartAge) || 0;
+    const retEndAge = parseFloat(inputs.retirementEndAge) || 0;
+    const currentSavings = parseFloat(inputs.currentSavings) || 0;
+    const annualReturnRate = parseFloat(inputs.annualReturnRate) || 0;
+    const inflationRate = parseFloat(inputs.inflationRate) || 0;
+    const desiredMonthly = parseFloat(inputs.monthlyNetIncomeDesired) || 0;
+
+    const balanceAtRetirement = Math.max(0, results.balanceAtRetirement ?? 0);
+    const endBalance = results.balanceAtEnd ?? 0;
+    const initialGrossMonthly = Math.max(0, results.initialGrossWithdrawal ?? 0);
+    const initialNetMonthly = Math.max(0, results.initialNetWithdrawal ?? desiredMonthly);
+
+    const yearsToRetire = Math.max(0, retStartAge - currentAge);
+    const bridgeYears = Math.max(0, retEndAge - retStartAge);
+    const totalYearsToEnd = Math.max(0, retEndAge - currentAge);
+
+    // 1. Safe Withdrawal Rate (SWR) vs 4% Rule
+    const grossAnnualWithdrawal = initialGrossMonthly * 12;
+    const netAnnualWithdrawal = initialNetMonthly * 12;
+    const swrGrossPct = balanceAtRetirement > 0 ? (grossAnnualWithdrawal / balanceAtRetirement) * 100 : 0;
+    const swrNetPct = balanceAtRetirement > 0 ? (netAnnualWithdrawal / balanceAtRetirement) * 100 : 0;
+    const fourPctMonthlyGross = Math.round((balanceAtRetirement * 0.04) / 12);
+    const runwayYearsAtZeroReal = grossAnnualWithdrawal > 0
+        ? Math.round((balanceAtRetirement / grossAnnualWithdrawal) * 10) / 10
+        : null;
+
+    let swrStatus = 'safe'; // 'perpetual' | 'safe' | 'bridge_ok' | 'aggressive'
+    if (swrGrossPct <= 3.5) swrStatus = 'perpetual';
+    else if (swrGrossPct <= 4.0) swrStatus = 'safe';
+    else if (swrGrossPct <= 5.0 && bridgeYears <= 15) swrStatus = 'bridge_ok';
+    else swrStatus = 'aggressive';
+
+    // 2. Real Purchasing Power (today's shekels) at retirement & at bridge end
+    const deflatorToRet = Math.pow(1 + inflationRate / 100, yearsToRetire);
+    const deflatorToEnd = Math.pow(1 + inflationRate / 100, totalYearsToEnd);
+    const realBalanceAtRetirement = deflatorToRet > 0 ? Math.round(balanceAtRetirement / deflatorToRet) : balanceAtRetirement;
+    const realEndBalance = deflatorToEnd > 0 ? Math.round(endBalance / deflatorToEnd) : endBalance;
+    const realPreservationPct = realBalanceAtRetirement > 0
+        ? Math.round((realEndBalance / realBalanceAtRetirement) * 100)
+        : 0;
+    const nominalDesiredAtEnd = Math.round(desiredMonthly * deflatorToEnd);
+
+    // 3. FIRE Number (25x annual desired net spending in TODAY's real shekels) & Coast FIRE
+    const effectiveMonthlySpending = budgetSummary?.targetAvg > 0 ? budgetSummary.targetAvg : desiredMonthly;
+    const fireNumber = Math.round(effectiveMonthlySpending * 12 * 25);
+    const firePctToday = fireNumber > 0 ? Math.round((currentSavings / fireNumber) * 100) : 0;
+    const firePctAtRetirement = fireNumber > 0 ? Math.round((realBalanceAtRetirement / fireNumber) * 100) : 0;
+
+    // Coast FIRE check: if monthlyContribution = 0 from today, does portfolio still survive to retEndAge?
+    let isCoastFire = false;
+    if (yearsToRetire > 0.1) {
+        const coastRes = calculateRetirementProjection({ ...inputs, monthlyContribution: 0 });
+        isCoastFire = !coastRes?.ranOutAtAge && (coastRes?.balanceAtEnd ?? 0) >= 0;
+    } else {
+        isCoastFire = !results.ranOutAtAge && endBalance >= 0;
+    }
+
+    const fireTier = firePctToday >= 100
+        ? 'full_fire_now'
+        : firePctAtRetirement >= 100
+            ? (isCoastFire ? 'coast_to_full' : 'full_at_retire')
+            : isCoastFire
+                ? 'coast_fire'
+                : 'building';
+
+    // 4. Break-even Annual Return Rate (binary search for minimum constant return where balanceAtEnd >= 0)
+    // Uses constant rate override (disabling variableRates for a clean single-number floor)
+    let breakEvenReturn = null;
+    {
+        const evalAtRate = (r) => {
+            const res = calculateRetirementProjection({
+                ...inputs,
+                annualReturnRate: r,
+                variableRatesEnabled: false,
+                ...(inputs.enableBuckets ? { bucketSurplusRate: r, bucketSafeRate: Math.min(r, parseFloat(inputs.bucketSafeRate) || r) } : {}),
+            });
+            return !res?.ranOutAtAge && (res?.balanceAtEnd ?? -1) >= 0;
+        };
+        let lo = -2;
+        let hi = 15;
+        if (evalAtRate(lo)) {
+            breakEvenReturn = lo;
+        } else if (evalAtRate(hi)) {
+            for (let i = 0; i < 12; i++) {
+                const mid = (lo + hi) / 2;
+                if (evalAtRate(mid)) hi = mid;
+                else lo = mid;
+            }
+            breakEvenReturn = Math.round(hi * 10) / 10;
+        }
+    }
+    const returnMarginOfSafety = breakEvenReturn !== null
+        ? Math.round((annualReturnRate - breakEvenReturn) * 10) / 10
+        : null;
+
+    // 5. Max sustainable monthly net spending until retEndAge (binary search)
+    let maxSustainableMonthly = null;
+    {
+        const evalAtSpending = (m) => {
+            try {
+                const res = calculateRetirementProjection({
+                    ...inputs,
+                    monthlyNetIncomeDesired: Math.max(100, m),
+                    yearlyIncomeOverrides: {},
+                });
+                return !res?.ranOutAtAge && (res?.balanceAtEnd ?? -1) >= 0;
+            } catch {
+                return false;
+            }
+        };
+        let lo = 100;
+        let hi = Math.max(desiredMonthly * 4, 100000);
+        while (evalAtSpending(hi) && hi < 500000) hi *= 1.5;
+        if (evalAtSpending(lo)) {
+            for (let i = 0; i < 12; i++) {
+                const mid = (lo + hi) / 2;
+                if (evalAtSpending(mid)) lo = mid;
+                else hi = mid;
+            }
+            maxSustainableMonthly = Math.round(lo / 100) * 100;
+        }
+    }
+    const spendingHeadroom = maxSustainableMonthly !== null
+        ? Math.round(maxSustainableMonthly - effectiveMonthlySpending)
+        : null;
+
+    // 6. Guaranteed Pension Floor at official retirement age (67)
+    const pensionNet = Math.max(0, pensionAtOfficial?.netMonthly || 0);
+    const fixedExpenses = budgetSummary?.fixedMonthly > 0 ? budgetSummary.fixedMonthly : null;
+    const pensionCoversTargetPct = effectiveMonthlySpending > 0 ? Math.round((pensionNet / effectiveMonthlySpending) * 100) : null;
+    const pensionCoversFixedPct = fixedExpenses ? Math.round((pensionNet / fixedExpenses) * 100) : null;
+
+    return {
+        swrGrossPct: Math.round(swrGrossPct * 100) / 100,
+        swrNetPct: Math.round(swrNetPct * 100) / 100,
+        swrStatus,
+        fourPctMonthlyGross,
+        initialGrossMonthly: Math.round(initialGrossMonthly),
+        runwayYearsAtZeroReal,
+        bridgeYears: Math.round(bridgeYears * 10) / 10,
+        fireNumber,
+        firePctToday,
+        firePctAtRetirement,
+        isCoastFire,
+        fireTier,
+        realBalanceAtRetirement,
+        realEndBalance,
+        realPreservationPct,
+        inflationRate,
+        nominalDesiredAtEnd,
+        breakEvenReturn,
+        returnMarginOfSafety,
+        maxSustainableMonthly,
+        spendingHeadroom,
+        pensionNet,
+        pensionCoversTargetPct,
+        pensionCoversFixedPct,
+    };
+}
+
+/**
+ * Evaluates Safe/Surplus bucket allocation and whether the current bucket setup
+ * (or having no buckets) is optimal vs the alternative in normal & worst-crash conditions.
+ */
+export function computeBucketHealthSummary(inputs, results, crashSummary = null) {
+    if (!inputs || !results) return null;
+
+    const enabled = Boolean(inputs.enableBuckets);
+    const balanceAtRetirement = Math.max(0, results.balanceAtRetirement ?? 0);
+    const requiredCapital = Math.max(0, results.requiredCapitalAtRetirement ?? 0);
+    const annualGross = Math.max(0, (results.initialGrossWithdrawal ?? 0) * 12);
+    const survivedAll = crashSummary ? (crashSummary.totalCount > 0 && crashSummary.survivedCount === crashSummary.totalCount) : true;
+    const worstCrash = crashSummary?.worstCrash || null;
+
+    if (!enabled) {
+        return {
+            enabled: false,
+            safeAmount: 0,
+            surplusAmount: balanceAtRetirement,
+            safePct: 0,
+            surplusPct: 100,
+            safeYearsCoverage: 0,
+            normalDeltaVsNoBuckets: 0,
+            worstCrashDeltaVsNoBuckets: 0,
+            status: survivedAll ? 'good_without' : 'consider_buckets',
+        };
+    }
+
+    const safeAmount = inputs.bucketSafeAmount != null
+        ? Math.min(balanceAtRetirement, Math.max(0, Number(inputs.bucketSafeAmount) || 0))
+        : Math.min(balanceAtRetirement, requiredCapital);
+    const surplusAmount = Math.max(0, balanceAtRetirement - safeAmount);
+    const safePct = balanceAtRetirement > 0 ? Math.round((safeAmount / balanceAtRetirement) * 100) : 0;
+    const surplusPct = Math.max(0, 100 - safePct);
+    const safeYearsCoverage = annualGross > 0 ? Math.round((safeAmount / annualGross) * 10) / 10 : 0;
+    const surplusYearsCoverage = annualGross > 0 ? Math.round((surplusAmount / annualGross) * 10) / 10 : 0;
+
+    // Compare current bucket setup vs 0 safe bucket (normal + worst crash at its worstStartYear)
+    const zeroBucketInputs = { ...inputs, enableBuckets: false };
+    const zeroNormalRes = calculateRetirementProjection(zeroBucketInputs);
+    const normalDeltaVsNoBuckets = Math.round((results.balanceAtEnd ?? 0) - (zeroNormalRes?.balanceAtEnd ?? 0));
+
+    let worstCrashDeltaVsNoBuckets = 0;
+    if (worstCrash) {
+        if (worstCrash.isTomorrowCrash) {
+            const curSavings = Math.max(0, parseFloat(inputs.currentSavings) || 0);
+            const curExempt = Math.max(0, parseFloat(inputs.taxExemptSavings) || 0);
+            const zeroCrashRes = calculateRetirementProjection({
+                ...zeroBucketInputs,
+                currentSavings: Math.round(curSavings * 0.7),
+                taxExemptSavings: Math.round(curExempt * 0.7),
+                scenarioEnabled: false,
+            });
+            worstCrashDeltaVsNoBuckets = Math.round((worstCrash.endBalance ?? 0) - (zeroCrashRes?.balanceAtEnd ?? 0));
+        } else {
+            const preset = HISTORICAL_CRASH_PRESETS.find((p) => p.id === worstCrash.id);
+            if (preset) {
+                const scenario = buildCrashScenario(preset, worstCrash.worstStartYear);
+                const zeroCrashRes = calculateRetirementProjection({
+                    ...zeroBucketInputs,
+                    scenarioEnabled: true,
+                    scenario,
+                });
+                worstCrashDeltaVsNoBuckets = Math.round((worstCrash.endBalance ?? 0) - (zeroCrashRes?.balanceAtEnd ?? 0));
+            }
+        }
+    }
+
+    let status = 'balanced'; // 'good' | 'balanced' | 'overallocated' | 'underprotected'
+    if (!survivedAll) {
+        status = 'underprotected';
+    } else if (worstCrashDeltaVsNoBuckets > 25_000) {
+        status = 'good';
+    } else if (safeAmount > 0 && worstCrashDeltaVsNoBuckets <= 0 && normalDeltaVsNoBuckets < -25_000) {
+        status = 'overallocated';
+    } else {
+        status = 'balanced';
+    }
+
+    return {
+        enabled: true,
+        safeAmount: Math.round(safeAmount),
+        surplusAmount: Math.round(surplusAmount),
+        safePct,
+        surplusPct,
+        safeYearsCoverage,
+        surplusYearsCoverage,
+        normalDeltaVsNoBuckets,
+        worstCrashDeltaVsNoBuckets,
+        status,
+    };
+}
+
+const trackActiveInYear = (track, year) => {
+    if (!track?.endDate) return true;
+    const endYr = parseInt(String(track.endDate).split('-')[0], 10);
+    return Number.isNaN(endYr) ? true : endYr >= year;
+};
+
+/**
+ * Resolves budget items for a given calendar year (mirrors BudgetPlanner.getResolvedItemsForYear):
+ * filters expired loan tracks, applies continuous growth/endYear, and merges yearAmounts overrides.
+ */
+export function resolveBudgetItemsForYear(items = [], yearAmounts = {}, targetYear, baseYear = new Date().getFullYear()) {
+    if (!Array.isArray(items) || items.length === 0) return [];
+    const safeYearAmounts = yearAmounts && typeof yearAmounts === 'object' ? yearAmounts : {};
+
+    let result = [];
+    if (targetYear <= baseYear) {
+        const yearData = safeYearAmounts[targetYear] || {};
+        result = items.map((item) => {
+            if (item.type === 'loan') {
+                return { ...item, tracks: (item.tracks || []).filter((tr) => trackActiveInYear(tr, targetYear)) };
+            }
+            const override = yearData[item.id];
+            return override ? { ...item, ...override } : item;
+        });
+    } else {
+        let prevYearItems = items.map((item) => {
+            if (item.type === 'loan') {
+                return { ...item, tracks: (item.tracks || []).filter((tr) => trackActiveInYear(tr, baseYear)) };
+            }
+            const override = safeYearAmounts[baseYear]?.[item.id];
+            return override ? { ...item, ...override } : item;
+        });
+
+        for (let y = baseYear + 1; y <= targetYear; y++) {
+            const categoryTotals = {};
+            prevYearItems.forEach((item) => {
+                if (!isBudgetItemPaused(item) && item.type !== 'loan') {
+                    const monthly = item.frequency === 'annual' ? (item.amount || 0) / 12 : (item.amount || 0);
+                    categoryTotals[item.categoryId] = (categoryTotals[item.categoryId] || 0) + monthly;
+                }
+            });
+
+            prevYearItems = prevYearItems.map((prevItem, idx) => {
+                const baseItem = items[idx];
+                if (baseItem.type === 'loan') {
+                    return { ...baseItem, tracks: (baseItem.tracks || []).filter((tr) => trackActiveInYear(tr, y)) };
+                }
+
+                let nextItem = { ...prevItem };
+                if (baseItem.isContinuous) {
+                    if (baseItem.endYear && y > baseItem.endYear) {
+                        nextItem.amount = 0;
+                    } else {
+                        let growth = 0;
+                        if (baseItem.growthType === 'fixed') {
+                            growth = baseItem.growthValue || 0;
+                        } else if (baseItem.growthType === 'percent') {
+                            growth = (prevItem.amount || 0) * ((baseItem.growthValue || 0) / 100);
+                        } else if (baseItem.growthType === 'categoryPercent') {
+                            const catTotalMonthly = categoryTotals[baseItem.categoryId] || 0;
+                            const catTotalForFreq = nextItem.frequency === 'annual' ? catTotalMonthly * 12 : catTotalMonthly;
+                            growth = catTotalForFreq * ((baseItem.growthValue || 0) / 100);
+                        }
+                        nextItem.amount = Math.round((prevItem.amount || 0) + growth);
+                    }
+                }
+
+                const override = safeYearAmounts[y]?.[baseItem.id];
+                if (override) {
+                    if (baseItem.isContinuous) {
+                        const { amount: _a, frequency: _f, ...restOverride } = override;
+                        nextItem = { ...nextItem, ...restOverride };
+                    } else {
+                        nextItem = { ...nextItem, ...override };
+                    }
+                }
+
+                return nextItem;
+            });
+        }
+        result = prevYearItems;
+    }
+
+    return result.filter((item) => {
+        const baseItem = items.find((i) => i.id === item.id);
+        if (!baseItem) return true;
+        if (baseItem.type === 'loan' && (baseItem.tracks || []).length > 0 && (item.tracks || []).length === 0) return false;
+        if (baseItem.isContinuous && baseItem.endYear && targetYear > baseItem.endYear) return false;
+        return true;
+    });
+}
+
+function sumResolvedMonthly(resolvedItems) {
+    let total = 0;
+    let fixed = 0;
+    let variable = 0;
+    for (const item of resolvedItems) {
+        if (!item || isBudgetItemPaused(item) || item.status === 'inactive') continue;
+        const m = item.type === 'loan'
+            ? (item.tracks || []).reduce((s, tr) => s + (tr.amount || 0), 0)
+            : toMonthly(item) || 0;
+        total += m;
+        if (effectiveIsFixed(item)) fixed += m;
+        else variable += m;
+    }
+    return { total, fixed, variable };
+}
+
+/**
+ * Summarizes persisted BudgetPlanner data across both the current year and all retirement bridge years,
+ * accounting for per-year budget changes (loan payoffs, yearAmounts, continuous growth) AND
+ * variable retirement income overrides (inputs.yearlyIncomeOverrides).
+ */
+export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, baseYear = new Date().getFullYear()) {
+    const isInputsObj = desiredMonthlyOrInputs && typeof desiredMonthlyOrInputs === 'object';
+    const inputs = isInputsObj ? desiredMonthlyOrInputs : null;
+    const baseTarget = isInputsObj
+        ? (parseFloat(inputs.monthlyNetIncomeDesired) || 0)
+        : (parseFloat(desiredMonthlyOrInputs) || 0);
+
+    const items = Array.isArray(budgetData?.items) ? budgetData.items : [];
+    const yearAmounts = budgetData?.yearAmounts || {};
+    const active = items.filter((it) => it && !isBudgetItemPaused(it) && it.status !== 'inactive');
+
+    // Current year snapshot
+    const resolvedNow = resolveBudgetItemsForYear(items, yearAmounts, baseYear, baseYear);
+    const nowSums = sumResolvedMonthly(resolvedNow);
+
+    // Retirement bridge year range (matches IncomeScheduleModal / BudgetPlanner)
+    const startYearRaw = inputs
+        ? getProjectedYear(inputs.retirementStartAge, inputs.currentAge, inputs.birthdate, inputs.manualAge)
+        : baseYear;
+    const startYear = Number.isFinite(startYearRaw) ? startYearRaw : baseYear;
+    const endYearRaw = inputs
+        ? getProjectedYear(inputs.retirementEndAge, inputs.currentAge, inputs.birthdate, inputs.manualAge)
+        : startYear;
+    const endYear = Number.isFinite(endYearRaw) && endYearRaw >= startYear ? endYearRaw : startYear;
+
+    const overrides = inputs?.yearlyIncomeOverrides && typeof inputs.yearlyIncomeOverrides === 'object'
+        ? inputs.yearlyIncomeOverrides
+        : {};
+
+    const yearlyComparison = [];
+    let overrideYearsCount = 0;
+    for (let y = startYear; y <= endYear; y++) {
+        const ovVal = parseFloat(overrides[y]);
+        const hasOverride = Number.isFinite(ovVal) && ovVal > 0 && Math.abs(ovVal - baseTarget) > 0.5;
+        if (hasOverride) overrideYearsCount++;
+        const targetMonthly = Number.isFinite(ovVal) && ovVal > 0 ? Math.round(ovVal) : Math.round(baseTarget);
+        const resolvedY = active.length > 0 ? resolveBudgetItemsForYear(items, yearAmounts, y, baseYear) : [];
+        const budgetMonthly = Math.round(sumResolvedMonthly(resolvedY).total);
+        yearlyComparison.push({
+            year: y,
+            budgetMonthly,
+            targetMonthly,
+            diff: targetMonthly - budgetMonthly,
+            hasIncomeOverride: hasOverride,
+        });
+    }
+
+    const targets = yearlyComparison.map((r) => r.targetMonthly);
+    const budgets = yearlyComparison.map((r) => r.budgetMonthly);
+    const n = yearlyComparison.length || 1;
+
+    const targetAvg = Math.round(targets.reduce((s, v) => s + v, 0) / n);
+    const targetMin = targets.length ? Math.min(...targets) : Math.round(baseTarget);
+    const targetMax = targets.length ? Math.max(...targets) : Math.round(baseTarget);
+
+    const budgetAvg = Math.round(budgets.reduce((s, v) => s + v, 0) / n);
+    const budgetMin = budgets.length ? Math.min(...budgets) : Math.round(nowSums.total);
+    const budgetMax = budgets.length ? Math.max(...budgets) : Math.round(nowSums.total);
+
+    const avgDiff = targetAvg - budgetAvg;
+    const deficitYears = yearlyComparison.filter((r) => r.diff < 0);
+    const worstYear = yearlyComparison.reduce(
+        (worst, cur) => (!worst || cur.diff < worst.diff ? cur : worst),
+        null
+    );
+
+    // Additional income entries count
+    const additionalIncomeEntries = Array.isArray(inputs?.additionalYearlyIncome)
+        ? inputs.additionalYearlyIncome.filter((e) => e && e.enabled !== false && (parseFloat(e.amount) || 0) > 0)
+        : [];
+
+    const effectiveBudgetForPct = active.length > 0 ? budgetAvg : Math.round(nowSums.total);
+    const effectiveTargetForPct = targetAvg > 0 ? targetAvg : Math.round(baseTarget);
+    const pctOfTarget = effectiveTargetForPct > 0 ? Math.round((effectiveBudgetForPct / effectiveTargetForPct) * 100) : null;
+
+    return {
+        hasData: active.length > 0,
+        itemCount: active.length,
+        totalMonthly: Math.round(nowSums.total),
+        fixedMonthly: Math.round(nowSums.fixed),
+        variableMonthly: Math.round(nowSums.variable),
+        diffVsTarget: Math.round(baseTarget - nowSums.total),
+        pctOfTarget,
+        // Multi-year retirement projection fields
+        startYear,
+        endYear,
+        yearsCount: yearlyComparison.length,
+        yearlyComparison,
+        budgetAvg,
+        budgetMin,
+        budgetMax,
+        budgetVaries: active.length > 0 && (budgetMax - budgetMin) > 50,
+        targetAvg,
+        targetMin,
+        targetMax,
+        hasVariableIncome: overrideYearsCount > 0 || (targetMax - targetMin) > 50,
+        overrideYearsCount,
+        avgDiff,
+        deficitYearsCount: deficitYears.length,
+        worstYear,
+        firstYear: yearlyComparison[0] || null,
+        lastYear: yearlyComparison[yearlyComparison.length - 1] || null,
+        additionalIncomeCount: additionalIncomeEntries.length,
+    };
+}
+
+/**
+ * Summarizes persisted RetirementChecklist state (completed vs open + urgent open items).
+ */
+export function summarizeChecklistData(checklistState) {
+    const categories = Array.isArray(checklistState?.categories) ? checklistState.categories : [];
+    const checkedSet = new Set(Array.isArray(checklistState?.checkedItems) ? checklistState.checkedItems : []);
+    const dismissedSet = new Set(
+        Array.isArray(checklistState?.dismissedItems)
+            ? checklistState.dismissedItems.map((d) => (typeof d === 'string' ? d : d?.id)).filter(Boolean)
+            : []
+    );
+
+    const allItems = categories.flatMap((cat) =>
+        (Array.isArray(cat?.items) ? cat.items : [])
+            .filter((item) => item && !dismissedSet.has(item.id))
+            .map((item) => ({ ...item, categoryId: cat.id }))
+    );
+
+    const total = allItems.length;
+    const done = allItems.filter((item) => checkedSet.has(item.id)).length;
+    const openItems = allItems.filter((item) => !checkedSet.has(item.id));
+    const priorityRank = { critical: 0, high: 1, medium: 2, low: 3 };
+    const sortedOpen = [...openItems].sort(
+        (a, b) => (priorityRank[a.priority] ?? 9) - (priorityRank[b.priority] ?? 9)
+    );
+    const urgentOpen = sortedOpen.filter((it) => it.priority === 'critical' || it.priority === 'high');
+
+    return {
+        hasData: total > 0,
+        total,
+        done,
+        open: openItems.length,
+        pctDone: total > 0 ? Math.round((done / total) * 100) : 0,
+        urgentCount: urgentOpen.length,
+        topOpenItems: sortedOpen.slice(0, 3).map((it) => ({
+            id: it.id,
+            title: it.title || it.text || '',
+            priority: it.priority || 'medium',
+        })),
+    };
+}
+
+/**
+ * Deterministic seeded PRNG (Mulberry32) so Monte Carlo success rate doesn't jitter on re-renders.
+ */
+function createSeededRng(seed = 20260401) {
+    let a = seed >>> 0;
+    return () => {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+/**
+ * Computes fast deterministic-seeded Monte Carlo success probability (default 250 iterations).
+ */
+export function computeMonteCarloSuccessSummary(inputs, iterations = 250) {
+    if (!inputs) return null;
+    const meanReturn = parseFloat(inputs.annualReturnRate) || 0;
+    const volatility = meanReturn <= 2 ? 0.03 : meanReturn <= 4 ? 0.08 : meanReturn <= 6 ? 0.12 : meanReturn <= 8 ? 0.16 : 0.20;
+    const startYear = new Date().getFullYear();
+    const curAge = parseFloat(inputs.currentAge) || 40;
+    const retEndAge = parseFloat(inputs.retirementEndAge) || 65;
+    const totalYears = Math.max(1, Math.ceil(retEndAge - curAge) + 2);
+    const hasBuckets = Boolean(inputs.enableBuckets);
+    const surplusMean = parseFloat(inputs.bucketSurplusRate) || meanReturn;
+    const surplusVol = surplusMean <= 2 ? 0.03 : surplusMean <= 4 ? 0.08 : surplusMean <= 6 ? 0.12 : surplusMean <= 8 ? 0.16 : 0.20;
+
+    const rng = createSeededRng(133742);
+    const randNormal = () => {
+        let u = 0;
+        let v = 0;
+        while (u === 0) u = rng();
+        while (v === 0) v = rng();
+        return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+    };
+
+    let successes = 0;
+    const endBalances = [];
+    for (let i = 0; i < iterations; i++) {
+        const varRates = {};
+        const surplusRates = {};
+        for (let y = 0; y < totalYears; y++) {
+            const yr = startYear + y;
+            const z = randNormal();
+            varRates[yr] = Math.max(-45, Math.min(50, meanReturn + z * volatility * 100));
+            if (hasBuckets) {
+                surplusRates[yr] = Math.max(-45, Math.min(50, surplusMean + z * surplusVol * 100));
+            }
+        }
+        const res = calculateRetirementProjection({
+            ...inputs,
+            variableRatesEnabled: true,
+            variableRates: varRates,
+            ...(hasBuckets ? { surplusVariableRates: surplusRates } : {}),
+            scenarioEnabled: false,
+        }, null, { skipNI: true });
+        const endBal = res?.balanceAtEnd ?? 0;
+        if (!res?.ranOutAtAge && endBal > 0) successes++;
+        endBalances.push(endBal);
+    }
+
+    endBalances.sort((a, b) => a - b);
+    return {
+        iterations,
+        successCount: successes,
+        successRatePct: Math.round((successes / iterations) * 100),
+        p10Balance: Math.round(endBalances[Math.floor(iterations * 0.1)] || 0),
+        medianBalance: Math.round(endBalances[Math.floor(iterations * 0.5)] || 0),
+    };
+}
+
+/**
+ * Summarizes active lifeEvents: total expenses, total income, net impact, and upcoming event.
+ */
+export function summarizeLifeEvents(lifeEvents = [], currentAge = 0, retEndAge = 65) {
+    const list = Array.isArray(lifeEvents) ? lifeEvents : [];
+    const nowYear = new Date().getFullYear();
+
+    let activeCount = 0;
+    let expenseCount = 0;
+    let incomeCount = 0;
+    let totalExpenses = 0;
+    let totalIncome = 0;
+    let upcoming = null;
+
+    for (const ev of list) {
+        if (!ev || ev.enabled === false) continue;
+
+        const startYr = ev.startDate?.year ? parseInt(ev.startDate.year, 10) : null;
+        const startMo = ev.startDate?.month ? parseInt(ev.startDate.month, 10) : 1;
+        const endYr = ev.endDate?.year ? parseInt(ev.endDate.year, 10) : null;
+        const endMo = ev.endDate?.month ? parseInt(ev.endDate.month, 10) : 12;
+
+        // Skip past one-time events (before current year)
+        if (
+            (ev.type === EVENT_TYPES.ONE_TIME_INCOME || ev.type === EVENT_TYPES.ONE_TIME_EXPENSE) &&
+            startYr && startYr < nowYear
+        ) {
+            continue;
+        }
+
+        activeCount++;
+        let impact = 0;
+        let isExpense = false;
+
+        if (ev.type === EVENT_TYPES.ONE_TIME_INCOME) {
+            impact = Math.abs(parseFloat(ev.amount) || 0);
+            isExpense = false;
+        } else if (ev.type === EVENT_TYPES.ONE_TIME_EXPENSE) {
+            impact = Math.abs(parseFloat(ev.amount) || 0);
+            isExpense = true;
+        } else if (ev.type === EVENT_TYPES.INCOME_CHANGE || ev.type === EVENT_TYPES.EXPENSE_CHANGE) {
+            const monthly = parseFloat(ev.monthlyChange ?? ev.amount) || 0;
+            const effectiveStartYr = startYr || nowYear;
+            const effectiveEndYr = endYr || (nowYear + Math.max(1, Math.round(retEndAge - currentAge)));
+            const months = Math.max(1, (effectiveEndYr - effectiveStartYr) * 12 + (endMo - startMo));
+            impact = Math.abs(monthly) * months;
+            // For EXPENSE_CHANGE positive monthlyChange = extra expense; for INCOME_CHANGE positive = extra income
+            isExpense = ev.type === EVENT_TYPES.EXPENSE_CHANGE ? monthly >= 0 : monthly < 0;
+        }
+
+        if (isExpense) {
+            expenseCount++;
+            totalExpenses += impact;
+        } else {
+            incomeCount++;
+            totalIncome += impact;
+        }
+
+        if (startYr && startYr >= nowYear) {
+            if (!upcoming || startYr < upcoming.year) {
+                upcoming = {
+                    description: ev.description || '',
+                    year: startYr,
+                    amount: Math.round(impact),
+                    isExpense,
+                };
+            }
+        }
+    }
+
+    return {
+        hasData: activeCount > 0,
+        activeCount,
+        expenseCount,
+        incomeCount,
+        totalExpenses: Math.round(totalExpenses),
+        totalIncome: Math.round(totalIncome),
+        netImpact: Math.round(totalIncome - totalExpenses),
+        upcoming,
+    };
+}
+
+/**
+ * Computes Actual vs Plan progress from saved profile history snapshots
+ * using the exact same Modified Dietz interval weighting as ProfileHistoryModal.
+ */
+export function summarizePlanVsActual(historyEntries = [], currentInputs = null, nowTs = Date.now()) {
+    const entries = Array.isArray(historyEntries) ? historyEntries : [];
+    const asc = entries
+        .filter((e) => e && !Number.isNaN(parseFloat(e.data?.currentSavings)) && e.createdAt)
+        .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+    if (asc.length === 0) return { hasData: false };
+
+    const MS_PER_MONTH = 1000 * 60 * 60 * 24 * 30.4375;
+
+    // If 2+ snapshots exist, compute exact ProfileHistoryModal Modified Dietz whole-history summary
+    if (asc.length >= 2) {
+        const rows = [];
+        for (let i = 1; i < asc.length; i++) {
+            const prev = asc[i - 1];
+            const cur = asc[i];
+            const b0 = parseFloat(prev.data.currentSavings);
+            const b1 = parseFloat(cur.data.currentSavings);
+            const months = Math.max(0, (cur.createdAt - prev.createdAt) / MS_PER_MONTH);
+            const monthlyContribution = parseFloat(prev.data.monthlyContribution) || 0;
+            const contributions = monthlyContribution * months;
+            const plannedPct = parseFloat(prev.data.annualReturnRate);
+            rows.push({
+                b0,
+                b1,
+                months,
+                contributions,
+                plannedPct: Number.isNaN(plannedPct) ? null : plannedPct,
+            });
+        }
+
+        const first = rows[0];
+        const last = rows[rows.length - 1];
+        const months = rows.reduce((s, r) => s + r.months, 0);
+        const contributions = rows.reduce((s, r) => s + r.contributions, 0);
+        const growth = last.b1 - first.b0 - contributions;
+        const base = first.b0 + contributions / 2;
+        const actualRate = base > 0 ? growth / base : null;
+
+        const rated = rows.filter((r) => r.plannedPct != null && r.months > 0);
+        const ratedMonths = rated.reduce((s, r) => s + r.months, 0);
+        const plannedPct = ratedMonths > 0
+            ? rated.reduce((s, r) => s + r.plannedPct * r.months, 0) / ratedMonths
+            : null;
+        const expectedRate = plannedPct == null ? null : Math.pow(1 + plannedPct / 100, months / 12) - 1;
+        const expectedGrowth = (expectedRate != null && base > 0) ? base * expectedRate : 0;
+        const expectedBalance = first.b0 + contributions + expectedGrowth;
+        const delta = last.b1 - expectedBalance;
+        const actualPct = actualRate == null ? null : Math.round(actualRate * 1000) / 10;
+        const expectedPct = expectedRate == null ? null : Math.round(expectedRate * 1000) / 10;
+        const onTrack = (actualRate != null && expectedRate != null)
+            ? actualRate >= expectedRate - 0.0001
+            : delta >= -1000;
+
+        return {
+            hasData: true,
+            snapshotsCount: asc.length,
+            baselineBalance: Math.round(first.b0),
+            baselineDate: asc[0].createdAt,
+            actualBalance: Math.round(last.b1),
+            expectedBalance: Math.round(expectedBalance),
+            delta: Math.round(delta),
+            deltaPct: expectedBalance > 0 ? Math.round((delta / expectedBalance) * 1000) / 10 : 0,
+            actualPct,
+            expectedPct,
+            onTrack,
+            monthsTracked: Math.round(months * 10) / 10,
+        };
+    }
+
+    // Fallback when only 1 snapshot exists: compare baseline snapshot to currentInputs today
+    const base = asc[0];
+    const B0 = parseFloat(base.data.currentSavings) || 0;
+    const C = parseFloat(base.data.monthlyContribution) || 0;
+    const r = parseFloat(base.data.annualReturnRate) || 0;
+    const currentVal = currentInputs && !Number.isNaN(parseFloat(currentInputs.currentSavings))
+        ? parseFloat(currentInputs.currentSavings)
+        : B0;
+    const monthsElapsed = Math.max(0, (nowTs - base.createdAt) / MS_PER_MONTH);
+    const contributions = C * monthsElapsed;
+    const dietzBase = B0 + contributions / 2;
+    const expectedRate = Math.pow(1 + r / 100, monthsElapsed / 12) - 1;
+    const expectedGrowth = dietzBase > 0 ? dietzBase * expectedRate : 0;
+    const expectedBalance = B0 + contributions + expectedGrowth;
+    const delta = currentVal - expectedBalance;
+    const actualRate = dietzBase > 0 ? (currentVal - B0 - contributions) / dietzBase : null;
+
+    return {
+        hasData: true,
+        snapshotsCount: 1,
+        baselineBalance: Math.round(B0),
+        baselineDate: base.createdAt,
+        actualBalance: Math.round(currentVal),
+        expectedBalance: Math.round(expectedBalance),
+        delta: Math.round(delta),
+        deltaPct: expectedBalance > 0 ? Math.round((delta / expectedBalance) * 1000) / 10 : 0,
+        actualPct: actualRate == null ? null : Math.round(actualRate * 1000) / 10,
+        expectedPct: Math.round(expectedRate * 1000) / 10,
+        onTrack: delta >= -1000,
+        monthsTracked: Math.round(monthsElapsed * 10) / 10,
+    };
+}

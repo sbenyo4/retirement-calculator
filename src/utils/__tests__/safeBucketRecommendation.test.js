@@ -366,4 +366,11 @@ describe('safeBucketRecommendation', () => {
         const opt = calculateSimulation(inp, SIMULATION_TYPES.OPTIMISTIC);
         expect(opt.balanceAtEnd).toBeGreaterThan(cons.balanceAtEnd);
     });
+
+    it('regression (C5): getRetirementStartYear in December returns first decumulation calendar year (no crash skip)', () => {
+        const dec2026 = new Date(2026, 11, 3); // Dec 3, 2026
+        const retYear = getRetirementStartYear({ currentAge: 50, retirementStartAge: 60 }, dec2026);
+        // 120 months of accumulation end Dec 2036; decumulation month 1 is Jan 2037
+        expect(retYear).toBe(2037);
+    });
 });

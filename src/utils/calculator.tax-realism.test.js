@@ -139,4 +139,102 @@ describe('Tax Calculation Realism', () => {
         // Higher return should mean higher ending balance
         expect(highReturnResult.balanceAtEnd).toBeGreaterThan(lowReturnResult.balanceAtEnd);
     });
+
+    it('accounts for unrealized gains at retirement in requiredCapitalAtRetirement and maxSustainableNetWithdrawal (C7)', () => {
+        const res = calculateRetirementProjection({
+            currentAge: 30,
+            retirementStartAge: 60,
+            retirementEndAge: 90,
+            currentSavings: 247500,
+            monthlyContribution: 0,
+            annualReturnRate: 7,
+            inflationRate: 0,
+            taxRate: 25,
+            monthlyNetIncomeDesired: 10000,
+            enableBuckets: false,
+        });
+        // Portfolio with 86.86% unrealized gains runs out early -> must report deficit, NOT surplus
+        expect(res.ranOutAtAge).not.toBeNull();
+        expect(res.surplus).toBeLessThan(0);
+        expect(res.maxSustainableNetWithdrawal).toBeLessThan(10000);
+    });
+
+    it('does not corrupt monthlyContribution when a recurring event ends in Month 0 (H5)', () => {
+        const now = new Date();
+        const startStr = `${now.getFullYear() - 1}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const endStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+        const withoutEvent = calculateRetirementProjection({
+            ...baseInputs,
+            currentAge: 40,
+            retirementStartAge: 50,
+            monthlyContribution: 5000,
+            lifeEvents: [],
+        });
+        const withMonth0EndingEvent = calculateRetirementProjection({
+            ...baseInputs,
+            currentAge: 40,
+            retirementStartAge: 50,
+            monthlyContribution: 5000,
+            lifeEvents: [{
+                id: 'ending-now',
+                type: 'incomeChange',
+                monthlyChange: 3000,
+                startDate: startStr,
+                endDate: endStr,
+                enabled: true,
+            }],
+        });
+
+        expect(withMonth0EndingEvent.balanceAtRetirement).toBeCloseTo(withoutEvent.balanceAtRetirement, 2);
+    });
+
+    it('updates safeNominalPrincipal and avoids NaN on bucket ONE_TIME_EXPENSE (H6)', () => {
+        const now = new Date();
+        const futureYear = now.getFullYear() + 5;
+        const res = calculateRetirementProjection({
+            currentAge: 60,
+            retirementStartAge: 60,
+            retirementEndAge: 85,
+            currentSavings: 200000,
+            monthlyContribution: 0,
+            annualReturnRate: 5,
+            inflationRate: 0,
+            taxRate: 25,
+            monthlyNetIncomeDesired: 10000,
+            enableBuckets: true,
+            bucketSafeRate: 3,
+            bucketSurplusRate: 7,
+            bucketSafeAmount: 50000,
+            lifeEvents: [{
+                id: 'late-expense',
+                type: 'oneTimeExpense',
+                amount: 50000,
+                startDate: `${futureYear}-06`,
+                enabled: true,
+            }],
+        });
+        expect(Number.isFinite(res.balanceAtEnd)).toBe(true);
+        expect(Number.isNaN(res.totalTaxPaid)).toBe(false);
+    });
+
+    it('uses bucketSafeTaxRate (0%) instead of general taxRate for bucket perpetuity statistics (H11)', () => {
+        const res = calculateRetirementProjection({
+            currentAge: 60,
+            retirementStartAge: 60,
+            retirementEndAge: 90,
+            currentSavings: 5000000,
+            monthlyContribution: 0,
+            annualReturnRate: 7,
+            inflationRate: 0,
+            taxRate: 25,
+            monthlyNetIncomeDesired: 10000,
+            enableBuckets: true,
+            bucketSafeRate: 4,
+            bucketSafeTaxRate: 0,
+            bucketSurplusRate: 7,
+        });
+        const expectedPerp = 10000 / (Math.pow(1.04, 1 / 12) - 1);
+        expect(res.requiredCapitalForPerpetuity).toBeCloseTo(expectedPerp, 0);
+    });
 });

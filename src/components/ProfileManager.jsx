@@ -6,6 +6,7 @@ import { ConfirmDialog } from './common/ConfirmDialog';
 import { DEFAULT_INPUTS } from '../constants';
 import { deepEqual } from '../hooks/useDeepCompare';
 import { normalizeInputs } from '../utils/profileUtils';
+import { stripGlobalPensionFields } from '../utils/pensionFields';
 
 export function ProfileManager({ currentInputs, onLoad, t, language, profiles, onSaveProfile, onUpdateProfile, onRenameProfile, onDeleteProfile, onProfileLoad, onActiveProfileChange, lastLoadedProfileId, onSaveGlobalPension }) {
     const [newProfileName, setNewProfileName] = useState('');
@@ -174,15 +175,8 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
 
     const buildProfileDataToSave = () => {
         // Strip all global-pension fields — these live in the pension document, not the profile.
-        const {
-            pensionIncomeSources,
-            pensionInterestRate: _interestRate,
-            pensionMaslekaSummary: _masleka,
-            pensionAIInsight: _ai,
-            pensionOfficialRetirementAge: _officialAge,
-            pensionManagerInsuranceAge: _managerAge,
-            ...dataToSave
-        } = currentInputs;
+        const pensionIncomeSources = currentInputs.pensionIncomeSources;
+        const dataToSave = stripGlobalPensionFields(currentInputs);
         return {
             dataToSave: normalizeInputs(dataToSave),
             pensionIncomeSources

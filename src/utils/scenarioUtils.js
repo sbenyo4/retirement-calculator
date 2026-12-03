@@ -30,50 +30,58 @@ export function generateScenarioRates(scenario, baseRate) {
     if (!scenario || scenario.type !== 'crash') return {};
 
     const { startYear, crashDepth, recoveryYears, recoveryShape = 'linear', recoveryMode = 'rate', targetAvgRate, historicalRates } = scenario;
-    if (!startYear) return {};
+    const parsedStartYear = parseInt(startYear, 10);
+    if (!Number.isFinite(parsedStartYear)) return {};
 
     // Real historical year-by-year return sequence (e.g. 2008 GFC, 2000 Dot-com, 1990 Japan)
     if (Array.isArray(historicalRates) && historicalRates.length > 0) {
         const rates = {};
         historicalRates.forEach((r, idx) => {
             const parsed = parseFloat(r);
-            if (!isNaN(parsed)) rates[startYear + idx] = parsed;
+            if (!isNaN(parsed)) rates[parsedStartYear + idx] = parsed;
         });
         return rates;
     }
 
-    if (isNaN(crashDepth) || !(recoveryYears >= 1)) return {};
+    const parsedCrashDepth = (crashDepth !== '' && crashDepth !== null && crashDepth !== undefined)
+        ? parseFloat(crashDepth)
+        : NaN;
+    const parsedRecoveryYears = parseInt(recoveryYears, 10);
+    if (!Number.isFinite(parsedCrashDepth) || !Number.isFinite(parsedRecoveryYears) || parsedRecoveryYears < 1) return {};
 
     const rates = {};
-    rates[startYear] = crashDepth;
+    rates[parsedStartYear] = parsedCrashDepth;
 
     if (recoveryMode === 'value') {
         // Value recovery: calculate the flat annual rate such that the geometric mean
         // of the entire crash+recovery window equals targetAvgRate.
         // Math: (1+crash%) × (1+r)^N = (1+target%)^(N+1)  →  r = [(1+target%)^(N+1) / (1+crash%)]^(1/N) - 1
-        const target = targetAvgRate ?? baseRate;
-        const crashFactor = 1 + crashDepth / 100;
+        const parsedTarget = (targetAvgRate !== '' && targetAvgRate !== null && targetAvgRate !== undefined)
+            ? parseFloat(targetAvgRate)
+            : NaN;
+        const target = Number.isFinite(parsedTarget) ? parsedTarget : baseRate;
+        const crashFactor = 1 + parsedCrashDepth / 100;
         if (crashFactor > 0) {
-            const targetCompound = Math.pow(1 + target / 100, recoveryYears + 1);
+            const targetCompound = Math.pow(1 + target / 100, parsedRecoveryYears + 1);
             const recoveryProduct = targetCompound / crashFactor;
             const annualRecoveryRate = recoveryProduct > 0
-                ? (Math.pow(recoveryProduct, 1 / recoveryYears) - 1) * 100
+                ? (Math.pow(recoveryProduct, 1 / parsedRecoveryYears) - 1) * 100
                 : 0;
-            for (let i = 1; i <= recoveryYears; i++) {
-                rates[startYear + i] = annualRecoveryRate;
+            for (let i = 1; i <= parsedRecoveryYears; i++) {
+                rates[parsedStartYear + i] = annualRecoveryRate;
             }
         }
     } else {
-        // Rate recovery: the crash already happened in startYear.
+        // Rate recovery: the crash already happened in parsedStartYear.
         // Recovery years ramp from 0% (market stabilises) back to baseRate.
         // V-shape = fast bounce (square-root), U-shape = slow grind (quadratic), linear = even steps.
-        for (let i = 1; i <= recoveryYears; i++) {
-            const t = i / recoveryYears;
+        for (let i = 1; i <= parsedRecoveryYears; i++) {
+            const t = i / parsedRecoveryYears;
             let progress;
             if (recoveryShape === 'v')      progress = Math.sqrt(t);
             else if (recoveryShape === 'u') progress = t * t;
             else                            progress = t; // linear
-            rates[startYear + i] = baseRate * progress;
+            rates[parsedStartYear + i] = baseRate * progress;
         }
     }
 

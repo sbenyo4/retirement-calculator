@@ -27,14 +27,23 @@ function estimateVolatility(meanReturn) {
 }
 
 /**
- * Generates an array of yearly returns with random variance
+ * Generates an array of yearly returns using log-normal sampling so the median
+ * geometric CAGR matches `meanReturn` without arithmetic volatility-drag bias.
  */
 function generateYearlyReturns(meanReturn, volatility, years) {
     const returns = [];
+    const mu = meanReturn / 100;
+    const sigma = volatility / 100;
+    const useLogNormal = 1 + mu > 0.01 && sigma > 0;
+    const logMean = useLogNormal ? Math.log(1 + mu) : 0;
+
     for (let i = 0; i < years; i++) {
-        const randomVariation = randn_bm() * volatility;
-        // Clamp returns between -30% and +50% for realism
-        const yearReturn = Math.max(-30, Math.min(50, meanReturn + randomVariation));
+        const z = randn_bm();
+        const rawReturn = useLogNormal
+            ? (Math.exp(logMean + sigma * z) - 1) * 100
+            : meanReturn + z * volatility;
+        // Wide realistic equity bounds that preserve tail symmetry around typical returns
+        const yearReturn = Math.max(-55, Math.min(75, rawReturn));
         returns.push(yearReturn);
     }
     return returns;
@@ -190,21 +199,15 @@ export function calculateSimulation(inputs, type) {
         const median = results[Math.floor(iterations * 0.5)];
         const p75 = results[Math.floor(iterations * 0.75)];
 
-        // Merge median simulation results consistently (history, surplus, withdrawals, tax)
+        // Merge median simulation results consistently: prefer all median-path metrics
+        // (including drawdown, forcedLossSales, refillTax, accumulation breakdown) while
+        // keeping deterministic NI context fields (which MC skips via skipNI: true).
         const sanitizedMedian = {
             ...baseResult,
+            ...median,
             history: Array.isArray(median.history) && median.history.length > 0 ? median.history : baseResult.history,
-            balanceAtEnd: median.balanceAtEnd,
-            balanceAtRetirement: median.balanceAtRetirement,
-            ranOutAtAge: median.ranOutAtAge,
-            surplus: median.surplus ?? baseResult.surplus,
-            requiredCapitalAtRetirement: median.requiredCapitalAtRetirement ?? baseResult.requiredCapitalAtRetirement,
-            maxSustainableNetWithdrawal: median.maxSustainableNetWithdrawal ?? baseResult.maxSustainableNetWithdrawal,
-            initialGrossWithdrawal: median.initialGrossWithdrawal,
-            initialNetWithdrawal: median.initialNetWithdrawal,
-            averageGrossWithdrawal: median.averageGrossWithdrawal ?? baseResult.averageGrossWithdrawal,
-            averageNetWithdrawal: median.averageNetWithdrawal ?? baseResult.averageNetWithdrawal,
-            totalTaxPaid: median.totalTaxPaid ?? baseResult.totalTaxPaid,
+            incomeAtNIStart: baseResult.incomeAtNIStart,
+            niThreshold: baseResult.niThreshold,
             pvOfDeficit: Math.max(0, median.pvOfDeficit ?? baseResult.pvOfDeficit),
             simulationRange: {
                 p25Balance: p25.balanceAtEnd,

@@ -1,0 +1,1944 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+    Activity,
+    AlertTriangle,
+    ArrowUpLeft,
+    ArrowUpRight,
+    BrainCircuit,
+    CalendarRange,
+    CheckCircle2,
+    ClipboardCheck,
+    Clock,
+    Flame,
+    Gauge,
+    History,
+    Landmark,
+    Printer,
+    ReceiptText,
+    ShieldAlert,
+    ShieldCheck,
+    Sliders,
+    Sparkles,
+    Target,
+    TrendingUp,
+    Wallet,
+    XCircle,
+} from 'lucide-react';
+import { useTheme } from '../contexts/ThemeContext';
+import { useAuth } from '../contexts/AuthContext';
+import { getBudgetItems, getChecklistState, getProfileHistory } from '../utils/db';
+import { formatCurrency } from '../utils/formatters';
+import { getProjectedYear } from '../utils/dateUtils';
+import {
+    calculateIncomeAtAge,
+    calculateRetirementIncomeSummary,
+    getIncomeSourcesWithProvidentAnnuities,
+} from '../utils/pensionCalculator';
+import {
+    computeBucketHealthSummary,
+    computeCrashResilienceSummary,
+    computeFireAndSafetyMetrics,
+    computeMonteCarloSuccessSummary,
+    computeOneMoreYearAnalysis,
+    computeTopSensitivityDrivers,
+    summarizeBudgetData,
+    summarizeChecklistData,
+    summarizeLifeEvents,
+    summarizePlanVsActual,
+} from '../utils/retirementSummary';
+
+function formatShortCurrency(amount, language, showPlus = false) {
+    const n = Number(amount) || 0;
+    const abs = Math.abs(n);
+    const sign = n < 0 ? '-' : (showPlus && n > 0 ? '+' : '');
+    const isHe = language === 'he';
+    if (abs >= 1_000_000) {
+        const val = (abs / 1_000_000).toFixed(2);
+        return isHe ? `\u200E${sign}${val}M\u200E\u00a0₪` : `${sign}$${val}M`;
+    }
+    if (abs >= 10_000) {
+        const val = Math.round(abs / 1_000);
+        return isHe ? `\u200E${sign}${val}K\u200E\u00a0₪` : `${sign}$${val}K`;
+    }
+    const rounded = Math.round(abs);
+    if (isHe) {
+        return `\u200E${sign}${rounded.toLocaleString('he-IL')}\u200E\u00a0₪`;
+    }
+    return `${sign}${formatCurrency(rounded, language)}`;
+}
+
+function formatSignedCurrency(amount, language) {
+    const n = Math.round(Number(amount) || 0);
+    const sign = n < 0 ? '-' : (n > 0 ? '+' : '');
+    const abs = Math.abs(n);
+    if (language === 'he') {
+        return `\u200E${sign}${abs.toLocaleString('he-IL')}\u200E\u00a0₪`;
+    }
+    return `${sign}${formatCurrency(abs, language)}`;
+}
+
+/**
+ * Compact SVG area chart showing capital trajectory from today -> retirement -> bridge end.
+ */
+function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtShort }) {
+    const [hoveredIdx, setHoveredIdx] = useState(null);
+
+    const points = useMemo(() => {
+        if (!Array.isArray(history) || history.length < 2) return [];
+        // Aggregate by calendarYear (fallback to floored age) so partial end-of-horizon months never create overlapping bars
+        const byYear = new Map();
+        for (const h of history) {
+            const age = Math.round((h.age ?? 0) * 10) / 10;
+            const key = h.calendarYear ?? Math.floor(age);
+            const prev = byYear.get(key);
+            const isDecum = h.phase === 'decumulation';
+            const grossW = isDecum ? Math.max(0, h.yearlyGrossWithdrawal ?? h.withdrawal ?? 0) : 0;
+            const taxW = isDecum ? Math.max(0, (h.yearlyTaxPaid || 0) + (h.safeRefillTax || 0)) : 0;
+            const netW = isDecum ? Math.max(0, h.yearlyNetWithdrawal ?? (grossW - (h.yearlyTaxPaid || 0))) : 0;
+            byYear.set(key, {
+                age,
+                year: h.calendarYear ?? prev?.year ?? null,
+                balance: Math.max(0, h.balance ?? 0),
+                phase: h.phase,
+                withdrawal: (prev?.withdrawal || 0) + grossW,
+                netWithdrawal: (prev?.netWithdrawal || 0) + netW,
+                tax: (prev?.tax || 0) + taxW,
+            });
+        }
+        return Array.from(byYear.values()).sort((a, b) => a.age - b.age);
+    }, [history]);
+
+    if (points.length < 2) return null;
+
+    const W = 360;
+    const H = 80;
+    const padX = 10;
+    const padTop = 12;
+    const padBot = 3;
+    const plotH = H - padTop - padBot;
+    const maxBal = Math.max(1, ...points.map((p) => p.balance));
+    const maxW = Math.max(0, ...points.map((p) => p.withdrawal));
+    const minAge = points[0].age;
+    const maxAge = points[points.length - 1].age;
+    const ageSpan = Math.max(1, maxAge - minAge);
+
+    const xOf = (age) => padX + ((age - minAge) / ageSpan) * (W - padX * 2);
+    const yOf = (bal) => padTop + (1 - bal / maxBal) * plotH;
+
+    const linePath = points
+        .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${xOf(p.age).toFixed(1)},${yOf(p.balance).toFixed(1)}`)
+        .join(' ');
+    const areaPath = `${linePath} L${xOf(maxAge).toFixed(1)},${(H - padBot).toFixed(1)} L${xOf(minAge).toFixed(1)},${(H - padBot).toFixed(1)} Z`;
+
+    const retX = xOf(Math.min(maxAge, Math.max(minAge, retStartAge)));
+    const first = points[0];
+    const last = points[points.length - 1];
+    const barW = Math.max(4, Math.min(12, ((W - padX * 2) / Math.max(4, points.length)) * 0.55));
+    const maxBarH = plotH * 0.38;
+
+    // Prevent overlapping bars when the final partial year (< 0.5 yr) sits right next to the previous year's bar
+    const withdrawalBars = [];
+    for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        if (p.withdrawal <= 0) continue;
+        const cx = Math.max(padX, Math.min(W - padX - barW, xOf(p.age) - barW / 2));
+        const prev = withdrawalBars[withdrawalBars.length - 1];
+        if (prev && Math.abs(cx - prev.x) < barW + 2) {
+            prev.withdrawal += p.withdrawal;
+            prev.indices.push(i);
+        } else {
+            withdrawalBars.push({ key: p.age, x: cx, withdrawal: p.withdrawal, indices: [i] });
+        }
+    }
+    const maxBarW = Math.max(0, ...withdrawalBars.map((b) => b.withdrawal));
+
+    const handlePointerMove = (clientX, rect) => {
+        if (!rect || rect.width <= 0) return;
+        const relX = ((clientX - rect.left) / rect.width) * W;
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < points.length; i++) {
+            const dist = Math.abs(xOf(points[i].age) - relX);
+            if (dist < bestDist) {
+                bestDist = dist;
+                bestIdx = i;
+            }
+        }
+        setHoveredIdx(bestIdx);
+    };
+
+    const active = hoveredIdx != null ? points[hoveredIdx] : null;
+    const activeX = active ? xOf(active.age) : 0;
+    const activeY = active ? yOf(active.balance) : 0;
+    const activePctX = active ? (activeX / W) * 100 : 0;
+
+    return (
+        <div className="space-y-1">
+            <div
+                className="relative select-none"
+                onMouseMove={(e) => handlePointerMove(e.clientX, e.currentTarget.getBoundingClientRect())}
+                onMouseLeave={() => setHoveredIdx(null)}
+                onTouchMove={(e) => {
+                    if (e.touches?.[0]) handlePointerMove(e.touches[0].clientX, e.currentTarget.getBoundingClientRect());
+                }}
+                onTouchEnd={() => setHoveredIdx(null)}
+            >
+                <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[80px] overflow-hidden cursor-crosshair" dir="ltr">
+                    <defs>
+                        <linearGradient id="rcSummaryCapGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor={isLight ? '#2563eb' : '#60a5fa'} stopOpacity="0.32" />
+                            <stop offset="100%" stopColor={isLight ? '#2563eb' : '#60a5fa'} stopOpacity="0.02" />
+                        </linearGradient>
+                    </defs>
+                    <path d={areaPath} fill="url(#rcSummaryCapGrad)" />
+                    {/* Yearly withdrawal overlay bars along bottom */}
+                    {maxBarW > 0 && withdrawalBars.map((b) => {
+                        const bh = Math.max(3, (b.withdrawal / maxBarW) * maxBarH);
+                        const isActiveBar = b.indices.includes(hoveredIdx);
+                        return (
+                            <rect
+                                key={b.key}
+                                x={b.x}
+                                y={H - padBot - bh}
+                                width={barW}
+                                height={bh}
+                                rx="1.5"
+                                fill={isActiveBar
+                                    ? (isLight ? 'rgba(234, 88, 12, 0.9)' : 'rgba(251, 146, 60, 0.95)')
+                                    : (isLight ? 'rgba(234, 88, 12, 0.42)' : 'rgba(251, 146, 60, 0.48)')}
+                            />
+                        );
+                    })}
+                    <path
+                        d={linePath}
+                        fill="none"
+                        stroke={isLight ? '#2563eb' : '#60a5fa'}
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                    {/* Retirement start marker */}
+                    <line
+                        x1={retX}
+                        y1={padTop - 2}
+                        x2={retX}
+                        y2={H - padBot}
+                        stroke={isLight ? '#ea580c' : '#fb923c'}
+                        strokeWidth="1.4"
+                        strokeDasharray="3 3"
+                    />
+                    <text
+                        x={Math.min(W - 36, Math.max(36, retX))}
+                        y={10}
+                        textAnchor="middle"
+                        direction="ltr"
+                        fontSize="9"
+                        fontWeight="600"
+                        fill={isLight ? '#c2410c' : '#fdba74'}
+                    >
+                        {isHe ? `${retStartAge} פרישה` : `Retire ${retStartAge}`}
+                    </text>
+
+                    {/* Interactive crosshair & active dot */}
+                    {active && (
+                        <>
+                            <line
+                                x1={activeX}
+                                y1={padTop - 2}
+                                x2={activeX}
+                                y2={H - padBot}
+                                stroke={isLight ? 'rgba(37, 99, 235, 0.55)' : 'rgba(147, 197, 253, 0.65)'}
+                                strokeWidth="1.2"
+                                strokeDasharray="2 2"
+                            />
+                            <circle
+                                cx={activeX}
+                                cy={activeY}
+                                r="4"
+                                fill={isLight ? '#2563eb' : '#60a5fa'}
+                                stroke={isLight ? '#ffffff' : '#0f172a'}
+                                strokeWidth="1.8"
+                            />
+                        </>
+                    )}
+                </svg>
+
+                {/* Floating interactive tooltip */}
+                {active && (
+                    <div
+                        className={`pointer-events-none absolute -top-2 z-20 rounded-lg border px-2.5 py-1.5 text-[11px] shadow-lg whitespace-nowrap ${
+                            isLight
+                                ? 'bg-white/95 border-slate-200 text-slate-800'
+                                : 'bg-slate-900/95 border-white/15 text-slate-100'
+                        }`}
+                        style={{
+                            left: `${Math.min(78, Math.max(22, activePctX))}%`,
+                            transform: 'translate(-50%, -100%)',
+                        }}
+                        dir={isHe ? 'rtl' : 'ltr'}
+                    >
+                        <div className="font-bold flex items-center justify-between gap-2 mb-0.5">
+                            <span>
+                                {isHe ? `גיל ${Math.round(active.age)}` : `Age ${Math.round(active.age)}`}
+                                {active.year ? ` (${active.year})` : ''}
+                            </span>
+                            <span className={`text-[10px] font-medium ${active.withdrawal > 0 ? (isLight ? 'text-orange-600' : 'text-orange-300') : (isLight ? 'text-blue-600' : 'text-blue-300')}`}>
+                                {active.withdrawal > 0 ? (isHe ? 'משיכה' : 'Draw') : (isHe ? 'צבירה' : 'Accum')}
+                            </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-3 tabular-nums">
+                            <span className={isLight ? 'text-slate-500' : 'text-slate-400'}>{isHe ? 'יתרה:' : 'Balance:'}</span>
+                            <span className="font-bold">{fmt(active.balance)}</span>
+                        </div>
+                        {active.withdrawal > 0 && (
+                            <>
+                                <div className="flex items-center justify-between gap-3 tabular-nums">
+                                    <span className={isLight ? 'text-slate-500' : 'text-slate-400'}>{isHe ? 'משיכה שנתית:' : 'Annual draw:'}</span>
+                                    <span className={`font-semibold ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>{fmt(active.withdrawal)}</span>
+                                </div>
+                                <div className="flex items-center justify-between gap-3 tabular-nums text-[10px]">
+                                    <span className={isLight ? 'text-slate-500' : 'text-slate-400'}>{isHe ? 'נטו לחודש:' : 'Net/mo:'}</span>
+                                    <span>{fmt(active.netWithdrawal / 12)}</span>
+                                </div>
+                            </>
+                        )}
+                    </div>
+                )}
+            </div>
+
+            <div className={`flex items-center justify-between gap-2 text-[10px] tabular-nums ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                <span>
+                    {isHe ? `גיל ${Math.round(first.age)}: ` : `Age ${Math.round(first.age)}: `}
+                    <strong className={isLight ? 'text-slate-700' : 'text-slate-200'}>{fmtShort(first.balance)}</strong>
+                </span>
+                {maxW > 0 && (
+                    <span className="inline-flex items-center gap-2 text-[9px]">
+                        <span className="inline-flex items-center gap-1">
+                            <span className="w-2 h-0.5 bg-blue-400 inline-block" />
+                            {isHe ? 'יתרה' : 'Balance'}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                            <span className="w-2 h-2 rounded-xs bg-orange-400/70 inline-block" />
+                            {isHe ? 'משיכה שנתית' : 'Withdrawals'}
+                        </span>
+                    </span>
+                )}
+                <span>
+                    {isHe ? `גיל ${Math.round(last.age)}: ` : `Age ${Math.round(last.age)}: `}
+                    <strong className={isLight ? 'text-slate-900' : 'text-white'}>{fmtShort(last.balance)}</strong>
+                </span>
+            </div>
+        </div>
+    );
+}
+
+/**
+ * Compact year-by-year paired bar chart comparing Budget vs Variable Target across retirement years.
+ */
+function BudgetVsTargetBars({ yearlyComparison, isLight, isHe, fmt }) {
+    if (!Array.isArray(yearlyComparison) || yearlyComparison.length === 0) return null;
+    // Cap displayed bars to 14 evenly spaced if long retirement
+    const rows = yearlyComparison.length <= 14
+        ? yearlyComparison
+        : yearlyComparison.filter((_, idx) => idx === 0 || idx === yearlyComparison.length - 1 || idx % Math.ceil(yearlyComparison.length / 12) === 0);
+
+    const maxVal = Math.max(1, ...rows.flatMap((r) => [r.budgetMonthly, r.targetMonthly]));
+
+    return (
+        <div className="space-y-1">
+            <div className="flex items-end gap-1.5 h-[70px] pt-1" dir="ltr">
+                {rows.map((r) => {
+                    const bH = Math.max(6, Math.round((r.budgetMonthly / maxVal) * 100));
+                    const tH = Math.max(6, Math.round((r.targetMonthly / maxVal) * 100));
+                    const isDeficit = r.diff < 0;
+                    const tip = isHe
+                        ? `${r.year}: תקציב ${fmt(r.budgetMonthly)} מול יעד ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})`
+                        : `${r.year}: Budget ${fmt(r.budgetMonthly)} vs Target ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})`;
+                    return (
+                        <div key={r.year} className="flex-1 flex flex-col items-center gap-1 h-full justify-end min-w-0" title={tip}>
+                            <div className="w-full flex items-end justify-center gap-[2px] flex-1">
+                                <div
+                                    className={`w-[44%] max-w-[10px] rounded-t-sm transition-all ${
+                                        isDeficit
+                                            ? 'bg-rose-500/85'
+                                            : (isLight ? 'bg-emerald-500/85' : 'bg-emerald-400/85')
+                                    }`}
+                                    style={{ height: `${bH}%` }}
+                                />
+                                <div
+                                    className={`w-[44%] max-w-[10px] rounded-t-sm transition-all ${
+                                        isLight ? 'bg-blue-400/75' : 'bg-blue-400/55'
+                                    }`}
+                                    style={{ height: `${tH}%` }}
+                                />
+                            </div>
+                            <span className={`text-[9px] tabular-nums ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                                {String(r.year).slice(-2)}
+                            </span>
+                        </div>
+                    );
+                })}
+            </div>
+            <div className={`flex items-center justify-between text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                <div className="flex items-center gap-3">
+                    <span className="inline-flex items-center gap-1">
+                        <span className="w-2 h-2 rounded-xs bg-emerald-500 inline-block" />
+                        {isHe ? 'תקציב' : 'Budget'}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                        <span className="w-2 h-2 rounded-xs bg-blue-400 inline-block" />
+                        {isHe ? 'יעד הכנסה' : 'Target'}
+                    </span>
+                </div>
+                <span>{isHe ? 'ריחוף על שנה לפירוט' : 'Hover year for details'}</span>
+            </div>
+        </div>
+    );
+}
+
+/**
+ * Circular SVG progress ring for checklist completion / AI readiness.
+ */
+function ProgressRing({ pct, size = 56, stroke = 5, colorClass, trackClass, label }) {
+    const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+    const r = (size - stroke) / 2;
+    const c = 2 * Math.PI * r;
+    const offset = c - (clamped / 100) * c;
+    return (
+        <div className="relative inline-flex items-center justify-center shrink-0" style={{ width: size, height: size }}>
+            <svg width={size} height={size} className="-rotate-90">
+                <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className={trackClass} />
+                <circle
+                    cx={size / 2}
+                    cy={size / 2}
+                    r={r}
+                    fill="none"
+                    strokeWidth={stroke}
+                    strokeDasharray={c}
+                    strokeDashoffset={offset}
+                    strokeLinecap="round"
+                    className={colorClass}
+                />
+            </svg>
+            <span className="absolute text-xs font-bold tabular-nums">{label}</span>
+        </div>
+    );
+}
+
+export default function RetirementSummaryView({
+    inputs,
+    results,
+    language = 'he',
+    aiInsightsData,
+    fiscalParameters,
+    familyStatus,
+    onOpenBudget,
+    onOpenInsights,
+    onOpenPension,
+    onOpenAgeHorizon,
+    onOpenTaxEfficiency,
+    onOpenInflation,
+    onOpenSensitivity,
+    onOpenHeatmap,
+    onOpenSafeBucket,
+    onOpenScenario,
+    onOpenChecklist,
+    activeProfileId,
+    onOpenProfileHistory,
+    onOpenLifeEvents,
+}) {
+    const { theme } = useTheme();
+    const { currentUser } = useAuth();
+    const isLight = theme === 'light';
+    const isHe = language === 'he';
+    const uid = currentUser?.uid;
+
+    const [budgetRaw, setBudgetRaw] = useState(null);
+    const [checklistRaw, setChecklistRaw] = useState(null);
+    const [historyRaw, setHistoryRaw] = useState([]);
+    const [loadingExternal, setLoadingExternal] = useState(Boolean(uid));
+    const [monteCarlo, setMonteCarlo] = useState(null);
+
+    useEffect(() => {
+        if (!uid) {
+            setLoadingExternal(false);
+            return;
+        }
+        let cancelled = false;
+        setLoadingExternal(true);
+        const promises = [
+            getBudgetItems(uid),
+            getChecklistState(uid),
+            activeProfileId ? getProfileHistory(uid, activeProfileId) : Promise.resolve([]),
+        ];
+        Promise.allSettled(promises).then(([bRes, cRes, hRes]) => {
+            if (cancelled) return;
+            if (bRes.status === 'fulfilled') setBudgetRaw(bRes.value);
+            if (cRes.status === 'fulfilled') setChecklistRaw(cRes.value);
+            if (hRes.status === 'fulfilled') setHistoryRaw(Array.isArray(hRes.value) ? hRes.value : []);
+            setLoadingExternal(false);
+        });
+        return () => { cancelled = true; };
+    }, [uid, activeProfileId]);
+
+    // Compute fast deterministic Monte Carlo success rate asynchronously so tab renders immediately
+    useEffect(() => {
+        if (!inputs) return;
+        let cancelled = false;
+        const timer = setTimeout(() => {
+            const mc = computeMonteCarloSuccessSummary(inputs, 250);
+            if (!cancelled) setMonteCarlo(mc);
+        }, 20);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [inputs]);
+
+    const fmt = (v) => formatCurrency(Math.round(v || 0), language);
+    const fmtShort = (v) => formatShortCurrency(v, language, false);
+    const fmtSignedShort = (v) => formatShortCurrency(v, language, true);
+    const fmtSigned = (v) => formatSignedCurrency(v, language);
+
+    // Core retirement milestones
+    const currentAge = parseFloat(inputs?.currentAge) || 0;
+    const retStartAge = parseFloat(inputs?.retirementStartAge) || 0;
+    const retEndAge = parseFloat(inputs?.retirementEndAge) || 0;
+    const officialAge = parseFloat(inputs?.pensionOfficialRetirementAge) || 67;
+    const retStartYear = getProjectedYear(retStartAge, currentAge, inputs?.birthdate, inputs?.manualAge);
+    const desiredMonthly = parseFloat(inputs?.monthlyNetIncomeDesired) || 0;
+    const strategyLabels = {
+        fixed: isHe ? 'משיכה קבועה' : 'Fixed',
+        fourPercent: isHe ? 'חוק ה-4%' : '4% Rule',
+        percentage: isHe ? 'אחוז קבוע' : 'Fixed %',
+        dynamic: isHe ? 'דינמית' : 'Dynamic',
+        interestOnly: isHe ? 'ריבית בלבד' : 'Interest Only',
+        guardrails: isHe ? 'Guardrails' : 'Guardrails',
+        vpw: 'VPW',
+        cape: 'CAPE',
+    };
+    const withdrawalStrategyLabel = strategyLabels[inputs?.withdrawalStrategy] || strategyLabels.fixed;
+    const endBalance = results?.balanceAtEnd ?? 0;
+    const balanceAtRetirement = results?.balanceAtRetirement ?? 0;
+    const hasSurplus = !results?.ranOutAtAge && endBalance >= 0;
+
+    // Decumulation withdrawals, required capital, tax & bucket breakdown
+    const bridgeStats = useMemo(() => {
+        const decum = (results?.history || []).filter((h) => h.phase === 'decumulation');
+        const totalGross = decum.reduce((s, h) => s + (h.yearlyGrossWithdrawal ?? h.withdrawal ?? 0), 0);
+        const totalTax = results?.totalTaxPaid ?? decum.reduce((s, h) => s + (h.yearlyTaxPaid || 0) + (h.safeRefillTax || 0), 0);
+        const totalNet = decum.reduce((s, h) => s + (h.yearlyNetWithdrawal ?? Math.max(0, (h.yearlyGrossWithdrawal ?? h.withdrawal ?? 0) - (h.yearlyTaxPaid || 0))), 0);
+        const effTaxPct = totalGross > 0 ? (totalTax / totalGross) * 100 : 0;
+        const requiredCapital = Math.max(0, results?.requiredCapitalAtRetirement ?? 0);
+        const fundingGap = balanceAtRetirement - requiredCapital;
+        const safeAmount = inputs?.enableBuckets
+            ? (inputs.bucketSafeAmount != null ? Math.min(balanceAtRetirement, Number(inputs.bucketSafeAmount) || 0) : Math.min(balanceAtRetirement, requiredCapital))
+            : 0;
+        const surplusAmount = inputs?.enableBuckets ? Math.max(0, balanceAtRetirement - safeAmount) : balanceAtRetirement;
+        return {
+            totalGross,
+            totalNet,
+            totalTax,
+            effTaxPct,
+            requiredCapital,
+            fundingGap,
+            safeAmount,
+            surplusAmount,
+        };
+    }, [results, balanceAtRetirement, inputs?.enableBuckets, inputs?.bucketSafeAmount]);
+    const effTaxPct = bridgeStats.effTaxPct;
+
+    // Budget & variable income summary across retirement years
+    const budgetSummary = useMemo(
+        () => summarizeBudgetData(budgetRaw, inputs),
+        [budgetRaw, inputs]
+    );
+
+    // Checklist summary
+    const checklistSummary = useMemo(
+        () => summarizeChecklistData(checklistRaw),
+        [checklistRaw]
+    );
+
+    // Pension + 4% capital interest summary at BOTH milestones: retirementEndAge (65) and officialAge (67)
+    const pensionInterestRate = parseFloat(inputs?.pensionInterestRate) || 4;
+    const pensionSummary = useMemo(() => {
+        const rawSources = Array.isArray(inputs?.pensionIncomeSources) ? inputs.pensionIncomeSources : [];
+        const sources = getIncomeSourcesWithProvidentAnnuities(rawSources);
+        const f161 = inputs?.pensionForm161d || null;
+        const pensionParams = {
+            ...(fiscalParameters || {}),
+            retirementAge: officialAge,
+            officialRetirementAge: officialAge,
+            familyStatus,
+            form161d: f161,
+        };
+        const capitalReturnRate = parseFloat(inputs?.pensionCapitalReturnRate ?? inputs?.annualReturnRate) || 4;
+        const summaryObj = calculateRetirementIncomeSummary({
+            incomeSources: rawSources,
+            retirementStartAge: retStartAge,
+            retirementEndAge: retEndAge,
+            capital: Math.max(0, endBalance),
+            monthlyExpenses: desiredMonthly,
+            capitalReturnRate,
+            parameters: pensionParams,
+        });
+        const findMilestone = (targetAge) =>
+            (summaryObj?.milestones || []).find((m) => Math.abs((m.age ?? -1) - targetAge) < 0.05) || null;
+
+        const buildStage = (age) => {
+            const ms = findMilestone(age);
+            const inc = ms?.income || (sources.length ? calculateIncomeAtAge(sources, age, pensionParams) : null);
+            const netMonthly = Math.round(inc?.totalNet || 0);
+            const grossMonthly = Math.round(inc?.totalGross || 0);
+            const taxMonthly = Math.round(inc?.tax || 0);
+            const capital = Math.max(0, ms?.accumulatedCapital ?? endBalance);
+            const interestMonthly = Math.round((capital * (pensionInterestRate / 100)) / 12);
+            return {
+                age,
+                netMonthly,
+                grossMonthly,
+                taxMonthly,
+                capital,
+                interestMonthly,
+                totalWithInterest: netMonthly + interestMonthly,
+            };
+        };
+
+        return {
+            hasData: sources.length > 0 || endBalance > 0,
+            hasPensionSources: sources.length > 0,
+            sourceCount: rawSources.filter((s) => s && s.enabled !== false).length || sources.length,
+            atRetEnd: buildStage(retEndAge),
+            atOfficial: buildStage(officialAge),
+            commutationAmount: f161?.enabled ? Math.round(f161.commutationAmount || 0) : 0,
+            form161dEnabled: Boolean(f161?.enabled),
+        };
+    }, [inputs?.pensionIncomeSources, inputs?.pensionForm161d, inputs?.pensionCapitalReturnRate, inputs?.annualReturnRate, retStartAge, retEndAge, officialAge, endBalance, desiredMonthly, fiscalParameters, familyStatus, pensionInterestRate]);
+
+    // Crash resilience summary (4 historical crashes)
+    const crashSummary = useMemo(
+        () => computeCrashResilienceSummary(inputs),
+        [inputs]
+    );
+    const maxCrashEnd = useMemo(
+        () => Math.max(1, endBalance, ...crashSummary.crashes.map((c) => Math.max(0, c.endBalance))),
+        [crashSummary, endBalance]
+    );
+
+    // One More Year Syndrome analysis
+    const oneMoreYear = useMemo(
+        () => computeOneMoreYearAnalysis(inputs, results, crashSummary),
+        [inputs, results, crashSummary]
+    );
+
+    // FIRE, 4% Rule SWR, real purchasing power & Margin of Safety
+    const fireMetrics = useMemo(
+        () => computeFireAndSafetyMetrics(inputs, results, budgetSummary, pensionSummary.atOfficial),
+        [inputs, results, budgetSummary, pensionSummary.atOfficial]
+    );
+
+    // Safe / Surplus bucket allocation & health verdict
+    const bucketHealth = useMemo(
+        () => computeBucketHealthSummary(inputs, results, crashSummary),
+        [inputs, results, crashSummary]
+    );
+
+    // Life events summary (total expenses, total income, net impact)
+    const lifeEventsSummary = useMemo(
+        () => summarizeLifeEvents(inputs?.lifeEvents, currentAge, retEndAge),
+        [inputs?.lifeEvents, currentAge, retEndAge]
+    );
+
+    // Plan vs Actual progress from profile history
+    const planVsActual = useMemo(
+        () => summarizePlanVsActual(historyRaw, inputs),
+        [historyRaw, inputs]
+    );
+
+    // Top sensitivity drivers (Tornado)
+    const topDrivers = useMemo(
+        () => computeTopSensitivityDrivers(inputs, endBalance),
+        [inputs, endBalance]
+    );
+    const maxDriverAbs = useMemo(
+        () => Math.max(1, ...topDrivers.map((d) => Math.max(Math.abs(d.upside), Math.abs(d.downside)))),
+        [topDrivers]
+    );
+
+    // Theme helpers
+    const cardCls = isLight
+        ? 'bg-white border border-slate-200/90 shadow-sm'
+        : 'bg-white/[0.06] border border-white/10 backdrop-blur-sm';
+    const subCardCls = isLight
+        ? 'bg-slate-50 border border-slate-200/70'
+        : 'bg-slate-900/45 border border-white/10';
+    const textPrimary = isLight ? 'text-slate-900' : 'text-white';
+    const textSecondary = isLight ? 'text-slate-600' : 'text-slate-300';
+    const textMuted = isLight ? 'text-slate-500' : 'text-slate-400';
+    const shortcutBtnCls = isLight
+        ? 'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200/80 transition-colors'
+        : 'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 bg-white/10 hover:bg-blue-500/20 text-slate-200 hover:text-blue-200 border border-white/10 transition-colors';
+    const ArrowIcon = isHe ? ArrowUpLeft : ArrowUpRight;
+
+    const aiScore = aiInsightsData?.readinessScore ?? null;
+    const aiScoreColor = aiScore == null
+        ? textMuted
+        : aiScore >= 75
+            ? (isLight ? 'text-emerald-600' : 'text-emerald-400')
+            : aiScore >= 50
+                ? (isLight ? 'text-amber-600' : 'text-amber-400')
+                : (isLight ? 'text-rose-600' : 'text-rose-400');
+
+    const pensionBarMax = Math.max(
+        1,
+        desiredMonthly,
+        pensionSummary.atRetEnd?.totalWithInterest || 0,
+        pensionSummary.atOfficial?.totalWithInterest || 0
+    );
+
+    return (
+        <div
+            className={`space-y-2.5 pb-2 ${isHe ? 'text-right' : 'text-left'}`}
+            dir={isHe ? 'rtl' : 'ltr'}
+        >
+            {/* Header Strip */}
+            <div className={`${cardCls} rounded-xl px-4 py-2 flex flex-wrap items-center justify-between gap-2`}>
+                <div className="flex items-center gap-3">
+                    <div className={`p-2 rounded-xl ${isLight ? 'bg-indigo-50 text-indigo-600' : 'bg-indigo-500/15 text-indigo-400'}`}>
+                        <Sparkles size={18} />
+                    </div>
+                    <div>
+                        <h2 className={`text-base font-bold leading-tight ${textPrimary}`}>
+                            {isHe ? 'סיכום מוכנות לפרישה — מבט על מלא' : 'Retirement Readiness — Full Executive Summary'}
+                        </h2>
+                        <p className={`text-xs ${textMuted} mt-0.5`}>
+                            {isHe
+                                ? `גיל ${currentAge.toFixed(1)} ← פרישה בגיל ${retStartAge} (${retStartYear || '—'}) ← סיום גישור ${retEndAge} · פרישה רשמית ${officialAge} · אינפלציה ${inputs?.inflationRate ?? 0}% · אסטרטגיה: ${withdrawalStrategyLabel}`
+                                : `Age ${currentAge.toFixed(1)} → Retire ${retStartAge} (${retStartYear || '—'}) → Bridge end ${retEndAge} · Official ${officialAge} · Inflation ${inputs?.inflationRate ?? 0}% · Strategy: ${withdrawalStrategyLabel}`}
+                        </p>
+                    </div>
+                </div>
+                <div className="flex items-center gap-2.5">
+                    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${
+                        hasSurplus
+                            ? (isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300')
+                            : (isLight ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-rose-500/15 border-rose-400/30 text-rose-300')
+                    }`}>
+                        {hasSurplus ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
+                        {hasSurplus
+                            ? (isHe ? 'תוכנית מאוזנת (עודף)' : 'On Track (Surplus)')
+                            : (isHe ? `גירעון בגיל ${results?.ranOutAtAge || retEndAge}` : `Shortfall at ${results?.ranOutAtAge || retEndAge}`)}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className={`${shortcutBtnCls} print:hidden`}
+                        title={isHe ? 'הדפס / שמור כ-PDF' : 'Print / Save as PDF'}
+                    >
+                        <Printer size={13} />
+                        <span>{isHe ? 'הדפסה / PDF' : 'Print / PDF'}</span>
+                    </button>
+                </div>
+            </div>
+
+            {/* Row 1: 4 Large Hero KPI Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {/* KPI 1: Capital */}
+                <div className={`${cardCls} rounded-xl px-3.5 py-2.5 flex flex-col justify-between`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <span className={`text-xs font-semibold ${textMuted}`}>
+                            {isHe ? `יתרה בגיל ${retEndAge}` : `Balance at ${retEndAge}`}
+                        </span>
+                        <CalendarRange size={15} className={isLight ? 'text-blue-500' : 'text-blue-400'} />
+                    </div>
+                    <div className={`text-2xl font-extrabold tabular-nums mt-0.5 ${hasSurplus ? textPrimary : (isLight ? 'text-rose-600' : 'text-rose-400')}`}>
+                        {fmtShort(endBalance)}
+                    </div>
+                    <div className={`text-[11px] ${textMuted} mt-0.5 truncate`}>
+                        {fireMetrics && fireMetrics.inflationRate > 0 ? (
+                            <>
+                                {isHe ? 'ריאלי היום: ' : 'Real today: '}
+                                <span className={`font-semibold ${textSecondary}`}>{fmtShort(fireMetrics.realEndBalance)}</span>
+                                <span className="mx-1">·</span>
+                                {isHe ? 'בפרישה: ' : 'Retire: '}
+                                <span className={textSecondary}>{fmtShort(balanceAtRetirement)}</span>
+                            </>
+                        ) : (
+                            <>
+                                {isHe ? 'הון בפרישה: ' : 'At retire: '}
+                                <span className={`font-semibold ${textSecondary}`}>{fmtShort(balanceAtRetirement)}</span>
+                            </>
+                        )}
+                    </div>
+                </div>
+
+                {/* KPI 2: Budget vs Target */}
+                <div className={`${cardCls} rounded-xl px-3.5 py-2.5 flex flex-col justify-between`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <span className={`text-xs font-semibold ${textMuted}`}>
+                            {isHe ? 'תקציב מול יעד (בפרישה)' : 'Budget vs Target'}
+                        </span>
+                        <Wallet size={15} className={isLight ? 'text-emerald-600' : 'text-emerald-400'} />
+                    </div>
+                    <div className={`text-2xl font-extrabold tabular-nums mt-0.5 ${textPrimary}`}>
+                        {budgetSummary.hasData ? fmt(budgetSummary.budgetAvg) : fmt(budgetSummary.targetAvg || desiredMonthly)}
+                    </div>
+                    <div className={`text-[11px] mt-0.5 truncate font-medium ${
+                        !budgetSummary.hasData
+                            ? textMuted
+                            : budgetSummary.deficitYearsCount > 0
+                                ? (isLight ? 'text-rose-600' : 'text-rose-400')
+                                : (isLight ? 'text-emerald-600' : 'text-emerald-400')
+                    }`}>
+                        {budgetSummary.hasData
+                            ? (budgetSummary.deficitYearsCount > 0
+                                ? (isHe
+                                    ? `חריגה ב-${budgetSummary.deficitYearsCount}/${budgetSummary.yearsCount} ש׳ (שיא ${fmtShort(Math.abs(budgetSummary.worstYear?.diff || 0))} ב-${budgetSummary.worstYear?.year})`
+                                    : `Deficit in ${budgetSummary.deficitYearsCount}/${budgetSummary.yearsCount}y`)
+                                : (isHe
+                                    ? `מרווח ממוצע ${fmtSignedShort(budgetSummary.avgDiff)} (${budgetSummary.pctOfTarget}%)`
+                                    : `Avg buffer ${fmtSignedShort(budgetSummary.avgDiff)} (${budgetSummary.pctOfTarget}%)`))
+                            : (budgetSummary.hasVariableIncome
+                                ? (isHe ? `יעד משתנה: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}` : `Variable: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}`)
+                                : (isHe ? 'יעד חודשי (אין תקציב)' : 'Monthly target (no budget)'))}
+                    </div>
+                </div>
+
+                {/* KPI 3: Official Pension (net pension only as main figure, +4% capital underneath) */}
+                <div className={`${cardCls} rounded-xl px-3.5 py-2.5 flex flex-col justify-between`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <span className={`text-xs font-semibold ${textMuted}`}>
+                            {isHe ? `פנסיה נטו (${officialAge})` : `Net Pension (${officialAge})`}
+                        </span>
+                        <Landmark size={15} className={isLight ? 'text-indigo-600' : 'text-indigo-400'} />
+                    </div>
+                    <div className={`text-2xl font-extrabold tabular-nums mt-0.5 ${textPrimary}`}>
+                        {pensionSummary.hasData ? (
+                            <>
+                                <span>{fmt(pensionSummary.atOfficial.netMonthly)}</span>
+                                <span className={`text-sm font-medium ${textMuted} ms-1`}>{isHe ? '/ח׳' : '/mo'}</span>
+                            </>
+                        ) : '—'}
+                    </div>
+                    <div className={`text-[11px] mt-0.5 truncate ${isLight ? 'text-amber-700' : 'text-amber-300/90'}`}>
+                        {pensionSummary.hasData
+                            ? (isHe
+                                ? `+ ${pensionInterestRate}% מהון: ${fmt(pensionSummary.atOfficial.interestMonthly)}/ח׳`
+                                : `+ ${pensionInterestRate}% capital: ${fmt(pensionSummary.atOfficial.interestMonthly)}/mo`)
+                            : (isHe ? 'לא הוגדרו קצבאות' : 'No pension sources')}
+                    </div>
+                </div>
+
+                {/* KPI 4: Crash Resilience & AI */}
+                <div className={`${cardCls} rounded-xl px-3.5 py-2.5 flex flex-col justify-between`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <span className={`text-xs font-semibold ${textMuted}`}>
+                            {aiScore != null
+                                ? (isHe ? 'ציון מוכנות AI' : 'AI Readiness Score')
+                                : (isHe ? 'עמידות במשברים' : 'Crash Resilience')}
+                        </span>
+                        {aiScore != null
+                            ? <BrainCircuit size={15} className={isLight ? 'text-purple-600' : 'text-purple-400'} />
+                            : <ShieldCheck size={15} className={isLight ? 'text-emerald-600' : 'text-emerald-400'} />}
+                    </div>
+                    <div className={`text-2xl font-extrabold tabular-nums mt-0.5 ${
+                        aiScore != null
+                            ? aiScoreColor
+                            : (crashSummary.survivedCount === crashSummary.totalCount
+                                ? (isLight ? 'text-emerald-600' : 'text-emerald-400')
+                                : (isLight ? 'text-amber-600' : 'text-amber-400'))
+                    }`}>
+                        <span dir="ltr" className="inline-block">
+                            {aiScore != null ? `${aiScore} / 100` : `${crashSummary.survivedCount} / ${crashSummary.totalCount}`}
+                        </span>
+                    </div>
+                    <div className={`text-[11px] ${textMuted} mt-0.5 truncate`}>
+                        {aiScore != null
+                            ? (isHe
+                                ? `שורד ${crashSummary.survivedCount}/${crashSummary.totalCount} משברים${monteCarlo ? ` · מונטה קרלו ${monteCarlo.successRatePct}%` : ''}`
+                                : `${crashSummary.survivedCount}/${crashSummary.totalCount} crashes${monteCarlo ? ` · MC ${monteCarlo.successRatePct}%` : ''}`)
+                            : (monteCarlo
+                                ? (isHe ? `מונטה קרלו: ${monteCarlo.successRatePct}% הצלחה` : `Monte Carlo: ${monteCarlo.successRatePct}% success`)
+                                : (isHe ? 'משברים היסטוריים · טרם הופק AI' : 'Historical crashes · Run AI'))}
+                    </div>
+                </div>
+            </div>
+
+            {/* Row 1.5: FIRE, 4% SWR Gauge & Margin of Safety */}
+            {fireMetrics && (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
+                    {/* Card A: 4% Rule & SWR Gauge */}
+                    <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2`}>
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                                <Gauge size={16} className={isLight ? 'text-teal-600' : 'text-teal-400'} />
+                                <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                    {isHe ? 'חוק ה-4% ושיעור משיכה' : '4% Rule & Withdrawal Rate'}
+                                </h3>
+                            </div>
+                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${
+                                fireMetrics.swrStatus === 'perpetual' || fireMetrics.swrStatus === 'safe'
+                                    ? (isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300')
+                                    : fireMetrics.swrStatus === 'bridge_ok'
+                                        ? (isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300')
+                                        : (isLight ? 'bg-rose-100 text-rose-700' : 'bg-rose-500/20 text-rose-300')
+                            }`}>
+                                {fireMetrics.swrStatus === 'perpetual'
+                                    ? (isHe ? 'מתחת ל-3.5% · משמר הון ✓' : '<3.5% · Perpetual ✓')
+                                    : fireMetrics.swrStatus === 'safe'
+                                        ? (isHe ? 'עומד בחוק ה-4% ✓' : 'Passes 4% Rule ✓')
+                                        : fireMetrics.swrStatus === 'bridge_ok'
+                                            ? (isHe ? 'סביר לגישור קצר' : 'OK for Short Bridge')
+                                            : (isHe ? 'משיכה גבוהה' : 'High Withdrawal')}
+                            </span>
+                        </div>
+
+                        <div className="flex-1 flex flex-col justify-center gap-2">
+                            <div className="flex items-baseline justify-between gap-2">
+                                <div>
+                                    <span className={`text-2xl font-extrabold tabular-nums ${textPrimary}`}>
+                                        <span dir="ltr" className="inline-block">{fireMetrics.swrGrossPct.toFixed(2)}%</span>
+                                    </span>
+                                    <span className={`text-xs ${textMuted} ms-1.5`}>
+                                        {isHe ? `ברוטו (נטו ${fireMetrics.swrNetPct.toFixed(2)}%)` : `gross (net ${fireMetrics.swrNetPct.toFixed(2)}%)`}
+                                    </span>
+                                </div>
+                                <span className={`text-[11px] ${textMuted}`}>
+                                    {isHe ? 'תקרת 4%: ' : '4% cap: '}
+                                    <strong className={textSecondary}>{fmt(fireMetrics.fourPctMonthlyGross)}</strong>
+                                </span>
+                            </div>
+
+                            {/* Visual 0%..6% SWR Gauge */}
+                            <div className="space-y-1" dir="ltr">
+                                <div className="relative h-2.5 rounded-full overflow-hidden flex">
+                                    <div className="h-full bg-emerald-500/80" style={{ width: '58.3%' }} />
+                                    <div className="h-full bg-teal-400/80" style={{ width: '8.3%' }} />
+                                    <div className="h-full bg-amber-400/85" style={{ width: '16.7%' }} />
+                                    <div className="h-full bg-rose-500/85" style={{ width: '16.7%' }} />
+                                    {/* 4% reference tick */}
+                                    <div className="absolute top-0 bottom-0 w-[1.5px] bg-white/90" style={{ left: '66.6%' }} title="4.0%" />
+                                    {/* User SWR pin */}
+                                    <div
+                                        className="absolute top-[-1px] bottom-[-1px] w-2 rounded-full bg-white ring-2 ring-slate-900 shadow"
+                                        style={{ left: `calc(${Math.min(97, Math.max(2, (fireMetrics.swrGrossPct / 6) * 100))}% - 4px)` }}
+                                    />
+                                </div>
+                                <div className={`flex justify-between text-[9px] tabular-nums ${textMuted}`}>
+                                    <span>0%</span>
+                                    <span>3.5%</span>
+                                    <span className="font-bold">4.0%</span>
+                                    <span>5%</span>
+                                    <span>6%+</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className={`mt-auto flex items-center justify-between text-[11px] pt-1 border-t ${isLight ? 'border-slate-100 text-slate-600' : 'border-white/10 text-slate-300'}`}>
+                            <span>
+                                {isHe ? 'שנות מחיה ב-0% תשואה ריאלית: ' : 'Runway @ 0% real: '}
+                                <strong className={textPrimary}>
+                                    {fireMetrics.runwayYearsAtZeroReal != null ? `${fireMetrics.runwayYearsAtZeroReal} ${isHe ? 'ש׳' : 'y'}` : '—'}
+                                </strong>
+                            </span>
+                            <span className={textMuted}>
+                                {isHe ? `גישור: ${fireMetrics.bridgeYears} ש׳` : `Bridge: ${fireMetrics.bridgeYears}y`}
+                            </span>
+                        </div>
+                    </div>
+
+                    {/* Card B: FIRE Status & Real Purchasing Power */}
+                    <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2`}>
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                                <Flame size={16} className={isLight ? 'text-orange-500' : 'text-orange-400'} />
+                                <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                    {isHe ? 'עצמאות כלכלית (FIRE)' : 'FIRE & Independence'}
+                                </h3>
+                            </div>
+                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${
+                                fireMetrics.fireTier === 'full_fire_now' || fireMetrics.fireTier === 'coast_to_full'
+                                    ? (isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300')
+                                    : fireMetrics.fireTier === 'coast_fire' || fireMetrics.fireTier === 'full_at_retire'
+                                        ? (isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/20 text-blue-300')
+                                        : (isLight ? 'bg-slate-100 text-slate-700' : 'bg-white/10 text-slate-200')
+                            }`}>
+                                {fireMetrics.fireTier === 'full_fire_now'
+                                    ? (isHe ? 'FIRE מלא כבר היום! ✓' : 'Full FIRE Today ✓')
+                                    : fireMetrics.fireTier === 'coast_to_full'
+                                        ? (isHe ? 'Coast FIRE ← FIRE מלא ✓' : 'Coast → Full FIRE ✓')
+                                        : fireMetrics.fireTier === 'full_at_retire'
+                                            ? (isHe ? 'FIRE מלא בפרישה ✓' : 'Full FIRE at Retire ✓')
+                                            : fireMetrics.fireTier === 'coast_fire'
+                                                ? (isHe ? 'Coast FIRE הושג ✓' : 'Coast FIRE Reached ✓')
+                                                : (isHe ? 'בדרך ל-FIRE' : 'Building to FIRE')}
+                            </span>
+                        </div>
+
+                        <div className="flex-1 flex flex-col justify-center space-y-2">
+                            <div className="space-y-1.5">
+                                <div className="flex items-baseline justify-between text-xs">
+                                    <span className={textMuted}>
+                                        {isHe ? 'מספר FIRE (×25 הוצאה): ' : 'FIRE # (25×): '}
+                                        <strong className={textPrimary}>{fmtShort(fireMetrics.fireNumber)}</strong>
+                                    </span>
+                                    <span className={`font-bold tabular-nums ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
+                                        {isHe ? `היום ${fireMetrics.firePctToday}% · בפרישה ${fireMetrics.firePctAtRetirement}%` : `Now ${fireMetrics.firePctToday}% · Retire ${fireMetrics.firePctAtRetirement}%`}
+                                    </span>
+                                </div>
+                                <div className={`relative w-full h-2.5 rounded-full overflow-hidden ${isLight ? 'bg-slate-100' : 'bg-white/10'}`}>
+                                    <div
+                                        className="absolute inset-y-0 start-0 bg-blue-400/45 rounded-full"
+                                        style={{ width: `${Math.min(100, fireMetrics.firePctAtRetirement)}%` }}
+                                    />
+                                    <div
+                                        className="absolute inset-y-0 start-0 bg-gradient-to-r from-orange-500 to-emerald-500 rounded-full"
+                                        style={{ width: `${Math.min(100, fireMetrics.firePctToday)}%` }}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className={`${subCardCls} rounded-lg px-2.5 py-2 flex items-center justify-between gap-2 text-xs`}>
+                            <div className="min-w-0">
+                                <div className={`text-[10px] ${textMuted}`}>
+                                    {isHe
+                                        ? `כוח קנייה ריאלי בגיל ${retEndAge} (אינפלציה ${fireMetrics.inflationRate}%)`
+                                        : `Real power at ${retEndAge} (${fireMetrics.inflationRate}% inflation)`}
+                                </div>
+                                <div className={`text-sm font-extrabold tabular-nums mt-0.5 ${textPrimary}`}>
+                                    <span>{fmtShort(fireMetrics.realEndBalance)}</span>
+                                    <span className={`text-[10px] font-normal ${textMuted} ms-1.5`}>
+                                        ({isHe ? `שימור ${fireMetrics.realPreservationPct}%` : `${fireMetrics.realPreservationPct}% preserved`})
+                                    </span>
+                                </div>
+                                {fireMetrics.inflationRate > 0 && desiredMonthly > 0 && (
+                                    <div className={`text-[10px] ${textMuted} mt-0.5 truncate`}>
+                                        {isHe
+                                            ? `יעד ${fmt(desiredMonthly)} היום = ${fmt(fireMetrics.nominalDesiredAtEnd)} נומינלי בגיל ${retEndAge}`
+                                            : `${fmt(desiredMonthly)} today = ${fmt(fireMetrics.nominalDesiredAtEnd)} nominal at ${retEndAge}`}
+                                    </div>
+                                )}
+                            </div>
+                            {onOpenInflation && (
+                                <button type="button" onClick={onOpenInflation} className={`${shortcutBtnCls} print:hidden`}>
+                                    <span>{isHe ? 'אינפלציה' : 'Inflation'}</span>
+                                    <ArrowIcon size={12} />
+                                </button>
+                            )}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Card C: Margin of Safety & Guaranteed Pension Floor */}
+                    <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2`}>
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                                <ShieldCheck size={16} className={isLight ? 'text-blue-600' : 'text-blue-400'} />
+                                <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                    {isHe ? 'מרווח ביטחון ורצפת קצבאות' : 'Margin of Safety & Income Floor'}
+                                </h3>
+                            </div>
+                        </div>
+
+                        <div className="flex-1 flex flex-col justify-center gap-2">
+                            <div className="grid grid-cols-2 gap-2">
+                                <div className={`${subCardCls} rounded-lg p-2`}>
+                                    <div className={`text-[10px] ${textMuted}`}>
+                                        {isHe ? 'תשואת איזון מינימלית' : 'Break-even Return'}
+                                    </div>
+                                    <div className={`text-lg font-extrabold tabular-nums mt-0.5 ${textPrimary}`}>
+                                        <span dir="ltr" className="inline-block">
+                                            {fireMetrics.breakEvenReturn !== null ? `${fireMetrics.breakEvenReturn.toFixed(1)}%` : '—'}
+                                        </span>
+                                    </div>
+                                    <div className={`text-[10px] mt-0.5 font-medium ${
+                                        (fireMetrics.returnMarginOfSafety ?? 0) >= 2
+                                            ? (isLight ? 'text-emerald-600' : 'text-emerald-400')
+                                            : (isLight ? 'text-amber-600' : 'text-amber-400')
+                                    }`}>
+                                        {fireMetrics.returnMarginOfSafety !== null
+                                            ? (isHe ? `מרווח ${fireMetrics.returnMarginOfSafety >= 0 ? '+' : ''}${fireMetrics.returnMarginOfSafety}% מתשואה מתוכננת` : `${fireMetrics.returnMarginOfSafety >= 0 ? '+' : ''}${fireMetrics.returnMarginOfSafety}% buffer`)
+                                            : '—'}
+                                    </div>
+                                </div>
+
+                                <div className={`${subCardCls} rounded-lg p-2`}>
+                                    <div className={`text-[10px] ${textMuted}`}>
+                                        {isHe ? `רצפת קצבאות (${officialAge})` : `Pension Floor (${officialAge})`}
+                                    </div>
+                                    <div className={`text-lg font-extrabold tabular-nums mt-0.5 ${textPrimary}`}>
+                                        <span dir="ltr" className="inline-block">
+                                            {fireMetrics.pensionCoversFixedPct != null
+                                                ? `${fireMetrics.pensionCoversFixedPct}%`
+                                                : fireMetrics.pensionCoversTargetPct != null
+                                                    ? `${fireMetrics.pensionCoversTargetPct}%`
+                                                    : '—'}
+                                        </span>
+                                    </div>
+                                    <div className={`text-[10px] ${textMuted} mt-0.5 truncate`}>
+                                        {fireMetrics.pensionCoversFixedPct != null
+                                            ? (isHe ? `מהוצאות קבועות (${fireMetrics.pensionCoversTargetPct}% מהיעד)` : `of fixed (${fireMetrics.pensionCoversTargetPct}% target)`)
+                                            : (isHe ? 'מהיעד החודשי (מובטח)' : 'of monthly target')}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className={`mt-auto flex flex-wrap items-center justify-between gap-1 text-[11px] pt-1 border-t ${isLight ? 'border-slate-100 text-slate-600' : 'border-white/10 text-slate-300'}`}>
+                            {fireMetrics.maxSustainableMonthly != null ? (
+                                <>
+                                    <span>
+                                        {isHe ? `תקרת הוצאה מקס׳ עד ${retEndAge}: ` : `Max monthly to ${retEndAge}: `}
+                                        <strong className={textPrimary}>{fmt(fireMetrics.maxSustainableMonthly)}</strong>
+                                    </span>
+                                    {fireMetrics.spendingHeadroom != null && (
+                                        <span className={`font-semibold tabular-nums ${
+                                            fireMetrics.spendingHeadroom >= 0
+                                                ? (isLight ? 'text-emerald-600' : 'text-emerald-400')
+                                                : (isLight ? 'text-rose-600' : 'text-rose-400')
+                                        }`}>
+                                            ({fmtSignedShort(fireMetrics.spendingHeadroom)} {isHe ? 'מהיעד' : 'vs target'})
+                                        </span>
+                                    )}
+                                </>
+                            ) : (
+                                <span className={textMuted}>
+                                    {isHe
+                                        ? `תשואת איזון: ${fireMetrics.breakEvenReturn?.toFixed(1) ?? '—'}% לשנה`
+                                        : `Break-even: ${fireMetrics.breakEvenReturn?.toFixed(1) ?? '—'}%/yr`}
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Row 2: 3-Column Visual Insights Row (Capital Trajectory | Budget vs Target Bars | One More Year Syndrome) */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
+                {/* Visual 1: Capital Trajectory, Withdrawals, Rates & Buckets */}
+                <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <TrendingUp size={16} className={isLight ? 'text-blue-600' : 'text-blue-400'} />
+                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                {isHe ? 'מסלול ההון, משיכות וריביות' : 'Capital, Withdrawals & Rates'}
+                            </h3>
+                        </div>
+                        <button type="button" onClick={onOpenAgeHorizon} className={`${shortcutBtnCls} print:hidden`}>
+                            <span>{isHe ? 'עד גיל 100' : 'To 100'}</span>
+                            <ArrowIcon size={12} />
+                        </button>
+                    </div>
+                    <CapitalTrajectoryChart
+                        history={results?.history}
+                        retStartAge={retStartAge}
+                        isLight={isLight}
+                        isHe={isHe}
+                        fmt={fmt}
+                        fmtShort={fmtShort}
+                    />
+                    <div className="grid grid-cols-2 gap-1.5 text-[11px] pt-1 border-t border-white/10">
+                        <div className={`${subCardCls} rounded-lg px-2 py-1.5`}>
+                            <div className={`text-[10px] ${textMuted}`}>{isHe ? 'נדרש למימון הגישור' : 'Required for Bridge'}</div>
+                            <div className={`font-bold tabular-nums ${textPrimary}`}>{fmtShort(bridgeStats.requiredCapital)}</div>
+                            <div className={`text-[10px] truncate ${bridgeStats.fundingGap >= 0 ? (isLight ? 'text-emerald-600' : 'text-emerald-400') : (isLight ? 'text-rose-600' : 'text-rose-400')}`}>
+                                {bridgeStats.fundingGap >= 0
+                                    ? (isHe ? `עודף ${fmtSignedShort(bridgeStats.fundingGap)}` : `Surplus ${fmtSignedShort(bridgeStats.fundingGap)}`)
+                                    : (isHe ? `חוסר ${fmtShort(Math.abs(bridgeStats.fundingGap))}` : `Short ${fmtShort(Math.abs(bridgeStats.fundingGap))}`)}
+                            </div>
+                        </div>
+                        <div className={`${subCardCls} rounded-lg px-2 py-1.5`}>
+                            <div className={`text-[10px] ${textMuted}`}>{isHe ? 'סך משיכות בגישור' : 'Total Bridge Withdrawals'}</div>
+                            <div className={`font-bold tabular-nums ${textPrimary}`}>{fmtShort(bridgeStats.totalNet)}</div>
+                            <div className={`text-[10px] ${textMuted} truncate`}>
+                                {isHe
+                                    ? `מס ${fmtShort(bridgeStats.totalTax)} (${effTaxPct.toFixed(1)}%)`
+                                    : `Tax ${fmtShort(bridgeStats.totalTax)} (${effTaxPct.toFixed(1)}%)`}
+                            </div>
+                        </div>
+                    </div>
+                    <div className={`flex flex-wrap items-center justify-between gap-1 text-[10px] ${textMuted}`}>
+                        <span>
+                            {inputs?.enableBuckets
+                                ? (isHe
+                                    ? `ריביות: צבירה ${inputs.annualReturnRate ?? 0}% · בטוח ${inputs.bucketSafeRate ?? 0}% · עודף ${inputs.bucketSurplusRate ?? 0}%`
+                                    : `Rates: Accum ${inputs.annualReturnRate ?? 0}% · Safe ${inputs.bucketSafeRate ?? 0}% · Surplus ${inputs.bucketSurplusRate ?? 0}%`)
+                                : (isHe
+                                    ? `ריבית שנתית: ${inputs?.annualReturnRate ?? 0}%${inputs?.variableRatesEnabled ? ' (משתנה)' : ''}`
+                                    : `Return: ${inputs?.annualReturnRate ?? 0}%${inputs?.variableRatesEnabled ? ' (var)' : ''}`)}
+                        </span>
+                        {inputs?.enableBuckets && (
+                            <span className={textSecondary}>
+                                {isHe
+                                    ? `דליים: בטוח ${fmtShort(bridgeStats.safeAmount)} · עודף ${fmtShort(bridgeStats.surplusAmount)}`
+                                    : `Buckets: Safe ${fmtShort(bridgeStats.safeAmount)} · Surplus ${fmtShort(bridgeStats.surplusAmount)}`}
+                            </span>
+                        )}
+                    </div>
+                </div>
+
+                {/* Visual 2: Budget vs Variable Target across years */}
+                <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <Wallet size={16} className={isLight ? 'text-emerald-600' : 'text-emerald-400'} />
+                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                {isHe ? 'תקציב מול יעד לפי שנים' : 'Budget vs Target by Year'}
+                            </h3>
+                        </div>
+                        <button type="button" onClick={onOpenBudget} className={`${shortcutBtnCls} print:hidden`}>
+                            <span>{isHe ? 'תקציב' : 'Budget'}</span>
+                            <ArrowIcon size={12} />
+                        </button>
+                    </div>
+
+                    <div className="flex-1 flex flex-col justify-center">
+                        {loadingExternal ? (
+                            <div className={`text-xs ${textMuted} py-6 text-center`}>{isHe ? 'טוען נתוני תקציב...' : 'Loading budget...'}</div>
+                        ) : budgetSummary.hasData ? (
+                            <BudgetVsTargetBars
+                                yearlyComparison={budgetSummary.yearlyComparison}
+                                isLight={isLight}
+                                isHe={isHe}
+                                fmt={fmt}
+                            />
+                        ) : (
+                            <div className={`text-xs ${textMuted} py-6 text-center`}>
+                                {isHe ? 'לא הוזנו סעיפי תקציב — לחץ "תקציב" להוספה' : 'No budget items yet'}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className={`mt-auto flex flex-wrap items-center justify-between gap-1 text-[11px] pt-1 border-t ${isLight ? 'border-slate-100 text-slate-600' : 'border-white/10 text-slate-300'}`}>
+                        <span>
+                            {budgetSummary.hasVariableIncome
+                                ? (isHe ? `יעד משתנה: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}` : `Target: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}`)
+                                : (isHe ? `יעד קבוע: ${fmt(desiredMonthly)}` : `Target: ${fmt(desiredMonthly)}`)}
+                        </span>
+                        {budgetSummary.hasData && (
+                            <span className={budgetSummary.deficitYearsCount > 0 ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold') : (isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold')}>
+                                {budgetSummary.deficitYearsCount > 0
+                                    ? (isHe ? `חריגה ב-${budgetSummary.deficitYearsCount} ש׳` : `${budgetSummary.deficitYearsCount}y deficit`)
+                                    : (isHe ? `מכוסה בכל ${budgetSummary.yearsCount} השנים` : `Covered all ${budgetSummary.yearsCount}y`)}
+                            </span>
+                        )}
+                    </div>
+                </div>
+
+                {/* Visual 3: One More Year Syndrome */}
+                <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <Clock size={16} className={isLight ? 'text-amber-600' : 'text-amber-400'} />
+                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                {isHe ? 'סינדרום "עוד שנה אחת"' : '"One More Year" Test'}
+                            </h3>
+                        </div>
+                        {oneMoreYear && (
+                            <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                                isLight ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-amber-500/15 text-amber-300 border border-amber-400/30'
+                            }`}>
+                                {isHe ? `${oneMoreYear.currentRetAge} ← ${oneMoreYear.delayedRetAge}` : `${oneMoreYear.currentRetAge} → ${oneMoreYear.delayedRetAge}`}
+                            </span>
+                        )}
+                    </div>
+
+                    {oneMoreYear ? (
+                        <div className="flex-1 flex flex-col justify-center gap-2">
+                            <div className="grid grid-cols-2 gap-2">
+                                <div className={`${subCardCls} rounded-lg px-2.5 py-1.5`}>
+                                    <div className={`text-[10px] ${textMuted}`}>{isHe ? 'תוספת להון הסופי' : 'End balance gain'}</div>
+                                    <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                                        <span className={`text-sm font-extrabold tabular-nums ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
+                                            {fmtSignedShort(oneMoreYear.endBalanceGain)}
+                                        </span>
+                                        {oneMoreYear.endBalanceGainPct != null && (
+                                            <span className={`text-[10px] ${textMuted}`} dir="ltr">
+                                                (+{oneMoreYear.endBalanceGainPct.toFixed(1)}%)
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                                <div className={`${subCardCls} rounded-lg px-2.5 py-1.5`}>
+                                    <div className={`text-[10px] ${textMuted}`}>{isHe ? `תוספת חודשית ריאלית (${oneMoreYear.interestRate}%)` : `Real monthly boost (${oneMoreYear.interestRate}%)`}</div>
+                                    <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                                        <span className={`text-sm font-extrabold tabular-nums ${textPrimary}`}>
+                                            {fmtSigned(oneMoreYear.monthlyPerpetualGain)}
+                                        </span>
+                                        {oneMoreYear.worstCrashGain > 0 && (
+                                            <span className={`text-[10px] ${textMuted} truncate`}>
+                                                ({isHe ? `משבר ${fmtSignedShort(oneMoreYear.worstCrashGain)}` : `crash ${fmtSignedShort(oneMoreYear.worstCrashGain)}`})
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className={`text-[11px] px-2.5 py-1.5 rounded-lg border leading-snug ${
+                                oneMoreYear.verdict === 'optional'
+                                    ? (isLight ? 'bg-emerald-50/70 border-emerald-200 text-emerald-800' : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200')
+                                    : (isLight ? 'bg-amber-50/70 border-amber-200 text-amber-900' : 'bg-amber-500/10 border-amber-500/25 text-amber-200')
+                            }`}>
+                                {oneMoreYear.verdict === 'optional'
+                                    ? (isHe
+                                        ? 'התוכנית כבר יציבה ושורדת את כל המשברים — עוד שנת עבודה מוסיפה הון, אבל הזמן שלך אולי שווה יותר.'
+                                        : 'Plan already survives all crashes — working +1yr adds capital, but your time may be worth more.')
+                                    : (isHe
+                                        ? `עוד שנה מחזקת משמעותית את הביטחון (${oneMoreYear.survivedBefore}/${oneMoreYear.totalCrashes} ← ${oneMoreYear.survivedAfter}/${oneMoreYear.totalCrashes} משברים).`
+                                        : `Working +1yr materially strengthens resilience (${oneMoreYear.survivedBefore} → ${oneMoreYear.survivedAfter}/${oneMoreYear.totalCrashes} crashes).`)}
+                            </div>
+                        </div>
+                    ) : (
+                        <div className={`text-xs ${textMuted}`}>
+                            {isHe ? 'גיל הפרישה קרוב מדי לסיום הגישור לבדיקת +1 שנה.' : 'Retirement age is too close to bridge end for +1yr test.'}
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Row 3: 3-Column Core Modules Grid (Pension 65/67 | Crash Resilience | Top Sensitivity Drivers) */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
+                {/* Module 1: Pension + 4% at 65 vs 67 */}
+                <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2.5`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <Landmark size={16} className={isLight ? 'text-indigo-600' : 'text-indigo-400'} />
+                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                {isHe ? `פנסיה + ${pensionInterestRate}% (גיל ${retEndAge} מול ${officialAge})` : `Pension + ${pensionInterestRate}% (${retEndAge} vs ${officialAge})`}
+                            </h3>
+                        </div>
+                        <div className="flex items-center gap-1.5 print:hidden">
+                            <button type="button" onClick={onOpenPension} className={shortcutBtnCls}>
+                                <span>{isHe ? 'פנסיה ו-161ד' : 'Pension'}</span>
+                                <ArrowIcon size={12} />
+                            </button>
+                            <button type="button" onClick={onOpenTaxEfficiency} className={shortcutBtnCls}>
+                                <ReceiptText size={12} />
+                                <span>{isHe ? 'מס' : 'Tax'}</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="flex-1 flex flex-col justify-center space-y-3">
+                        {[
+                            { label: isHe ? `גיל ${retEndAge} — סיום גישור` : `Age ${retEndAge} — Bridge end`, stage: pensionSummary.atRetEnd },
+                            { label: isHe ? `גיל ${officialAge} — פרישה רשמית` : `Age ${officialAge} — Official`, stage: pensionSummary.atOfficial },
+                        ].map(({ label, stage }) => {
+                            const penPct = Math.round(((stage?.netMonthly || 0) / pensionBarMax) * 100);
+                            const intPct = Math.round(((stage?.interestMonthly || 0) / pensionBarMax) * 100);
+                            return (
+                                <div key={label} className="space-y-1">
+                                    <div className="flex items-center justify-between text-xs">
+                                        <span className={`font-semibold ${textSecondary}`}>{label}</span>
+                                        <span className={`font-extrabold tabular-nums ${textPrimary}`}>
+                                            <span>{fmt(stage?.netMonthly || 0)}</span>
+                                            <span className={`text-[10px] font-normal ${textMuted} ms-1`}>{isHe ? '/ח׳ קצבה' : '/mo pension'}</span>
+                                        </span>
+                                    </div>
+                                    <div className={`w-full h-2.5 rounded-full overflow-hidden flex ${isLight ? 'bg-slate-100' : 'bg-white/10'}`}>
+                                        <div className="h-full bg-indigo-500" style={{ width: `${penPct}%` }} title={isHe ? `קצבאות נטו: ${fmt(stage?.netMonthly)}` : `Net pension: ${fmt(stage?.netMonthly)}`} />
+                                        <div className="h-full bg-amber-400" style={{ width: `${intPct}%` }} title={isHe ? `${pensionInterestRate}% מהצבירה: ${fmt(stage?.interestMonthly)}` : `${pensionInterestRate}% capital: ${fmt(stage?.interestMonthly)}`} />
+                                    </div>
+                                    <div className="flex items-center justify-between text-[10px]">
+                                        <span className={isLight ? 'text-amber-700' : 'text-amber-300/90'}>
+                                            <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 me-1" />
+                                            {isHe ? `+ ${pensionInterestRate}% מהון: ` : `+ ${pensionInterestRate}% cap: `}
+                                            <strong>{fmt(stage?.interestMonthly || 0)}</strong>
+                                        </span>
+                                        <span className={textMuted}>
+                                            {isHe ? 'סה״כ: ' : 'Total: '}
+                                            <strong className={textSecondary}>{fmt(stage?.totalWithInterest || 0)}</strong>
+                                        </span>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    <div className={`mt-auto flex flex-wrap items-center justify-between gap-1 text-[11px] pt-1.5 border-t ${isLight ? 'border-slate-100 text-slate-600' : 'border-white/10 text-slate-300'}`}>
+                        <span>
+                            {pensionSummary.form161dEnabled
+                                ? (pensionSummary.commutationAmount > 0
+                                    ? (isHe ? `161ד פעיל (היוון ${fmtShort(pensionSummary.commutationAmount)})` : `161d active (${fmtShort(pensionSummary.commutationAmount)})`)
+                                    : (isHe ? '161ד פעיל (פטור מלא לקצבה)' : '161d active (full annuity exempt)'))
+                                : (isHe ? '161ד: טרם הוגדר היוון' : '161d: default')}
+                        </span>
+                        <span>{isHe ? `מס רווחי הון: ${inputs?.taxRate ?? 25}%` : `Cap gains: ${inputs?.taxRate ?? 25}%`}</span>
+                    </div>
+                </div>
+
+                {/* Module 2: Historical Crash Resilience */}
+                <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2.5`}>
+                    <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                            {crashSummary.survivedCount === crashSummary.totalCount ? (
+                                <ShieldCheck size={15} className={`shrink-0 ${isLight ? 'text-emerald-600' : 'text-emerald-400'}`} />
+                            ) : (
+                                <ShieldAlert size={15} className={`shrink-0 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />
+                            )}
+                            <h3
+                                className={`text-sm font-bold whitespace-nowrap ${textPrimary}`}
+                                title={isHe ? 'נבדק לפי שנת ההתחלה הגרועה ביותר לכל משבר' : 'Tested at the worst start year for each crash'}
+                            >
+                                {isHe ? 'עמידות במשברים' : 'Crash Resilience'}
+                            </h3>
+                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${
+                                crashSummary.survivedCount === crashSummary.totalCount
+                                    ? (isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300')
+                                    : (isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/20 text-amber-300')
+                            }`}>
+                                {crashSummary.survivedCount}/{crashSummary.totalCount}
+                            </span>
+                            {monteCarlo && (
+                                <span
+                                    title={isHe
+                                        ? `מונטה קרלו (${monteCarlo.iterations} סימולציות) · חציון: ${fmtShort(monteCarlo.medianBalance)} · אחוזון 10: ${fmtShort(monteCarlo.p10Balance)}`
+                                        : `Monte Carlo (${monteCarlo.iterations} runs) · Median: ${fmtShort(monteCarlo.medianBalance)} · P10: ${fmtShort(monteCarlo.p10Balance)}`}
+                                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${
+                                        monteCarlo.successRatePct >= 90
+                                            ? (isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/20 text-blue-300')
+                                            : monteCarlo.successRatePct >= 75
+                                                ? (isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300')
+                                                : (isLight ? 'bg-rose-100 text-rose-700' : 'bg-rose-500/20 text-rose-300')
+                                    }`}
+                                >
+                                    {`MC ${monteCarlo.successRatePct}%`}
+                                </span>
+                            )}
+                        </div>
+                        <div className="print:hidden">
+                            {inputs?.enableBuckets ? (
+                                <button type="button" onClick={onOpenSafeBucket} className={shortcutBtnCls}>
+                                    <span>{isHe ? 'דלי בטוח' : 'Safe Bucket'}</span>
+                                    <ArrowIcon size={12} />
+                                </button>
+                            ) : (
+                                <button type="button" onClick={onOpenScenario} className={shortcutBtnCls}>
+                                    <span>{isHe ? 'משברים' : 'Scenarios'}</span>
+                                    <ArrowIcon size={12} />
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="space-y-2">
+                        {crashSummary.crashes.map((c) => {
+                            const barPct = c.survived ? Math.max(6, Math.round((Math.max(0, c.endBalance) / maxCrashEnd) * 100)) : 0;
+                            return (
+                                <div key={c.id} className="space-y-0.5">
+                                    <div className="flex items-center justify-between text-xs">
+                                        <span className={`flex items-center gap-1.5 font-medium ${textSecondary}`}>
+                                            {c.survived
+                                                ? <CheckCircle2 size={13} className={isLight ? 'text-emerald-600' : 'text-emerald-400'} />
+                                                : <XCircle size={13} className={isLight ? 'text-rose-600' : 'text-rose-400'} />}
+                                            <span>{isHe ? c.he : c.en}</span>
+                                            {c.worstStartYear && (
+                                                <span className={`text-[10px] tabular-nums ${textMuted}`}>
+                                                    ({c.worstStartYear})
+                                                </span>
+                                            )}
+                                        </span>
+                                        <span className={`font-bold tabular-nums ${c.survived ? textPrimary : (isLight ? 'text-rose-600' : 'text-rose-400')}`}>
+                                            {c.survived ? (
+                                                <>
+                                                    <span>{fmtShort(c.endBalance)}</span>
+                                                    {endBalance > 0 && (
+                                                        <span className={`text-[10px] font-medium ${textMuted} ms-1.5`} dir="ltr">
+                                                            ({Math.round((c.endBalance / endBalance) * 100)}%)
+                                                        </span>
+                                                    )}
+                                                </>
+                                            ) : (isHe ? `נגמר בגיל ${c.ranOutAtAge || '—'}` : `Out @ ${c.ranOutAtAge || '—'}`)}
+                                        </span>
+                                    </div>
+                                    <div className={`w-full h-1.5 rounded-full overflow-hidden ${isLight ? 'bg-slate-100' : 'bg-white/10'}`}>
+                                        <div
+                                            className={`h-full rounded-full ${c.survived ? 'bg-emerald-500/80' : 'bg-rose-500/80'}`}
+                                            style={{ width: `${c.survived ? barPct : 100}%` }}
+                                        />
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    {/* Bucket Allocation & Health Verdict */}
+                    {bucketHealth && (
+                        <div className={`pt-2 border-t space-y-1.5 ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className={`font-semibold ${textSecondary}`}>
+                                    {bucketHealth.enabled
+                                        ? (isHe ? 'חלוקת דליים בפרישה' : 'Bucket Split at Retire')
+                                        : (isHe ? 'ללא דליים (100% תיק מאוחד)' : 'No Buckets (100% Unified)')}
+                                </span>
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${
+                                    bucketHealth.status === 'good' || bucketHealth.status === 'good_without' || bucketHealth.status === 'balanced'
+                                        ? (isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300')
+                                        : bucketHealth.status === 'overallocated'
+                                            ? (isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300')
+                                            : (isLight ? 'bg-rose-100 text-rose-700' : 'bg-rose-500/20 text-rose-300')
+                                }`}>
+                                    {bucketHealth.status === 'good'
+                                        ? (isHe ? 'מצב דליים טוב ✓' : 'Buckets Protect ✓')
+                                        : bucketHealth.status === 'balanced'
+                                            ? (isHe ? 'מאוזן ✓' : 'Balanced ✓')
+                                            : bucketHealth.status === 'good_without'
+                                                ? (isHe ? 'יציב גם ללא דליים ✓' : 'Solid Without Buckets ✓')
+                                                : bucketHealth.status === 'overallocated'
+                                                    ? (isHe ? 'דלי בטוח לא משתלם' : 'Safe Bucket Over-sized')
+                                                    : bucketHealth.status === 'consider_buckets'
+                                                        ? (isHe ? 'שווה לבדוק דלי בטוח' : 'Consider Safe Bucket')
+                                                        : (isHe ? 'מומלץ לחזק הגנה' : 'Strengthen Protection')}
+                                </span>
+                            </div>
+
+                            {bucketHealth.enabled ? (
+                                <>
+                                    <div className={`w-full h-2 rounded-full overflow-hidden flex ${isLight ? 'bg-slate-100' : 'bg-white/10'}`}>
+                                        <div
+                                            className="h-full bg-teal-400"
+                                            style={{ width: `${Math.max(bucketHealth.safeAmount > 0 ? 4 : 0, bucketHealth.safePct)}%` }}
+                                        />
+                                        <div
+                                            className="h-full bg-indigo-500/80"
+                                            style={{ width: `${bucketHealth.surplusPct}%` }}
+                                        />
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                                        <div className={`${subCardCls} rounded-lg px-2 py-1`}>
+                                            <div className={`text-[10px] font-medium flex items-center gap-1 ${isLight ? 'text-teal-700' : 'text-teal-300'}`}>
+                                                <span className="inline-block w-1.5 h-1.5 rounded-full bg-teal-400 shrink-0" />
+                                                <span>{isHe ? `דלי בטוח (${bucketHealth.safePct}%)` : `Safe (${bucketHealth.safePct}%)`}</span>
+                                            </div>
+                                            <div className="flex items-baseline justify-between gap-1 mt-0.5 tabular-nums">
+                                                <span className={`font-bold ${textPrimary}`}>{fmtShort(bucketHealth.safeAmount)}</span>
+                                                <span className={`text-[10px] font-semibold ${isLight ? 'text-teal-700' : 'text-teal-300/90'}`}>
+                                                    {isHe ? `~${bucketHealth.safeYearsCoverage} ש׳` : `~${bucketHealth.safeYearsCoverage}y`}
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <div className={`${subCardCls} rounded-lg px-2 py-1`}>
+                                            <div className={`text-[10px] font-medium flex items-center gap-1 ${isLight ? 'text-indigo-700' : 'text-indigo-300'}`}>
+                                                <span className="inline-block w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
+                                                <span>{isHe ? `דלי עודף (${bucketHealth.surplusPct}%)` : `Surplus (${bucketHealth.surplusPct}%)`}</span>
+                                            </div>
+                                            <div className="flex items-baseline justify-between gap-1 mt-0.5 tabular-nums">
+                                                <span className={`font-bold ${textPrimary}`}>{fmtShort(bucketHealth.surplusAmount)}</span>
+                                                <span className={`text-[10px] font-semibold ${textSecondary}`}>
+                                                    {isHe ? `~${bucketHealth.surplusYearsCoverage} ש׳` : `~${bucketHealth.surplusYearsCoverage}y`}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    {(Math.abs(bucketHealth.worstCrashDeltaVsNoBuckets) > 10_000) && (
+                                        <div className={`text-[10px] ${textMuted}`}>
+                                            {bucketHealth.worstCrashDeltaVsNoBuckets > 0
+                                                ? (isHe
+                                                    ? `מול ללא דלי: מגן ${fmtSignedShort(bucketHealth.worstCrashDeltaVsNoBuckets)} במשבר הקשה`
+                                                    : `vs no bucket: ${fmtSignedShort(bucketHealth.worstCrashDeltaVsNoBuckets)} in worst crash`)
+                                                : (isHe
+                                                    ? `מול ללא דלי: ${fmtSignedShort(bucketHealth.worstCrashDeltaVsNoBuckets)} במשבר הקשה`
+                                                    : `vs no bucket: ${fmtSignedShort(bucketHealth.worstCrashDeltaVsNoBuckets)} in worst crash`)}
+                                        </div>
+                                    )}
+                                </>
+                            ) : (
+                                <div className={`text-[10px] ${textMuted}`}>
+                                    {bucketHealth.status === 'good_without'
+                                        ? (isHe
+                                            ? 'התיק שורד את כל 4 המשברים ההיסטוריים גם ללא הפרדה לדלי בטוח.'
+                                            : 'Portfolio survives all 4 crashes even without a separate Safe Bucket.')
+                                        : (isHe
+                                            ? 'חלק מהמשברים נכשלים — מומלץ לבדוק הוספת דלי בטוח להגנה.'
+                                            : 'Some crashes fail — consider enabling a Safe Bucket for protection.')}
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </div>
+
+                {/* Module 3: Top Sensitivity Drivers (Tornado — includes One More Year) */}
+                <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2.5`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <Sliders size={16} className={isLight ? 'text-blue-600' : 'text-blue-400'} />
+                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                {isHe ? 'מה הכי משפיע?' : 'Top Impact Drivers'}
+                            </h3>
+                        </div>
+                        <div className="flex items-center gap-1.5 print:hidden">
+                            <button type="button" onClick={onOpenSensitivity} className={shortcutBtnCls}>
+                                <TrendingUp size={12} />
+                                <span>{isHe ? 'רגישות' : 'Sensitivity'}</span>
+                            </button>
+                            <button type="button" onClick={onOpenHeatmap} className={shortcutBtnCls}>
+                                <Activity size={12} />
+                                <span>{isHe ? 'מפת חום' : 'Heatmap'}</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="flex-1 flex flex-col justify-center space-y-2.5">
+                        {topDrivers.slice(0, 5).map((d) => {
+                            const upPct = Math.min(100, Math.round((Math.abs(d.upside) / maxDriverAbs) * 100));
+                            const downPct = Math.min(100, Math.round((Math.abs(d.downside) / maxDriverAbs) * 100));
+                            return (
+                                <div key={d.id} className="space-y-0.5">
+                                    <div className="flex items-center justify-between text-xs">
+                                        <span className={`font-medium ${textSecondary}`}>{isHe ? d.he : d.en}</span>
+                                        <span className="flex items-center gap-1.5 tabular-nums text-[11px]">
+                                            {Math.abs(d.downside) > 50 && (
+                                                <>
+                                                    <span className={isLight ? 'text-rose-600' : 'text-rose-400'}>
+                                                        {fmtSignedShort(d.downside)}
+                                                    </span>
+                                                    <span className={textMuted}>|</span>
+                                                </>
+                                            )}
+                                            <span className={isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold'}>
+                                                {fmtSignedShort(d.upside)}
+                                            </span>
+                                        </span>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-1 h-1.5" dir="ltr">
+                                        <div className={`flex justify-end rounded-full overflow-hidden ${isLight ? 'bg-slate-100' : 'bg-white/10'}`}>
+                                            <div className="h-full bg-rose-500/80 rounded-full" style={{ width: `${downPct}%` }} />
+                                        </div>
+                                        <div className={`flex justify-start rounded-full overflow-hidden ${isLight ? 'bg-slate-100' : 'bg-white/10'}`}>
+                                            <div className="h-full bg-emerald-500/85 rounded-full" style={{ width: `${upPct}%` }} />
+                                        </div>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            </div>
+
+            {/* Row 3.5: Life Events Summary | Plan vs Actual (Profile History) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+                {/* Card: Life Events Summary */}
+                <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <Target size={16} className={isLight ? 'text-cyan-600' : 'text-cyan-400'} />
+                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                {isHe ? 'אירועי חיים מתוכננים' : 'Planned Life Events'}
+                            </h3>
+                            {lifeEventsSummary.hasData && (
+                                <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                                    isLight ? 'bg-slate-100 text-slate-700' : 'bg-white/10 text-slate-200'
+                                }`}>
+                                    {isHe ? `${lifeEventsSummary.activeCount} פעילים` : `${lifeEventsSummary.activeCount} active`}
+                                </span>
+                            )}
+                        </div>
+                        {onOpenLifeEvents && (
+                            <button type="button" onClick={onOpenLifeEvents} className={`${shortcutBtnCls} print:hidden`}>
+                                <span>{isHe ? 'אירועי חיים' : 'Events'}</span>
+                                <ArrowIcon size={12} />
+                            </button>
+                        )}
+                    </div>
+
+                    <div className="flex-1 flex flex-col justify-center">
+                        {lifeEventsSummary.hasData ? (
+                            <div className="grid grid-cols-3 gap-2 text-xs">
+                                <div className={`${subCardCls} rounded-lg px-2.5 py-1.5`}>
+                                    <div className={`text-[10px] ${textMuted}`}>{isHe ? 'סך הכנסות' : 'Total Income'}</div>
+                                    <div className={`text-sm font-bold tabular-nums mt-0.5 ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
+                                        {fmtSignedShort(lifeEventsSummary.totalIncome)}
+                                    </div>
+                                </div>
+                                <div className={`${subCardCls} rounded-lg px-2.5 py-1.5`}>
+                                    <div className={`text-[10px] ${textMuted}`}>{isHe ? 'סך הוצאות' : 'Total Expenses'}</div>
+                                    <div className={`text-sm font-bold tabular-nums mt-0.5 ${isLight ? 'text-rose-600' : 'text-rose-400'}`}>
+                                        {fmtSignedShort(-lifeEventsSummary.totalExpenses)}
+                                    </div>
+                                </div>
+                                <div className={`${subCardCls} rounded-lg px-2.5 py-1.5`}>
+                                    <div className={`text-[10px] ${textMuted}`}>{isHe ? 'נטו אירועים' : 'Net Impact'}</div>
+                                    <div className={`text-sm font-extrabold tabular-nums mt-0.5 ${
+                                        lifeEventsSummary.netImpact >= 0
+                                            ? (isLight ? 'text-emerald-700' : 'text-emerald-400')
+                                            : (isLight ? 'text-rose-600' : 'text-rose-400')
+                                    }`}>
+                                        {fmtSignedShort(lifeEventsSummary.netImpact)}
+                                    </div>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className={`text-xs ${textMuted}`}>
+                                {isHe ? 'אין אירועי חיים פעילים עתידיים (הוצאות/הכנסות חד-פעמיות או שינויי תזרים).' : 'No active upcoming life events.'}
+                            </div>
+                        )}
+                    </div>
+
+                    {lifeEventsSummary.upcoming && (
+                        <div className={`mt-auto text-[11px] pt-1 border-t truncate ${isLight ? 'border-slate-100 text-slate-600' : 'border-white/10 text-slate-300'}`}>
+                            {isHe ? 'האירוע הקרוב: ' : 'Next event: '}
+                            <strong className={textPrimary}>{lifeEventsSummary.upcoming.description || (lifeEventsSummary.upcoming.isExpense ? (isHe ? 'הוצאה' : 'Expense') : (isHe ? 'הכנסה' : 'Income'))}</strong>
+                            <span> ({lifeEventsSummary.upcoming.year}) · {fmtSignedShort(lifeEventsSummary.upcoming.isExpense ? -lifeEventsSummary.upcoming.amount : lifeEventsSummary.upcoming.amount)}</span>
+                        </div>
+                    )}
+                </div>
+
+                {/* Card: Plan vs Actual (Profile History) */}
+                <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <History size={16} className={isLight ? 'text-violet-600' : 'text-violet-400'} />
+                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                {isHe ? 'תכנון מול ביצוע' : 'Plan vs Actual'}
+                            </h3>
+                            {planVsActual.hasData && (
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${
+                                    planVsActual.onTrack
+                                        ? (isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300')
+                                        : (isLight ? 'bg-rose-100 text-rose-700' : 'bg-rose-500/20 text-rose-300')
+                                }`}>
+                                    {planVsActual.onTrack
+                                        ? (isHe ? 'עומד ביעד ✓' : 'On Track ✓')
+                                        : (isHe ? 'מפגר מהיעד' : 'Behind Plan')}
+                                </span>
+                            )}
+                        </div>
+                        {onOpenProfileHistory && activeProfileId && (
+                            <button type="button" onClick={onOpenProfileHistory} className={`${shortcutBtnCls} print:hidden`}>
+                                <span>{isHe ? 'היסטוריה' : 'History'}</span>
+                                <ArrowIcon size={12} />
+                            </button>
+                        )}
+                    </div>
+
+                    <div className="flex-1 flex flex-col justify-center">
+                        {loadingExternal ? (
+                            <div className={`text-xs ${textMuted}`}>{isHe ? 'טוען היסטוריית ביצוע...' : 'Loading history...'}</div>
+                        ) : planVsActual.hasData ? (
+                            <div className="grid grid-cols-3 gap-2 text-xs">
+                                <div className={`${subCardCls} rounded-lg px-2.5 py-1.5`}>
+                                    <div className={`text-[10px] ${textMuted}`}>{isHe ? 'בפועל היום' : 'Actual Now'}</div>
+                                    <div className={`text-sm font-bold tabular-nums mt-0.5 ${textPrimary}`}>
+                                        {fmtShort(planVsActual.actualBalance)}
+                                    </div>
+                                </div>
+                                <div className={`${subCardCls} rounded-lg px-2.5 py-1.5`}>
+                                    <div className={`text-[10px] ${textMuted}`}>{isHe ? 'צפוי לפי התוכנית' : 'Expected Plan'}</div>
+                                    <div className={`text-sm font-bold tabular-nums mt-0.5 ${textSecondary}`}>
+                                        {fmtShort(planVsActual.expectedBalance)}
+                                    </div>
+                                </div>
+                                <div className={`${subCardCls} rounded-lg px-2.5 py-1.5`}>
+                                    <div className={`text-[10px] ${textMuted}`}>{isHe ? 'פער מול יעד' : 'Variance'}</div>
+                                    <div className={`text-sm font-extrabold tabular-nums mt-0.5 ${
+                                        planVsActual.onTrack
+                                            ? (isLight ? 'text-emerald-700' : 'text-emerald-400')
+                                            : (isLight ? 'text-rose-600' : 'text-rose-400')
+                                    }`}>
+                                        {fmtSignedShort(planVsActual.delta)}
+                                    </div>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className={`text-xs ${textMuted}`}>
+                                {isHe
+                                    ? 'טען פרופיל שמור ועדכן אותו מעת לעת כדי לעקוב כאן אחרי ביצוע בפועל מול התוכנית.'
+                                    : 'Load and update a saved profile over time to track actual vs planned progress.'}
+                            </div>
+                        )}
+                    </div>
+
+                    {planVsActual.hasData && (
+                        <div className={`mt-auto flex flex-wrap items-center justify-between gap-1 text-[11px] pt-1 border-t ${isLight ? 'border-slate-100 text-slate-600' : 'border-white/10 text-slate-300'}`}>
+                            <span>
+                                {isHe
+                                    ? `מעקב ${planVsActual.monthsTracked} חודשים (${planVsActual.snapshotsCount} שמירות)`
+                                    : `Tracked ${planVsActual.monthsTracked}m (${planVsActual.snapshotsCount} saves)`}
+                            </span>
+                            <span className="tabular-nums">
+                                {planVsActual.actualPct != null && planVsActual.expectedPct != null ? (
+                                    <>
+                                        {isHe ? 'תשואה לתקופה: ' : 'Period return: '}
+                                        <strong className={planVsActual.onTrack ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-rose-600' : 'text-rose-400')} dir="ltr">
+                                            {planVsActual.actualPct >= 0 ? '+' : ''}{planVsActual.actualPct}%
+                                        </strong>
+                                        <span className={`${textMuted} ms-1.5`}>
+                                            ({isHe ? 'צפי ' : 'exp '}
+                                            <span dir="ltr" className="inline-block">{planVsActual.expectedPct}%</span>)
+                                        </span>
+                                    </>
+                                ) : (
+                                    <span className={`font-semibold ${planVsActual.onTrack ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-rose-600' : 'text-rose-400')}`} dir="ltr">
+                                        {planVsActual.deltaPct >= 0 ? '+' : ''}{planVsActual.deltaPct}%
+                                    </span>
+                                )}
+                            </span>
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Row 4: 2-Column Action & Intelligence Strip (Checklist Ring | AI Insights) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+                {/* Card: Retirement Checklist with Progress Ring */}
+                <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2.5`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <ClipboardCheck size={16} className={isLight ? 'text-amber-600' : 'text-amber-400'} />
+                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                {isHe ? 'צ׳קליסט פרישה — ביצוע מול פתוח' : 'Retirement Checklist Progress'}
+                            </h3>
+                        </div>
+                        <button type="button" onClick={onOpenChecklist} className={`${shortcutBtnCls} print:hidden`}>
+                            <span>{isHe ? 'פתח צ׳קליסט' : 'Checklist'}</span>
+                            <ArrowIcon size={12} />
+                        </button>
+                    </div>
+
+                    {loadingExternal ? (
+                        <div className={`flex-1 flex items-center text-xs ${textMuted}`}>{isHe ? 'טוען נתוני צ׳קליסט...' : 'Loading checklist...'}</div>
+                    ) : checklistSummary.hasData ? (
+                        <div className="flex-1 flex items-center gap-4">
+                            <ProgressRing
+                                pct={checklistSummary.pctDone}
+                                size={62}
+                                stroke={6}
+                                colorClass="stroke-emerald-500"
+                                trackClass={isLight ? 'stroke-slate-200' : 'stroke-white/10'}
+                                label={`${checklistSummary.pctDone}%`}
+                            />
+                            <div className="flex-1 min-w-0 space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span className={`font-semibold ${textPrimary}`}>
+                                        {isHe
+                                            ? `הושלמו ${checklistSummary.done} מתוך ${checklistSummary.total}`
+                                            : `${checklistSummary.done} of ${checklistSummary.total} done`}
+                                    </span>
+                                    {checklistSummary.urgentCount > 0 && (
+                                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                                            isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300'
+                                        }`}>
+                                            {isHe ? `${checklistSummary.urgentCount} בעדיפות גבוהה פתוחות` : `${checklistSummary.urgentCount} urgent open`}
+                                        </span>
+                                    )}
+                                </div>
+                                {checklistSummary.topOpenItems.length > 0 ? (
+                                    <ul className="space-y-1">
+                                        {checklistSummary.topOpenItems.map((it) => (
+                                            <li key={it.id} className={`flex items-center gap-2 text-xs ${textSecondary}`}>
+                                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                                    it.priority === 'critical'
+                                                        ? 'bg-rose-500'
+                                                        : it.priority === 'high'
+                                                            ? 'bg-amber-500'
+                                                            : 'bg-blue-400'
+                                                }`} />
+                                                <span className="truncate">{it.title}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <div className={`text-xs font-medium ${isLight ? 'text-emerald-600' : 'text-emerald-400'}`}>
+                                        {isHe ? 'כל המשימות בצ׳קליסט הושלמו!' : 'All checklist items completed!'}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    ) : (
+                        <div className={`text-xs ${textMuted}`}>
+                            {isHe
+                                ? 'טרם נשמרו משימות בצ׳קליסט. לחץ "פתח צ׳קליסט" כדי ליצור ולסמן משימות.'
+                                : 'No saved checklist yet. Open Checklist to track your retirement tasks.'}
+                        </div>
+                    )}
+                </div>
+
+                {/* Card: AI Insights Highlights */}
+                <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2.5`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <BrainCircuit size={16} className={isLight ? 'text-purple-600' : 'text-purple-400'} />
+                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                {isHe ? 'תובנות והערות AI' : 'AI Insights & Highlights'}
+                            </h3>
+                        </div>
+                        <button type="button" onClick={onOpenInsights} className={`${shortcutBtnCls} print:hidden`}>
+                            <span>{aiScore != null ? (isHe ? 'ניתוח מלא' : 'Full AI') : (isHe ? 'הפק תובנות' : 'Run AI')}</span>
+                            <ArrowIcon size={12} />
+                        </button>
+                    </div>
+
+                    {aiInsightsData ? (
+                        <div className="flex-1 flex items-center gap-4">
+                            {aiScore != null && (
+                                <ProgressRing
+                                    pct={aiScore}
+                                    size={62}
+                                    stroke={6}
+                                    colorClass={aiScore >= 75 ? 'stroke-emerald-500' : aiScore >= 50 ? 'stroke-amber-500' : 'stroke-rose-500'}
+                                    trackClass={isLight ? 'stroke-slate-200' : 'stroke-white/10'}
+                                    label={`${aiScore}`}
+                                />
+                            )}
+                            <div className="flex-1 min-w-0 space-y-2">
+                                {/* Compact executive pills */}
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    {aiInsightsData.retirementAgeRecommendation?.recommendedAge != null && (
+                                        <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                                            isLight ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-blue-500/15 text-blue-300 border border-blue-400/30'
+                                        }`}>
+                                            {isHe
+                                                ? `גיל מומלץ AI: ${aiInsightsData.retirementAgeRecommendation.recommendedAge}`
+                                                : `AI age: ${aiInsightsData.retirementAgeRecommendation.recommendedAge}`}
+                                        </span>
+                                    )}
+                                    {(aiInsightsData.analysis?.strengths?.length ?? 0) > 0 && (
+                                        <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                                            isLight ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-emerald-500/15 text-emerald-300 border border-emerald-400/30'
+                                        }`}>
+                                            {isHe ? `${aiInsightsData.analysis.strengths.length} חוזקות` : `${aiInsightsData.analysis.strengths.length} strengths`}
+                                        </span>
+                                    )}
+                                    {(aiInsightsData.analysis?.weaknesses?.length ?? 0) > 0 && (
+                                        <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                                            isLight ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-amber-500/15 text-amber-300 border border-amber-400/30'
+                                        }`}>
+                                            {isHe ? `${aiInsightsData.analysis.weaknesses.length} לתשומת לב` : `${aiInsightsData.analysis.weaknesses.length} watch`}
+                                        </span>
+                                    )}
+                                </div>
+
+                                {/* 2 crisp single-line highlights (no clipped paragraphs) */}
+                                <div className="space-y-1 text-xs">
+                                    {aiInsightsData.analysis?.strengths?.[0] && (
+                                        <div className="flex items-center gap-2 min-w-0" title={aiInsightsData.analysis.strengths[0]}>
+                                            <CheckCircle2 size={14} className="text-emerald-500 shrink-0" />
+                                            <span className={`${textSecondary} truncate`}>
+                                                {aiInsightsData.analysis.strengths[0]}
+                                            </span>
+                                        </div>
+                                    )}
+                                    {aiInsightsData.analysis?.weaknesses?.[0] && (
+                                        <div className="flex items-center gap-2 min-w-0" title={aiInsightsData.analysis.weaknesses[0]}>
+                                            <AlertTriangle size={14} className="text-amber-500 shrink-0" />
+                                            <span className={`${textSecondary} truncate`}>
+                                                {aiInsightsData.analysis.weaknesses[0]}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className={`text-xs ${textMuted} leading-relaxed`}>
+                            {isHe
+                                ? 'לחץ "הפק תובנות" כדי לקבל ציון מוכנות, נקודות חוזק, סיכונים והמלצה לגיל פרישה מה-AI.'
+                                : 'Click "Run AI" to generate a readiness score, strengths, risks, and AI recommendations.'}
+                        </div>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}

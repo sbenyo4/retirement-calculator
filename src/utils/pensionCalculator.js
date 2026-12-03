@@ -126,16 +126,17 @@ export function calculateNationalInsurance(age, contributionYears = 35, paramete
     const seniorityRate = normalizePercentageRate(rates.baseRates.seniorityAdditionPerYear, 2);
     const deferralRate = normalizePercentageRate(rates.deferralBonusPerMonth, 5);
 
-    // Seniority bonus: calculated on rawBase (1,838), capped at 50%
-    const seniorityYears = Math.max(0, Math.min(contributionYears - 10, 25));
+    // Seniority bonus (Amendment 200, effective 2019): 2% per year from year 1, capped at 50% (25 years)
+    const seniorityYears = Math.max(0, Math.min(contributionYears, 25));
     const seniorityBonusPercent = Math.round(seniorityYears * seniorityRate);
     const seniorityBonus = rawBase * (seniorityBonusPercent / 100);
 
-    // Deferral bonus: fixed by the age the user first claims NI (claimAge), NOT current aging!
-    // Per Israeli NI rules, the 5% per year applies to the total pension amount (max 5 yrs = 25%).
+    // Deferral bonus (Section 248): 5% per year strictly between eligibilityAge and age 70.
+    // Fixed by the age the user first claims NI (niStartAge), defaulting to eligibilityAge when omitted.
     const rawClaimAge = Number(parameters?.niStartAge);
-    const claimAge = Number.isFinite(rawClaimAge) && rawClaimAge >= eligibilityAge ? rawClaimAge : age;
-    const deferralYears = Math.max(0, Math.min(claimAge - eligibilityAge, 5));
+    const claimAge = Number.isFinite(rawClaimAge) && rawClaimAge >= eligibilityAge ? rawClaimAge : eligibilityAge;
+    const effectiveDeferralEndAge = Math.min(claimAge, 70);
+    const deferralYears = Math.max(0, Math.min(effectiveDeferralEndAge - eligibilityAge, 5));
     const deferralBonusPercent = Math.round(deferralYears * deferralRate);
     const deferralBonus = (rawBase + seniorityBonus) * (deferralBonusPercent / 100);
 
@@ -180,6 +181,16 @@ export function calculateNationalInsurance(age, contributionYears = 35, paramete
     };
 }
 
+function getClampedForm161dCommutation(parameters) {
+    const rawCommutation = Math.max(0, parseFloat(parameters?.form161d?.commutationAmount) || 0);
+    if (rawCommutation <= 0) return 0;
+    const exemptionRules = parameters?.pensionExemption || PENSION_EXEMPTION;
+    const totalBasket = (exemptionRules?.maxMonthly || PENSION_EXEMPTION.maxMonthly) * 180;
+    const pastSev = Math.max(0, parseFloat(parameters?.form161d?.pastExemptSeverance) || 0);
+    const maxAllowedCommutation = Math.max(0, totalBasket - pastSev * 1.35);
+    return Math.min(rawCommutation, maxAllowedCommutation);
+}
+
 /**
  * Calculate tax on pension income using Israeli tax brackets and Pshur exemption
  * @param {number} qualifiedPension - Portion of income eligible for Pshur exemption (pension annuity)
@@ -203,8 +214,8 @@ export function calculatePensionTax(qualifiedPension, otherTaxableIncome = 0, pa
         const commutation = Math.max(0, parseFloat(parameters?.form161d?.commutationAmount) || 0);
         const remainingBasket = Math.max(0, totalBasket - pastSev * 1.35 - commutation);
         const effectiveMaxMonthly = Math.min(exemptionRules.maxMonthly, remainingBasket / 180);
-        // Exemption is 57.5% of the qualified income (capped by remaining 161d monthly cap)
-        exemptionAmount = Math.min(qualifiedPension * exemptionRules.rate, effectiveMaxMonthly);
+        // Section 9A: monthly exempt ceiling (57.5% × qualifying pension ceiling) applies up to actual pension
+        exemptionAmount = Math.min(qualifiedPension, effectiveMaxMonthly);
     }
 
     // Total taxable income = (Pension - Exemption) + Other Taxable
@@ -480,9 +491,9 @@ export function calculateIncomeAtAge(incomeSources, age, parameters = null) {
         .reduce((sum, source) => sum + source.amount, 0);
 
     // If Form 161d commutation is taken out of the pension fund itself, reduce qualifying monthly annuity at official retirement age+
-    const officialRetAge = parameters?.retirementAge || 67;
+    const officialRetAge = parseFloat(parameters?.officialRetirementAge ?? parameters?.retirementAge) || 67;
     const pensionCommutation = (parameters?.form161d?.commutationSource === 'pension' && age >= officialRetAge)
-        ? Math.max(0, parseFloat(parameters?.form161d?.commutationAmount) || 0)
+        ? getClampedForm161dCommutation(parameters)
         : 0;
     const pensionAnnuityReduction = pensionCommutation > 0
         ? Math.min(qualifiedPension, pensionCommutation / 200)
@@ -551,7 +562,7 @@ export function calculateRetirementIncomeSummary({
     // Always include the pension summary baseline and every source change from that point on.
     // A source that already started earlier still affects the baseline income at this age.
     milestoneAges.add(retirementEndAge);
-    const form161dCommutation = Math.max(0, parseFloat(parameters?.form161d?.commutationAmount) || 0);
+    const form161dCommutation = getClampedForm161dCommutation(parameters);
     const form161dAge = parseFloat(parameters?.officialRetirementAge ?? parameters?.retirementAge) || 67;
     if (form161dCommutation > 0 && form161dAge >= retirementEndAge) {
         milestoneAges.add(form161dAge);

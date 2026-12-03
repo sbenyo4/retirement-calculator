@@ -17,7 +17,11 @@ export function buildChatSystemPrompt(inputs, results, language) {
     const pensionText = (inputs.pensionIncomeSources || [])
         .filter(s => s.enabled !== false)
         .map(s => {
-            const base = `${s.name || s.type} [${s.type}]: ${currency}${s.amount}/mo from age ${s.startAge}${s.endAge ? ` to ${s.endAge}` : ' (lifetime)'}${s.isTaxable === false ? ' (tax-exempt)' : ' (taxable)'}`;
+            const isLump = Boolean(s.isLumpSum || s.type === 'capital');
+            const amtFormatted = Math.round(parseFloat(s.amount) || 0).toLocaleString();
+            const base = isLump
+                ? `${s.name || s.type} [${s.type}]: ${currency}${amtFormatted} (one-time lump sum at age ${s.startAge})${s.isTaxable === false ? ' (tax-exempt)' : ' (taxable)'}`
+                : `${s.name || s.type} [${s.type}]: ${currency}${s.amount}/mo from age ${s.startAge}${s.endAge ? ` to ${s.endAge}` : ' (lifetime)'}${s.isTaxable === false ? ' (tax-exempt)' : ' (taxable)'}`;
             const extras = [];
             if (s.currentAsset?.balance) {
                 const bal = Math.round(parseFloat(s.currentAsset.balance));
@@ -79,8 +83,8 @@ export function buildChatSystemPrompt(inputs, results, language) {
             bucketText += ` | Max drawdown: -${(results.maxMarketDrawdownPct || 0).toFixed(1)}%, Forced loss sales: ${currency}${Math.round(results.forcedLossSales || 0).toLocaleString()}, Total tax: ${currency}${Math.round(results.totalTaxPaid || 0).toLocaleString()}`;
         }
         if (inputs.variableRatesEnabled) {
-            const safeRates = Object.values(inputs.safeVariableRates || {});
-            const surplusRates = Object.values(inputs.surplusVariableRates || {});
+            const safeRates = Object.values(inputs.safeVariableRates || {}).map(Number).filter(Number.isFinite);
+            const surplusRates = Object.values(inputs.surplusVariableRates || {}).map(Number).filter(Number.isFinite);
             if (safeRates.length) bucketText += ` (safe variable avg: ${(safeRates.reduce((a,b)=>a+b,0)/safeRates.length).toFixed(1)}%)`;
             if (surplusRates.length) bucketText += ` (surplus variable avg: ${(surplusRates.reduce((a,b)=>a+b,0)/surplusRates.length).toFixed(1)}%)`;
         }
@@ -89,7 +93,7 @@ export function buildChatSystemPrompt(inputs, results, language) {
     // Variable rates (single portfolio)
     let returnRateText = `${inputs.annualReturnRate}%`;
     if (!inputs.enableBuckets && inputs.variableRatesEnabled && inputs.variableRates) {
-        const rates = Object.values(inputs.variableRates);
+        const rates = Object.values(inputs.variableRates).map(Number).filter(Number.isFinite);
         if (rates.length) {
             const avg = (rates.reduce((a,b)=>a+b,0)/rates.length).toFixed(1);
             returnRateText = `Variable (avg ${avg}%, range ${Math.min(...rates)}%–${Math.max(...rates)}%)`;
@@ -120,7 +124,14 @@ export function buildChatSystemPrompt(inputs, results, language) {
     // Life events
     const activeEvents = (inputs.lifeEvents || []).filter(e => e.enabled !== false);
     const eventsText = activeEvents.length
-        ? activeEvents.map(e => `  - ${e.title || e.name}: ${currency}${Math.abs(e.amount || e.monthlyChange || 0)}/mo ${(e.amount || e.monthlyChange || 0) < 0 ? '(expense)' : '(income)'}, from ${e.startDate?.year || '?'}${e.endDate?.year ? ` to ${e.endDate.year}` : ''} [${e.type}]`).join('\n')
+        ? activeEvents.map(e => {
+            const isOneTime = e.type === 'oneTimeExpense' || e.type === 'oneTimeIncome';
+            const isExpense = e.type === 'oneTimeExpense' || e.type === 'expenseChange' || (e.amount || e.monthlyChange || 0) < 0;
+            const rawAmt = Math.abs(parseFloat(isOneTime ? e.amount : (e.monthlyChange ?? e.amount)) || 0);
+            const unit = isOneTime ? ' (one-time)' : '/mo';
+            const kind = isExpense ? '(expense)' : '(income)';
+            return `  - ${e.title || e.name}: ${currency}${rawAmt.toLocaleString()}${unit} ${kind}, from ${e.startDate?.year || '?'}${e.endDate?.year ? ` to ${e.endDate.year}` : ''} [${e.type}]`;
+        }).join('\n')
         : '  None';
 
     // Crash scenario (supports both real historical sequences and parametric crashes)

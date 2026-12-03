@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeInputs, diffProfileData } from './profileUtils';
+import { normalizeInputs, diffProfileData, getDetailedDiff } from './profileUtils';
 
 describe('diffProfileData', () => {
     it('reports a scalar change with from/to values', () => {
@@ -10,6 +10,15 @@ describe('diffProfileData', () => {
     it('ignores numeric changes below the float tolerance', () => {
         const changes = diffProfileData({ annualReturnRate: 5 }, { annualReturnRate: 5.00001 });
         expect(changes).toEqual([]);
+    });
+
+    it('detects date string changes within the same year (H18)', () => {
+        const changes = diffProfileData({ birthdate: '1980-05-15' }, { birthdate: '1980-11-20' });
+        expect(changes).toEqual([{ field: 'birthdate', from: '1980-05-15', to: '1980-11-20' }]);
+
+        const detailed = getDetailedDiff({ birthdate: '1980-05-15' }, { birthdate: '1980-11-20' });
+        expect(detailed).toHaveLength(1);
+        expect(detailed[0]).toContain('birthdate');
     });
 
     it('treats numeric-equal string vs number as unchanged', () => {

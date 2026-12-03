@@ -24,6 +24,7 @@ import {
     getTripPlans,
     saveTripPlan,
 } from './db';
+import { extractGlobalPensionFromDoc } from './pensionFields';
 import { normalizeInputs } from './profileUtils';
 
 /**
@@ -170,25 +171,7 @@ export async function importFullAccountBackup(uid, backup, {
     if (backup.pensionSources && typeof backup.pensionSources === 'object') {
         await setPensionSources(uid, backup.pensionSources);
         summary.sections.push('pensionSources');
-        pensionPatch = {};
-        if (Array.isArray(backup.pensionSources.sources)) {
-            pensionPatch.pensionIncomeSources = backup.pensionSources.sources;
-        }
-        if (backup.pensionSources.interestRate !== undefined) {
-            pensionPatch.pensionInterestRate = backup.pensionSources.interestRate;
-        }
-        if (backup.pensionSources.officialRetirementAge !== undefined) {
-            pensionPatch.pensionOfficialRetirementAge = backup.pensionSources.officialRetirementAge;
-        }
-        if (backup.pensionSources.managerInsuranceAge !== undefined) {
-            pensionPatch.pensionManagerInsuranceAge = backup.pensionSources.managerInsuranceAge;
-        }
-        if (backup.pensionSources.aiInsight != null) {
-            pensionPatch.pensionAIInsight = backup.pensionSources.aiInsight;
-        }
-        if (backup.pensionSources.maslekaSummary != null) {
-            pensionPatch.pensionMaslekaSummary = backup.pensionSources.maslekaSummary;
-        }
+        pensionPatch = extractGlobalPensionFromDoc(backup.pensionSources);
     }
 
     // 4. Budget items (6 positional args in db.js) & budget AI insight

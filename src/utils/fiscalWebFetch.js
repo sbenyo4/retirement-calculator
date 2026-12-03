@@ -73,9 +73,11 @@ function stripHtml(str) {
  *           childSupp, spouseSupp, age80PlusAddon, year } or null.
  */
 function parseBtlRates(html) {
-    const text = stripHtml(html)
+    // Convert HTML-escaped Hebrew shekel symbol BEFORE stripHtml replaces &quot; with a space
+    const normalizedHtml = String(html || '')
         .replace(/ש&quot;ח/gi, 'שח')
         .replace(/ש"ח/g, 'שח');
+    const text = stripHtml(normalizedHtml);
     const findHebrewAmount = (pattern) => {
         const match = text.match(pattern);
         return match ? parseInt(match[1].replace(/,/g, ''), 10) : null;

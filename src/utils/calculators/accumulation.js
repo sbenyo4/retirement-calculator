@@ -62,16 +62,20 @@ export function calculateAccumulation({
     // Initial state
     history.push({
         month: 0,
+        calendarYear: startYear ?? new Date().getFullYear(),
         age: currentAge,
         balance: balance,
         contribution: 0,
+        interestEarned: 0,
         withdrawal: 0,
         accumulatedWithdrawals: 0,
         phase: 'accumulation'
     });
 
-    // Track active monthly contribution (can be modified by INCOME_CHANGE events)
+    // Track active monthly contribution and per-history-period actuals (handles partial final years accurately)
     let activeMonthlyContribution = monthlyContribution;
+    let periodContributions = 0;
+    let periodInterest = 0;
 
     // Pre-calculate event month ranges — dates never change during the loops
     const eventMonthRanges = lifeEvents.map(event => ({
@@ -79,36 +83,30 @@ export function calculateAccumulation({
         endMonth: event.endDate ? getMonthFromDate(event.endDate) : null
     }));
 
-    // Pre-scan for events active at start (Month 0)
+    // Pre-scan for one-time events active at start (Month 0).
+    // Recurring INCOME_CHANGE / EXPENSE_CHANGE are computed statelessly inside the monthly loop
+    // (matching decumulation.js & buckets.js) to avoid boundary bugs when endMonth === 0.
     const balanceBeforeMonth0Events = balance;
     lifeEvents.forEach((event, idx) => {
         if (!event.enabled) return;
-        const { startMonth: evStart, endMonth } = eventMonthRanges[idx];
+        const { startMonth: evStart } = eventMonthRanges[idx];
         // Skip if no valid start, NaN (corrupted date), or future event
         if (evStart === null || isNaN(evStart) || evStart > 0) return;
 
-        const amount = getMonthlyAmount(event);
+        const oneTimeAmount = parseFloat(event.amount) || 0;
         switch (event.type) {
-            case EVENT_TYPES.INCOME_CHANGE:
-                // Only include if the recurring change extends into month 1+
-                // (endMonth > 0 = extends past current month; null = no end date)
-                if (endMonth === null || endMonth > 0) activeMonthlyContribution += amount;
-                break;
-            case EVENT_TYPES.EXPENSE_CHANGE:
-                if (endMonth === null || endMonth > 0) activeMonthlyContribution -= amount;
-                break;
             case EVENT_TYPES.ONE_TIME_INCOME:
-                balance += event.amount;
-                totalPrincipal += event.amount;
+                balance += oneTimeAmount;
+                totalPrincipal += oneTimeAmount;
                 break;
             case EVENT_TYPES.ONE_TIME_EXPENSE: {
-                const expenseAmount = Math.min(event.amount, balance);
+                const expenseAmount = Math.min(oneTimeAmount, balance);
                 if (balance > 0) {
                     const expenseFraction = expenseAmount / balance;
                     totalPrincipal = Math.max(0, totalPrincipal - totalPrincipal * expenseFraction);
                     taxExemptBalance = Math.max(0, taxExemptBalance - taxExemptBalance * expenseFraction);
                 }
-                balance = Math.max(0, balance - event.amount);
+                balance = Math.max(0, balance - oneTimeAmount);
                 break;
             }
             default: break;
@@ -130,51 +128,43 @@ export function calculateAccumulation({
         const yearRow = getOrCreateYearRow(calendarYear, balance, effectiveAnnualRate);
         const balanceBeforeEvents = balance;
 
-        // Apply life events for this month
+        // Apply one-time life events for this month and compute recurring contribution statelessly
+        activeMonthlyContribution = monthlyContribution;
         lifeEvents.forEach((event, idx) => {
             if (!event.enabled) return; // Skip disabled events
 
             const { startMonth: eventStartMonth, endMonth: eventEndMonth } = eventMonthRanges[idx];
+            if (eventStartMonth === null || isNaN(eventStartMonth)) return;
 
-            // Check if this is the exact month the event starts
+            // One-time events apply on their exact start month
             if (eventStartMonth === currentMonth) {
-                switch (event.type) {
-                    case EVENT_TYPES.ONE_TIME_INCOME:
-                        balance += event.amount;
-                        totalPrincipal += event.amount;
-                        break;
-
-                    case EVENT_TYPES.ONE_TIME_EXPENSE: {
-                        // Reduce principal and tax-exempt balance proportionally to the fraction spent
-                        const expenseAmount = Math.min(event.amount, balance);
-                        if (balance > 0) {
-                            const expenseFraction = expenseAmount / balance;
-                            totalPrincipal = Math.max(0, totalPrincipal - totalPrincipal * expenseFraction);
-                            taxExemptBalance = Math.max(0, taxExemptBalance - taxExemptBalance * expenseFraction);
-                        }
-                        balance = Math.max(0, balance - event.amount);
-                        break;
+                const oneTimeAmount = parseFloat(event.amount) || 0;
+                if (event.type === EVENT_TYPES.ONE_TIME_INCOME) {
+                    balance += oneTimeAmount;
+                    totalPrincipal += oneTimeAmount;
+                } else if (event.type === EVENT_TYPES.ONE_TIME_EXPENSE) {
+                    // Reduce principal and tax-exempt balance proportionally to the fraction spent
+                    const expenseAmount = Math.min(oneTimeAmount, balance);
+                    if (balance > 0) {
+                        const expenseFraction = expenseAmount / balance;
+                        totalPrincipal = Math.max(0, totalPrincipal - totalPrincipal * expenseFraction);
+                        taxExemptBalance = Math.max(0, taxExemptBalance - taxExemptBalance * expenseFraction);
                     }
-
-                    case EVENT_TYPES.INCOME_CHANGE:
-                        // This modifies monthly contribution going forward
-                        activeMonthlyContribution += getMonthlyAmount(event);
-                        break;
-
-                    case EVENT_TYPES.EXPENSE_CHANGE:
-                        // This reduces monthly contribution capacity going forward
-                        activeMonthlyContribution -= getMonthlyAmount(event);
-                        break;
+                    balance = Math.max(0, balance - oneTimeAmount);
                 }
             }
 
-            // Check if recurring event ended after the previous month (inclusive endDate, matching decumulation.js & buckets.js)
-            if (eventEndMonth !== null && eventEndMonth + 1 === currentMonth) {
+            // Recurring events apply statelessly across [eventStartMonth, eventEndMonth] (inclusive)
+            if (
+                (event.type === EVENT_TYPES.INCOME_CHANGE || event.type === EVENT_TYPES.EXPENSE_CHANGE) &&
+                currentMonth >= eventStartMonth &&
+                (eventEndMonth === null || currentMonth <= eventEndMonth)
+            ) {
                 const amount = getMonthlyAmount(event);
                 if (event.type === EVENT_TYPES.INCOME_CHANGE) {
-                    activeMonthlyContribution -= amount;
-                } else if (event.type === EVENT_TYPES.EXPENSE_CHANGE) {
                     activeMonthlyContribution += amount;
+                } else {
+                    activeMonthlyContribution -= amount;
                 }
             }
         });
@@ -210,16 +200,23 @@ export function calculateAccumulation({
         yearRow.endBalance = balance;
         yearRow.annualRate = effectiveAnnualRate;
 
+        periodContributions += actualContrib;
+        periodInterest += interest;
+
         if (i % 12 === 0 || i === monthsToRetirement) { // Record yearly (plus exact retirement boundary) for chart data
             history.push({
                 month: currentMonth,
+                calendarYear,
                 age: currentAge + (i / 12),
                 balance: balance,
-                contribution: activeMonthlyContribution * 12, // Annual contribution (current rate)
+                contribution: periodContributions,
+                interestEarned: periodInterest,
                 withdrawal: 0,
                 accumulatedWithdrawals: 0,
                 phase: 'accumulation'
             });
+            periodContributions = 0;
+            periodInterest = 0;
         }
     }
 

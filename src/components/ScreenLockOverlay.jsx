@@ -3,10 +3,13 @@ import { createPortal } from 'react-dom';
 import { Loader2, LockKeyhole, LogOut } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { getPinLock } from '../utils/db';
-import { isValidPin, verifyPinLock } from '../utils/pinLock';
-
-const MAX_ATTEMPTS = 5;
-const LOCKOUT_MS = 30_000;
+import {
+    clearPinLockoutState,
+    getPinLockoutState,
+    isValidPin,
+    recordFailedPinAttempt,
+    verifyPinLock
+} from '../utils/pinLock';
 
 export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
     const { theme } = useTheme();
@@ -16,8 +19,8 @@ export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const [loading, setLoading] = useState(true);
-    const [failedAttempts, setFailedAttempts] = useState(0);
-    const [lockoutUntil, setLockoutUntil] = useState(null);
+    const [failedAttempts, setFailedAttempts] = useState(() => getPinLockoutState(uid).failedAttempts);
+    const [lockoutUntil, setLockoutUntil] = useState(() => getPinLockoutState(uid).lockoutUntil);
     const [lockoutSecondsLeft, setLockoutSecondsLeft] = useState(0);
     const pinInputRef = useRef(null);
 
@@ -28,6 +31,8 @@ export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
         const tick = () => {
             const left = Math.ceil((lockoutUntil - Date.now()) / 1000);
             if (left <= 0) {
+                clearPinLockoutState(uid);
+                setFailedAttempts(0);
                 setLockoutUntil(null);
                 setLockoutSecondsLeft(0);
                 setError('');
@@ -38,7 +43,7 @@ export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
         tick();
         const id = setInterval(tick, 500);
         return () => clearInterval(id);
-    }, [lockoutUntil]);
+    }, [lockoutUntil, uid]);
 
     useEffect(() => {
         let active = true;
@@ -78,19 +83,21 @@ export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
         setBusy(true);
         try {
             if (await verifyPinLock(pin, pinLock)) {
+                clearPinLockoutState(uid);
                 setFailedAttempts(0);
+                setLockoutUntil(null);
                 onUnlock?.();
                 return;
             }
 
-            const nextFailed = failedAttempts + 1;
-            setFailedAttempts(nextFailed);
+            const nextState = recordFailedPinAttempt(uid);
+            setFailedAttempts(nextState.failedAttempts);
             setPin('');
-            if (nextFailed >= MAX_ATTEMPTS) {
-                const until = Date.now() + LOCKOUT_MS;
-                setLockoutUntil(until);
-                setLockoutSecondsLeft(Math.ceil(LOCKOUT_MS / 1000));
-                setError(t('pinLockedError').replace('{seconds}', Math.ceil(LOCKOUT_MS / 1000)));
+            if (nextState.isLockedOut && nextState.lockoutUntil) {
+                const secs = Math.max(1, Math.ceil((nextState.lockoutUntil - Date.now()) / 1000));
+                setLockoutUntil(nextState.lockoutUntil);
+                setLockoutSecondsLeft(secs);
+                setError(t('pinLockedError').replace('{seconds}', secs));
             } else {
                 setError(t('pinIncorrectError'));
             }
@@ -109,7 +116,21 @@ export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
         const timeoutId = setTimeout(async () => {
             try {
                 if (await verifyPinLock(pin, pinLock)) {
-                    if (active) onUnlock?.();
+                    if (active) {
+                        clearPinLockoutState(uid);
+                        setFailedAttempts(0);
+                        setLockoutUntil(null);
+                        onUnlock?.();
+                    }
+                } else if (active) {
+                    const nextState = recordFailedPinAttempt(uid);
+                    setFailedAttempts(nextState.failedAttempts);
+                    if (nextState.isLockedOut && nextState.lockoutUntil) {
+                        const secs = Math.max(1, Math.ceil((nextState.lockoutUntil - Date.now()) / 1000));
+                        setLockoutUntil(nextState.lockoutUntil);
+                        setLockoutSecondsLeft(secs);
+                        setError(t('pinLockedError').replace('{seconds}', secs));
+                    }
                 }
             } catch (err) {
                 console.error('Failed to auto-unlock screen:', err);
@@ -120,7 +141,7 @@ export function ScreenLockOverlay({ uid, t, onUnlock, onLogout }) {
             active = false;
             clearTimeout(timeoutId);
         };
-    }, [busy, failedAttempts, isLockedOut, loading, onUnlock, pin, pinLock]);
+    }, [busy, failedAttempts, isLockedOut, loading, onUnlock, pin, pinLock, t, uid]);
 
     useEffect(() => {
         if (!loading && !busy) {

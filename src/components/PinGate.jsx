@@ -3,7 +3,15 @@ import { KeyRound, Loader2, LockKeyhole, LogOut, RotateCcw } from 'lucide-react'
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { getPinLock, setPinLock } from '../utils/db';
-import { createPinLock, isValidPin, verifyPinLock } from '../utils/pinLock';
+import {
+    PIN_MAX_ATTEMPTS as MAX_ATTEMPTS,
+    clearPinLockoutState,
+    createPinLock,
+    getPinLockoutState,
+    isValidPin,
+    recordFailedPinAttempt,
+    verifyPinLock
+} from '../utils/pinLock';
 
 export function PinGate({ uid, t, onLogout, children }) {
     const { theme } = useTheme();
@@ -17,21 +25,20 @@ export function PinGate({ uid, t, onLogout, children }) {
     const [busy, setBusy] = useState(false);
     const [resettingPin, setResettingPin] = useState(false);
     const [loadAttempt, setLoadAttempt] = useState(0);
-    const [failedAttempts, setFailedAttempts] = useState(0);
-    const [lockoutUntil, setLockoutUntil] = useState(null);
+    const [failedAttempts, setFailedAttempts] = useState(() => getPinLockoutState(uid).failedAttempts);
+    const [lockoutUntil, setLockoutUntil] = useState(() => getPinLockoutState(uid).lockoutUntil);
     const [lockoutSecondsLeft, setLockoutSecondsLeft] = useState(0);
     const pinInputRef = useRef(null);
 
-    const MAX_ATTEMPTS = 5;
-    const LOCKOUT_MS = 30_000;
-
-    const isLockedOut = useCallback(() => lockoutUntil && Date.now() < lockoutUntil, [lockoutUntil]);
+    const isLockedOut = useCallback(() => Boolean(lockoutUntil && Date.now() < lockoutUntil), [lockoutUntil]);
 
     useEffect(() => {
         if (!lockoutUntil) return;
         const tick = () => {
             const left = Math.ceil((lockoutUntil - Date.now()) / 1000);
             if (left <= 0) {
+                clearPinLockoutState(uid);
+                setFailedAttempts(0);
                 setLockoutUntil(null);
                 setLockoutSecondsLeft(0);
                 setError('');
@@ -42,16 +49,17 @@ export function PinGate({ uid, t, onLogout, children }) {
         tick();
         const id = setInterval(tick, 500);
         return () => clearInterval(id);
-    }, [lockoutUntil]);
+    }, [lockoutUntil, uid]);
 
     useEffect(() => {
         let active = true;
+        const persistedLockout = getPinLockoutState(uid);
         setMode('loading');
         setPin('');
         setConfirmPin('');
         setError('');
-        setFailedAttempts(0);
-        setLockoutUntil(null);
+        setFailedAttempts(persistedLockout.failedAttempts);
+        setLockoutUntil(persistedLockout.lockoutUntil);
 
         getPinLock(uid)
             .then(lock => {
@@ -78,6 +86,7 @@ export function PinGate({ uid, t, onLogout, children }) {
         setError('');
         try {
             await reauthenticateWithGoogle();
+            clearPinLockoutState(uid);
             setPin('');
             setConfirmPin('');
             setFailedAttempts(0);
@@ -136,18 +145,20 @@ export function PinGate({ uid, t, onLogout, children }) {
         setBusy(true);
         try {
             if (await verifyPinLock(pin, pinLock)) {
+                clearPinLockoutState(uid);
                 setFailedAttempts(0);
+                setLockoutUntil(null);
                 setMode('unlocked');
                 return;
             }
-            const nextFailed = failedAttempts + 1;
-            setFailedAttempts(nextFailed);
+            const nextState = recordFailedPinAttempt(uid);
+            setFailedAttempts(nextState.failedAttempts);
             setPin('');
-            if (nextFailed >= MAX_ATTEMPTS) {
-                const until = Date.now() + LOCKOUT_MS;
-                setLockoutUntil(until);
-                setLockoutSecondsLeft(Math.ceil(LOCKOUT_MS / 1000));
-                setError(t('pinLockedError').replace('{seconds}', Math.ceil(LOCKOUT_MS / 1000)));
+            if (nextState.isLockedOut && nextState.lockoutUntil) {
+                const secs = Math.max(1, Math.ceil((nextState.lockoutUntil - Date.now()) / 1000));
+                setLockoutUntil(nextState.lockoutUntil);
+                setLockoutSecondsLeft(secs);
+                setError(t('pinLockedError').replace('{seconds}', secs));
             } else {
                 setError(t('pinIncorrectError'));
             }
@@ -159,8 +170,8 @@ export function PinGate({ uid, t, onLogout, children }) {
         }
     }
 
-    // Only allow convenience auto-verify on clean attempts (failedAttempts === 0)
-    // so an attacker cannot bypass the 5-attempt lockout by probing silently.
+    // Only allow convenience auto-verify on the first clean attempt (failedAttempts === 0).
+    // A failed auto-verify counts as a failed attempt so silent probing cannot bypass lockout.
     useEffect(() => {
         if (mode !== 'unlock' || !pinLock || !isValidPin(pin) || busy || failedAttempts > 0 || isLockedOut()) return undefined;
 
@@ -168,7 +179,21 @@ export function PinGate({ uid, t, onLogout, children }) {
         const timeoutId = setTimeout(async () => {
             try {
                 if (await verifyPinLock(pin, pinLock)) {
-                    if (active) setMode('unlocked');
+                    if (active) {
+                        clearPinLockoutState(uid);
+                        setFailedAttempts(0);
+                        setLockoutUntil(null);
+                        setMode('unlocked');
+                    }
+                } else if (active) {
+                    const nextState = recordFailedPinAttempt(uid);
+                    setFailedAttempts(nextState.failedAttempts);
+                    if (nextState.isLockedOut && nextState.lockoutUntil) {
+                        const secs = Math.max(1, Math.ceil((nextState.lockoutUntil - Date.now()) / 1000));
+                        setLockoutUntil(nextState.lockoutUntil);
+                        setLockoutSecondsLeft(secs);
+                        setError(t('pinLockedError').replace('{seconds}', secs));
+                    }
                 }
             } catch (err) {
                 console.error('Failed to auto-verify PIN lock:', err);
@@ -179,7 +204,7 @@ export function PinGate({ uid, t, onLogout, children }) {
             active = false;
             clearTimeout(timeoutId);
         };
-    }, [busy, failedAttempts, isLockedOut, mode, pin, pinLock]);
+    }, [busy, failedAttempts, isLockedOut, mode, pin, pinLock, t, uid]);
 
     useEffect(() => {
         if ((mode === 'unlock' || mode === 'setup') && !busy) {

@@ -1176,16 +1176,20 @@ ${earlyRetirementNote}
         // Normalize new items
         diff.add = diff.add
             .filter(i => i && i.id && i.categoryId && (i.title || i.description))
-            .map(i => ({
-                id: String(i.id).trim(),
-                categoryId: String(i.categoryId).trim(),
-                categoryTitle: String(i.categoryTitle || i.categoryId),
-                priority: VALID_PRIORITIES.has(i.priority) ? i.priority : 'medium',
-                title: String(i.title || ''),
-                description: String(i.description || ''),
-                details: String(i.details || ''),
-            }))
-;
+            .map(i => {
+                const parsedTiming = i.timing ? parseTiming(i.timing) : null;
+                return {
+                    id: String(i.id).trim(),
+                    categoryId: String(i.categoryId).trim(),
+                    categoryTitle: String(i.categoryTitle || i.categoryId),
+                    priority: VALID_PRIORITIES.has(i.priority) ? i.priority : 'medium',
+                    title: String(i.title || ''),
+                    description: String(i.description || ''),
+                    details: String(i.details || ''),
+                    ...(parsedTiming ? { timing: parsedTiming } : {}),
+                    isNew: i.isNew === true,
+                };
+            });
         diff.remove = diff.remove.filter(id => typeof id === 'string' && id.trim()).map(id => id.trim());
 
         let mergedCategories = applyChecklistDiff(existingCategories, diff, dismissedItemIds, keptItemIds);

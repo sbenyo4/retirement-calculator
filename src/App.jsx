@@ -17,6 +17,7 @@ import CommandPalette from './components/CommandPalette';
 import { useIdleTimer } from './hooks/useIdleTimer';
 import { useScreenLockTimer } from './hooks/useScreenLockTimer';
 import { getProjectedAgeDate } from './utils/dateUtils';
+import { mergeGlobalPensionFields } from './utils/pensionFields';
 
 // Lazy-loaded components (loaded only when needed)
 const ResultsDashboard = React.lazy(() => import('./components/ResultsDashboard').then(m => ({ default: m.ResultsDashboard })));
@@ -306,6 +307,7 @@ function MainApp() {
   const [showInterestSensitivity, setShowInterestSensitivity] = useState(false);
   const [showIncomeSensitivity, setShowIncomeSensitivity] = useState(false);
   const [showAgeSensitivity, setShowAgeSensitivity] = useState(false);
+  const [isSummaryFullWidth, setIsSummaryFullWidth] = useState(false);
 
   // Custom hooks (must be called unconditionally at top level)
   // Note: profilesLoaded is available but not currently used
@@ -632,12 +634,10 @@ function MainApp() {
   // values show as unsaved changes until the user updates the profile.
   const handleRestoreVersion = useCallback((versionData) => {
     if (!versionData) return;
-    const payload = { ...versionData };
-    payload.pensionIncomeSources = inputs?.pensionIncomeSources || [];
-    if (inputs?.pensionInterestRate !== undefined) payload.pensionInterestRate = inputs.pensionInterestRate;
-    if (inputs?.pensionOfficialRetirementAge !== undefined) payload.pensionOfficialRetirementAge = inputs.pensionOfficialRetirementAge;
-    if (inputs?.pensionManagerInsuranceAge !== undefined) payload.pensionManagerInsuranceAge = inputs.pensionManagerInsuranceAge;
-    if (inputs?.pensionMaslekaSummary != null) payload.pensionMaslekaSummary = inputs.pensionMaslekaSummary;
+    const payload = mergeGlobalPensionFields(
+      { ...versionData, pensionIncomeSources: inputs?.pensionIncomeSources || [] },
+      inputs
+    );
     handleLoad(payload, null);
   }, [inputs, handleLoad]);
 
@@ -1011,7 +1011,7 @@ function MainApp() {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
 
-          <div className={`lg:col-span-4 border rounded-2xl pt-4 px-4 pb-2.5 shadow-xl flex flex-col relative z-20 overflow-hidden min-h-[700px] ${theme === 'light' ? 'bg-white border-slate-200 text-slate-900' : 'bg-white/10 backdrop-blur-md border-white/20'}`} onFocus={preloadResultsDashboard} onPointerEnter={preloadResultsDashboard}>
+          <div className={`${isSummaryFullWidth && settings.calculationMode !== 'planning' ? 'hidden' : 'lg:col-span-4 flex flex-col'} border rounded-2xl pt-4 px-4 pb-2.5 shadow-xl relative z-20 overflow-hidden min-h-[700px] ${theme === 'light' ? 'bg-white border-slate-200 text-slate-900' : 'bg-white/10 backdrop-blur-md border-white/20'}`} onFocus={preloadResultsDashboard} onPointerEnter={preloadResultsDashboard}>
             <ProfileManager
               currentInputs={inputs}
               onLoad={handleLoad}
@@ -1087,7 +1087,7 @@ function MainApp() {
             </div>
           </div>
 
-          <div className="lg:col-span-8" style={{overflow:'hidden', alignSelf:'stretch', marginBottom:'2px'}}>
+          <div className={isSummaryFullWidth && settings.calculationMode !== 'planning' ? 'lg:col-span-12' : 'lg:col-span-8'} style={{overflow:'hidden', alignSelf:'stretch', marginBottom:'2px'}}>
             <ErrorBoundary t={t}>
               {validationError && (
                 <div className={`border rounded-xl p-4 mb-4 ${theme === 'light' ? 'bg-red-50 border-red-300 text-red-900' : 'bg-red-900/50 border-red-500 text-white'}`}>
@@ -1159,6 +1159,13 @@ function MainApp() {
                     onUpdateFiscalData={handleUpdateFiscalData}
                     saveGlobalPension={saveGlobalPension}
                     geminiApiKey={(settings.aiProvider === 'gemini' ? settings.apiKeyOverride : null) || settings.apiKeys?.gemini || import.meta.env.VITE_GEMINI_API_KEY}
+                    onFullWidthChange={setIsSummaryFullWidth}
+                    activeProfileId={activeProfileId}
+                    onOpenProfileHistory={() => setShowProfileHistory(true)}
+                    onOpenLifeEvents={() => {
+                      setIsSummaryFullWidth(false);
+                      dispatchSettings({ type: SETTINGS_ACTIONS.SET_ACTIVE_VIEW, payload: 'events' });
+                    }}
 
                     // Sensitivity analysis props
                     showInterestSensitivity={showInterestSensitivity}

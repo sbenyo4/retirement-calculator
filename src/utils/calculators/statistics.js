@@ -4,6 +4,7 @@
  */
 export function calculateStatistics({
     balanceAtRetirement,
+    totalPrincipal = null,
     requiredCapitalAtRetirement,
     monthlyNetIncomeDesired,
     monthlyContribution,
@@ -63,11 +64,27 @@ export function calculateStatistics({
     const averageGrossWithdrawal = monthsInRetirement > 0 ? accumulatedWithdrawals / monthsInRetirement : 0;
     const averageNetWithdrawal = monthsInRetirement > 0 ? totalNetWithdrawal / monthsInRetirement : 0;
 
-    // 5. Max sustainable net withdrawal (PMT that depletes balance to exactly 0)
-    // PMT formula is valid for any non-zero rate (including negative). Only r=0 requires special handling.
+    // 5. Max sustainable net withdrawal (depletes balance to exactly 0 under deferred CGT,
+    // accounting for unrealized gains already embedded at retirement).
     let maxSustainableNetWithdrawal = 0;
-    if (monthsInRetirement > 0) {
-        if (effectiveMonthlyRate !== 0) {
+    if (monthsInRetirement > 0 && balanceAtRetirement > 0) {
+        if (taxRateDecimal > 0 && totalPrincipal !== null && Number.isFinite(totalPrincipal)) {
+            const initialPrincipalRatio = Math.max(0, Math.min(1, totalPrincipal / balanceAtRetirement));
+            let pvFactorSum = 0;
+            let growthFactor = 1;
+            for (let m = 1; m <= monthsInRetirement; m++) {
+                growthFactor *= (1 + rawPerpMonthlyRate);
+                const profitFrac = growthFactor > 0
+                    ? Math.max(0, 1 - initialPrincipalRatio / growthFactor)
+                    : 0;
+                const effTax = profitFrac * taxRateDecimal;
+                const denom = (1 - effTax) * growthFactor;
+                if (denom > 0) {
+                    pvFactorSum += 1 / denom;
+                }
+            }
+            maxSustainableNetWithdrawal = pvFactorSum > 0 ? balanceAtRetirement / pvFactorSum : 0;
+        } else if (effectiveMonthlyRate !== 0) {
             maxSustainableNetWithdrawal = balanceAtRetirement * effectiveMonthlyRate / (1 - Math.pow(1 + effectiveMonthlyRate, -monthsInRetirement));
         } else {
             maxSustainableNetWithdrawal = balanceAtRetirement / monthsInRetirement;

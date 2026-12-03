@@ -15,6 +15,9 @@ self.onmessage = function (e) {
         }
         self.postMessage({ requestId, type, result, error: null });
     } catch (error) {
-        self.postMessage({ requestId, type, result: null, error: error.message });
+        const message = (error && typeof error.message === 'string' && error.message.trim())
+            ? error.message
+            : (String(error || '') || 'Worker calculation failed');
+        self.postMessage({ requestId, type, result: null, error: message });
     }
 };

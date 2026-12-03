@@ -241,10 +241,13 @@ export const diffProfileData = (prev, next) => {
             return;
         }
 
-        const n1 = parseFloat(v1);
-        const n2 = parseFloat(v2);
-        const bothNumeric = !isNaN(n1) && !isNaN(n2)
-            && v1 !== '' && v2 !== '' && v1 !== null && v2 !== null && v1 !== undefined && v2 !== undefined;
+        const isStrictNumeric = (v) =>
+            (typeof v === 'number' && Number.isFinite(v)) ||
+            (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)));
+
+        const bothNumeric = isStrictNumeric(v1) && isStrictNumeric(v2);
+        const n1 = bothNumeric ? Number(v1) : NaN;
+        const n2 = bothNumeric ? Number(v2) : NaN;
 
         const equal = bothNumeric
             ? Math.abs(n1 - n2) < 0.0001
@@ -284,10 +287,14 @@ export const getDetailedDiff = (obj1, obj2) => {
                 diffs.push(`${key}: Object mismatch. Current: ${JSON.stringify(val1)} vs DB: ${JSON.stringify(val2)}`);
             }
         } else if (val1 !== val2) {
-            // Check for numeric equality to avoid float precision issues (0.0001)
-            const num1 = parseFloat(val1);
-            const num2 = parseFloat(val2);
-            if (!isNaN(num1) && !isNaN(num2)) {
+            // Check for strict numeric equality to avoid float precision issues (0.0001)
+            // without treating date strings like "1980-05-15" and "1980-11-20" as equal (1980 === 1980)
+            const isStrictNumeric = (v) =>
+                (typeof v === 'number' && Number.isFinite(v)) ||
+                (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)));
+            if (isStrictNumeric(val1) && isStrictNumeric(val2)) {
+                const num1 = Number(val1);
+                const num2 = Number(val2);
                 if (Math.abs(num1 - num2) > 0.0001) {
                     diffs.push(`${key}: Numeric mismatch (${num1} vs ${num2})`);
                 }

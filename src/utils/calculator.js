@@ -225,14 +225,18 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
     }
 
     // 4. Statistics (Phase 3)
+    const statsTaxRateDecimal = parsedInputs.enableBuckets
+        ? safeTaxRateDecimal
+        : effectiveTaxRateDecimal;
     const statsResult = calculateStatistics({
         balanceAtRetirement,
+        totalPrincipal,
         requiredCapitalAtRetirement: decumResult.requiredCapitalPV,
         monthlyNetIncomeDesired: averageMonthlyNetIncomeDesired,
         monthlyContribution,
         annualReturnRate: effectiveAccumRate, // Accumulation Rate (for PV to today)
         retirementAnnualReturnRate: effectiveRetirementRate, // Decumulation Rate (for Perpetuity threshold)
-        taxRateDecimal: effectiveTaxRateDecimal,
+        taxRateDecimal: statsTaxRateDecimal,
         monthsToRetirement,
         monthsInRetirement,
         accumulatedWithdrawals: decumResult.accumulatedWithdrawals,

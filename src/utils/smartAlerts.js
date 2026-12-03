@@ -398,11 +398,11 @@ function isBudgetPctAboveDisplayedThreshold(condition, appState) {
     if (condition.operator !== '>' && condition.operator !== '>=') return true;
     if (!appState?.target) return false;
 
-    // Always use strict > for the display check: "exceeds 75%" means rounded pct must be ≥ 76.
-    // This prevents the alert from firing when rounded pct equals the threshold (e.g. 75.1% rounds to 75 but 75 >= 75 is true).
     const displayedPct = Math.round((appState.totalMonthly / appState.target) * 100);
     const displayedThreshold = Math.round((condition.threshold || 0) * 100);
-    return displayedPct > displayedThreshold;
+    return condition.operator === '>='
+        ? displayedPct >= displayedThreshold
+        : displayedPct > displayedThreshold;
 }
 
 export function normalizeAlertCondition(alert) {
@@ -422,24 +422,12 @@ export function normalizeAlertCondition(alert) {
     const belowWords = ['\u05de\u05ea\u05d7\u05ea', '\u05e4\u05d7\u05d5\u05ea', '\u05e0\u05de\u05d5\u05da', 'below', 'under', 'less'];
     const inferredAbove = aboveWords.some(word => text.includes(word));
     const inferredBelow = belowWords.some(word => text.includes(word));
-    const budgetAboveByTitle = /budget_pct_of_target/i.test(condition.type || '')
-        && condition.threshold >= 0.5
-        && !inferredBelow
-        && (text.includes('\u05ea\u05e7\u05e6\u05d9\u05d1') || text.includes('budget'));
 
-    if ((inferredAbove || budgetAboveByTitle) && !inferredBelow && ['<', '<=', '>='].includes(condition.operator)) {
+    // Only flip operators that contradict explicit directional wording; never invert valid '<' or '>=' alerts.
+    if (inferredAbove && !inferredBelow && ['<', '<='].includes(condition.operator)) {
         return { ...condition, operator: '>' };
     }
-    if (inferredBelow && !inferredAbove && ['>', '>=', '<='].includes(condition.operator)) {
-        return { ...condition, operator: '<' };
-    }
-    const wantsAbove = /(מעל|יותר|עובר|עולה|גבוה|חרג|exceed|above|over|greater|more)/i.test(text);
-    const wantsBelow = /(מתחת|פחות|נמוך|below|under|less)/i.test(text);
-
-    if (wantsAbove && !wantsBelow && ['<', '<=', '>='].includes(condition.operator)) {
-        return { ...condition, operator: '>' };
-    }
-    if (wantsBelow && !wantsAbove && ['>', '>=', '<='].includes(condition.operator)) {
+    if (inferredBelow && !inferredAbove && ['>', '>='].includes(condition.operator)) {
         return { ...condition, operator: '<' };
     }
 

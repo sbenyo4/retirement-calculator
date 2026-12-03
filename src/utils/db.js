@@ -549,24 +549,47 @@ export async function migrateFromLocalStorage(uid) {
         } catch { return null; }
     };
 
-    // Helper: try uid-specific key first, then guest key, then scan all matching keys
-    const getJSONWithFallback = (prefix) => {
-        // Try exact uid match first
-        let data = getJSON(`${prefix}_${uid}`);
-        if (data) return data;
+    // Track only the specific keys belonging to this user or legacy guest/unscoped keys
+    // so we never leak or wipe another user's localStorage data on a shared browser.
+    const migratedKeys = new Set([
+        'theme',
+        'app_zoom_level',
+        'aiProvider',
+        'aiModel',
+        'simulationType',
+        'familyStatus',
+        'apiKeyOverride_gemini',
+        'apiKeyOverride_openai',
+        'apiKeyOverride_anthropic',
+        'fiscalParameters',
+        'ai_models_override',
+        `lastLoadedProfile_${uid}`,
+        'lastLoadedProfile_guest',
+    ]);
 
-        // Try guest key
-        data = getJSON(`${prefix}_guest`);
-        if (data) return data;
-
-        // Scan ALL localStorage keys for any matching prefix
-        for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            if (key && key.startsWith(`${prefix}_`)) {
-                data = getJSON(key);
-                if (data) return data;
+    const clearMigratedKeys = () => {
+        migratedKeys.forEach(key => {
+            try {
+                localStorage.removeItem(key);
+            } catch {
+                // Ignore storage cleanup failures
             }
-        }
+        });
+    };
+
+    // Helper: try uid-specific key first, then guest key only (never scan other users' keys)
+    const getJSONWithFallback = (prefix) => {
+        const uidKey = `${prefix}_${uid}`;
+        const guestKey = `${prefix}_guest`;
+        migratedKeys.add(uidKey);
+        migratedKeys.add(guestKey);
+
+        const uidData = getJSON(uidKey);
+        if (uidData) return uidData;
+
+        const guestData = getJSON(guestKey);
+        if (guestData) return guestData;
+
         return null;
     };
 
@@ -646,12 +669,12 @@ export async function migrateFromLocalStorage(uid) {
 
     if (hasData) {
         await dbCall(() => batch.commit(), 'migrateFromLocalStorage:commit');
-        localStorage.clear();
+        clearMigratedKeys();
         return true;
     }
 
     // Even if no data, mark as migrated
     await dbCall(() => setDoc(settingsRef(uid), { migrated: true, migratedAt: Date.now() }, { merge: true }), 'migrateFromLocalStorage:markMigrated');
-    localStorage.clear();
+    clearMigratedKeys();
     return true;
 }

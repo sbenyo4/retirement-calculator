@@ -1,6 +1,7 @@
 import { calculateRetirementProjection } from './calculator';
 import { HISTORICAL_CRASH_PRESETS } from './scenarioUtils';
-import { getProjectedYear } from './dateUtils';
+import { getMonthsBetweenAges } from './dateUtils';
+import { getCalendarYearForMonth } from './calculators/helpers';
 
 export const RISK_PROFILES = {
     conservative: { id: 'conservative', normalWeight: 0.25, stressWeight: 0.75, safetyTieBias: 0.004 },
@@ -9,20 +10,34 @@ export const RISK_PROFILES = {
 };
 
 /**
- * Determines the calendar year when retirement begins.
+ * Determines the calendar year of the first month of retirement (decumulation month 1),
+ * matching `calculator.js`'s exact calendar-year mapping.
  */
-export function getRetirementStartYear(inputs) {
-    if (!inputs) return new Date().getFullYear();
-    const projected = getProjectedYear(
-        inputs.retirementStartAge,
-        inputs.currentAge,
-        inputs.birthdate,
-        inputs.manualAge
-    );
-    if (projected) return projected;
-    const age = parseFloat(inputs.currentAge) || 30;
-    const retAge = parseFloat(inputs.retirementStartAge) || 50;
-    return new Date().getFullYear() + Math.round(retAge - age);
+export function getRetirementStartYear(inputs, referenceDate = new Date()) {
+    const startYear = referenceDate.getFullYear();
+    const startMonth = referenceDate.getMonth() + 1;
+    if (!inputs) return startYear;
+
+    const currentAge = parseFloat(inputs.currentAge);
+    const retAge = parseFloat(inputs.retirementStartAge);
+    if (!Number.isFinite(currentAge) || !Number.isFinite(retAge)) {
+        return startYear;
+    }
+
+    const monthsToRetirement = Math.max(0, getMonthsBetweenAges(currentAge, retAge));
+    // Accumulation runs months 1..monthsToRetirement; decumulation begins at monthsToRetirement + 1.
+    return getCalendarYearForMonth(monthsToRetirement + 1, startYear, startMonth);
+}
+
+function getLastAccumulationCalendarYear(inputs, referenceDate = new Date()) {
+    const startYear = referenceDate.getFullYear();
+    const startMonth = referenceDate.getMonth() + 1;
+    const currentAge = parseFloat(inputs?.currentAge);
+    const retAge = parseFloat(inputs?.retirementStartAge);
+    if (!Number.isFinite(currentAge) || !Number.isFinite(retAge)) return startYear - 1;
+    const monthsToRetirement = Math.max(0, getMonthsBetweenAges(currentAge, retAge));
+    if (monthsToRetirement <= 0) return startYear - 1;
+    return getCalendarYearForMonth(monthsToRetirement, startYear, startMonth);
 }
 
 /**
@@ -74,8 +89,11 @@ export function computeDualCurve({
     }
 
     const stressScenario = stressPreset ? buildCrashScenario(stressPreset, retirementStartYear) : null;
+    const lastAccumYear = getLastAccumulationCalendarYear(inputs);
+    const crashOverlapsAccum = Boolean(stressScenario && retirementStartYear <= lastAccumYear);
     const points = [];
     let fastOpts = null;
+    let stressFastOpts = null;
 
     for (const yrs of yearStops) {
         const isMax = Math.abs(yrs - roundedMax) <= 0.05;
@@ -99,6 +117,11 @@ export function computeDualCurve({
             let stressRanOut = normalProj?.ranOutAtAge ?? null;
 
             if (stressScenario) {
+                // Only reuse no-crash accumulation when the crash starts strictly after accumulation ends.
+                // Otherwise compute & cache the crash-affected accumulation so results match evaluateResilienceMatrix.
+                const optsForStress = crashOverlapsAccum
+                    ? (stressFastOpts || { skipValidation: true, skipNI: true })
+                    : fastOpts;
                 const stressProj = calculateRetirementProjection({
                     ...inputs,
                     scenarioEnabled: true,
@@ -108,7 +131,10 @@ export function computeDualCurve({
                     bucketSafeWeakOrder: weakOrder,
                     bucketSafeRefill: refill,
                     bucketSafeRefillTaxable: refillTaxable,
-                }, null, fastOpts);
+                }, null, optsForStress);
+                if (crashOverlapsAccum && !stressFastOpts && stressProj?._accumResult) {
+                    stressFastOpts = { precomputedAccum: stressProj._accumResult, skipValidation: true, skipNI: true };
+                }
                 stressEnd = stressProj?.balanceAtEnd || 0;
                 stressRanOut = stressProj?.ranOutAtAge ?? null;
             }
@@ -424,10 +450,13 @@ export function computeCrashTimingSweep({
         normalEnd = 0;
     }
 
+    const lastAccumYear = getLastAccumulationCalendarYear(inputs);
     const points = [];
     for (const yr of years) {
         const scenario = buildCrashScenario(stressPreset, yr);
+        const overlapsAccum = yr <= lastAccumYear;
         try {
+            const curOpts = overlapsAccum ? { skipValidation: true, skipNI: true } : fastOpts;
             const curProj = calculateRetirementProjection({
                 ...inputs,
                 scenarioEnabled: true,
@@ -437,7 +466,10 @@ export function computeCrashTimingSweep({
                 bucketSafeWeakOrder: weakOrder,
                 bucketSafeRefill: refill,
                 bucketSafeRefillTaxable: refillTaxable,
-            }, null, fastOpts);
+            }, null, curOpts);
+            const zeroOpts = overlapsAccum && curProj?._accumResult
+                ? { precomputedAccum: curProj._accumResult, skipValidation: true, skipNI: true }
+                : fastOpts;
             const zeroProj = calculateRetirementProjection({
                 ...inputs,
                 scenarioEnabled: true,
@@ -447,7 +479,7 @@ export function computeCrashTimingSweep({
                 bucketSafeWeakOrder: weakOrder,
                 bucketSafeRefill: refill,
                 bucketSafeRefillTaxable: refillTaxable,
-            }, null, fastOpts);
+            }, null, zeroOpts);
             const curEnd = curProj?.balanceAtEnd || 0;
             const zeroEnd = zeroProj?.balanceAtEnd || 0;
             points.push({
@@ -531,15 +563,25 @@ export function runSafeBucketMonteCarlo({
     const rand = createSeededRandom(seed);
     const baseSurplusRates = inputs.variableRatesEnabled ? (inputs.surplusVariableRates || {}) : {};
 
-    // Pre-generate `numRuns` identical annual return maps for retirement years
+    // Pre-generate `numRuns` identical annual return maps for retirement years.
+    // Use log-normal sampling so the median geometric CAGR of Surplus matches `meanSurplus`
+    // without artificial volatility-drag penalty vs the deterministic Safe Bucket.
+    const muSurplus = meanSurplus / 100;
+    const sigmaSurplus = surplusStdDev / 100;
+    const useLogNormal = 1 + muSurplus > 0.01 && sigmaSurplus > 0;
+    const logMeanSurplus = useLogNormal ? Math.log(1 + muSurplus) : 0;
+
     const scenarios = [];
     for (let r = 0; r < numRuns; r++) {
         const rateMap = { ...baseSurplusRates };
         for (let offset = 0; offset < span; offset++) {
             const yr = retirementStartYear + offset;
-            // Clamp extreme single-year returns to realistic equity bounds [-55%, +60%]
-            const raw = meanSurplus + sampleNormal(rand) * surplusStdDev;
-            rateMap[yr] = Math.max(-55, Math.min(60, raw));
+            const z = sampleNormal(rand);
+            const raw = useLogNormal
+                ? (Math.exp(logMeanSurplus + sigmaSurplus * z) - 1) * 100
+                : meanSurplus + z * surplusStdDev;
+            // Clamp extreme single-year returns to realistic equity bounds [-55%, +75%]
+            rateMap[yr] = Math.max(-55, Math.min(75, raw));
         }
         scenarios.push(rateMap);
     }

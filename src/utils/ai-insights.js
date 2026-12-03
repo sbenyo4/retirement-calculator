@@ -248,8 +248,11 @@ export const generateInsightPrompt = (inputs, results, language) => {
     if (inputs.pensionIncomeSources && inputs.pensionIncomeSources.length > 0) {
         pensionText = inputs.pensionIncomeSources.map(s => {
             const grossInfo = s.isTaxable !== false ? " (taxable/Gross)" : " (tax-exempt/Net)";
+            const isLump = Boolean(s.isLumpSum || s.type === 'capital');
             const endInfo = s.endAge ? `, End: ${s.endAge}` : ' (lifetime)';
-            let line = `- ${s.name || s.type} [${s.type}]: ${currency}${s.amount}/mo${grossInfo}, Start: ${s.startAge}${endInfo}${s.autoCalculated ? ' (auto-calculated)' : ''}`;
+            let line = isLump
+                ? `- ${s.name || s.type} [${s.type}]: ${currency}${Math.round(parseFloat(s.amount) || 0).toLocaleString()} (one-time lump sum)${grossInfo}, Age: ${s.startAge}`
+                : `- ${s.name || s.type} [${s.type}]: ${currency}${s.amount}/mo${grossInfo}, Start: ${s.startAge}${endInfo}${s.autoCalculated ? ' (auto-calculated)' : ''}`;
             const extras = [];
             if (s.currentAsset?.balance) {
                 const bal = Math.round(parseFloat(s.currentAsset.balance));
@@ -299,6 +302,7 @@ export const generateInsightPrompt = (inputs, results, language) => {
     const activePensionSources = (inputs.pensionIncomeSources || []).filter(s => s.enabled !== false);
 
     const pensionAtAge = (age) => activePensionSources
+        .filter(s => !s.isLumpSum && s.type !== 'capital')
         .filter(s => parseFloat(s.startAge) <= age && (s.endAge == null || parseFloat(s.endAge) > age))
         .reduce((sum, s) => sum + (parseFloat(s.amount) || 0), 0);
 
@@ -898,6 +902,10 @@ export const generatePensionInsightPrompt = (incomeSources, summary, inputs, lan
     // Income sources list — clear separation from capital
     const sourcesText = activeSources.map(s => {
         const taxNote = s.isTaxable === false ? 'tax-exempt' : 'taxable';
+        const isLump = Boolean(s.isLumpSum || s.type === 'capital');
+        if (isLump) {
+            return `  • ${s.name || s.type} [CAPITAL LUMP SUM / הון חד-פעמי]: ${currency}${Math.round(parseFloat(s.amount) || 0).toLocaleString()} one-time at age ${s.startAge}, ${taxNote}`;
+        }
         const end = s.endAge ? `, ends age ${s.endAge}` : ', lifetime';
         return `  • ${s.name || s.type} [PENSION INCOME / קצבה]: ${currency}${Math.round(s.amount)}/month gross, starts age ${s.startAge}${end}, ${taxNote}`;
     }).join('\n');

@@ -38,9 +38,17 @@ export function applyRateScenario(baseInputs, inputKey, value) {
     if (baseInputs.variableRatesEnabled && variableRateKey) {
         const existingRates = baseInputs[variableRateKey];
         if (existingRates && Object.keys(existingRates).length > 0) {
-            const flatRates = {};
-            Object.keys(existingRates).forEach(year => { flatRates[year] = value; });
-            nextInputs[variableRateKey] = flatRates;
+            const baseRate = parseFloat(baseInputs[inputKey]) || 0;
+            const nextRate = parseFloat(value);
+            const delta = Number.isFinite(nextRate) ? nextRate - baseRate : 0;
+            const shiftedRates = {};
+            Object.entries(existingRates).forEach(([year, rate]) => {
+                const parsed = parseFloat(rate);
+                shiftedRates[year] = Number.isFinite(parsed)
+                    ? Math.max(-99, Math.min(100, Math.round((parsed + delta) * 1000) / 1000))
+                    : value;
+            });
+            nextInputs[variableRateKey] = shiftedRates;
         }
     }
 

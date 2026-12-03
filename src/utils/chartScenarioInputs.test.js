@@ -37,7 +37,7 @@ describe('chart scenario inputs', () => {
         expect(result.yearlyIncomeOverrides[2030]).toBe(1);
     });
 
-    it('flattens variable rate maps when a chart sweeps a rate value', () => {
+    it('shifts variable rate maps by delta so center cell matches current inputs (H16)', () => {
         const inputs = {
             annualReturnRate: 5,
             variableRatesEnabled: true,
@@ -47,12 +47,17 @@ describe('chart scenario inputs', () => {
             },
         };
 
-        const result = applyRateScenario(inputs, 'annualReturnRate', 6);
+        const shifted = applyRateScenario(inputs, 'annualReturnRate', 6);
+        expect(shifted.annualReturnRate).toBe(6);
+        expect(shifted.variableRates).toEqual({
+            2027: 4,
+            2028: 8,
+        });
 
-        expect(result.annualReturnRate).toBe(6);
-        expect(result.variableRates).toEqual({
-            2027: 6,
-            2028: 6,
+        const unchanged = applyRateScenario(inputs, 'annualReturnRate', 5);
+        expect(unchanged.variableRates).toEqual({
+            2027: 3,
+            2028: 7,
         });
     });
 

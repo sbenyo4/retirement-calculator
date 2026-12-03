@@ -94,14 +94,32 @@ const textValue = (value) => String(value ?? '').trim();
 
 const getRowValue = (row, indexByHeader, header) => row[indexByHeader[header]];
 
-const getRowValueByAliases = (row, indexByHeader, aliases) => {
+const getRowCellByAliases = (row, indexByHeader, aliases) => {
     for (const h of aliases) {
         if (indexByHeader[h] !== undefined) {
-            const val = row[indexByHeader[h]];
-            if (val !== undefined && val !== null && String(val).trim() !== '') return val;
+            const colIndex = indexByHeader[h];
+            const val = row[colIndex];
+            if (val !== undefined && val !== null && String(val).trim() !== '') {
+                return { value: val, colIndex };
+            }
         }
     }
-    return undefined;
+    return { value: undefined, colIndex: undefined };
+};
+
+const percentValue = (XLSX, sheet, sheetRowIndex, sheetColIndex, rawValue) => {
+    if (sheet && sheetRowIndex != null && sheetColIndex != null) {
+        const cell = sheet[XLSX.utils.encode_cell({ r: sheetRowIndex, c: sheetColIndex })];
+        if (cell && cell.t === 'n' && Number.isFinite(cell.v)) {
+            const hasPercentFormat =
+                (typeof cell.z === 'string' && cell.z.includes('%')) ||
+                (typeof cell.w === 'string' && cell.w.includes('%'));
+            if (hasPercentFormat) {
+                return Math.round(cell.v * 100 * 1e6) / 1e6;
+            }
+        }
+    }
+    return numberValue(rawValue);
 };
 
 const DEPOSIT_FEE_HEADER_ALIASES = [
@@ -324,13 +342,14 @@ export function projectMaslekaSummaryToYears(summary, selectedYears) {
 
 export async function parseMaslekaWorkbook(arrayBuffer, manualAsOfDate = '') {
     const XLSX = await import('xlsx');
-    const workbook = XLSX.read(arrayBuffer, { type: 'array', cellDates: false });
+    const workbook = XLSX.read(arrayBuffer, { type: 'array', cellDates: false, cellNF: true });
     const sheetName = workbook.SheetNames.find(name => name === PRODUCTS_SHEET) || workbook.SheetNames[0];
     const sheet = workbook.Sheets[sheetName];
     if (!sheet) {
         throw new Error('לא נמצא גיליון נתונים בקובץ');
     }
 
+    const sheetRange = sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']) : { s: { r: 0, c: 0 } };
     const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
     if (rows.length < 2) {
         throw new Error('הקובץ לא מכיל שורות מוצר');
@@ -354,14 +373,23 @@ export async function parseMaslekaWorkbook(arrayBuffer, manualAsOfDate = '') {
         throw new Error(`חסרות עמודות בקובץ: ${missing.join(', ')}`);
     }
 
+    const isSummaryRow = (name) => /^(סה["״']?כ|סך\s*הכל|סיכום|total|grand\s*total|sum)(?=$|[\s:–\-])/i.test(name);
+
     const products = rows.slice(headerRowIndex + 1)
-        .filter(row => textValue(getRowValue(row, indexByHeader, HEADERS.productName)))
-        .map((row, index) => {
+        .map((row, rawIdx) => ({ row, sheetRowIndex: sheetRange.s.r + headerRowIndex + 1 + rawIdx }))
+        .filter(({ row }) => {
+            const name = textValue(getRowValue(row, indexByHeader, HEADERS.productName));
+            return Boolean(name) && !isSummaryRow(name);
+        })
+        .map(({ row, sheetRowIndex }, index) => {
             const productName = textValue(getRowValue(row, indexByHeader, HEADERS.productName));
             const productSubtype = textValue(getRowValue(row, indexByHeader, HEADERS.productSubtype));
             const categoryKey = classifyProduct(productName, productSubtype);
             const employeeDeposit = numberValue(getRowValue(row, indexByHeader, HEADERS.employeeDeposit));
             const employerDeposit = numberValue(getRowValue(row, indexByHeader, HEADERS.employerDeposit));
+            const yearlyReturnCol = indexByHeader[HEADERS.yearlyReturn];
+            const depositFeeCell = getRowCellByAliases(row, indexByHeader, DEPOSIT_FEE_HEADER_ALIASES);
+            const balanceFeeCell = getRowCellByAliases(row, indexByHeader, BALANCE_FEE_HEADER_ALIASES);
 
             return {
                 id: `${categoryKey}_${index}_${textValue(getRowValue(row, indexByHeader, HEADERS.policy))}`,
@@ -376,12 +404,30 @@ export async function parseMaslekaWorkbook(arrayBuffer, manualAsOfDate = '') {
                 projectedNoContribAnnuity: numberValue(getRowValue(row, indexByHeader, HEADERS.projectedNoContribAnnuity)),
                 projectedWithContribBalance: numberValue(getRowValue(row, indexByHeader, HEADERS.projectedWithContribBalance)),
                 projectedWithContribAnnuity: numberValue(getRowValue(row, indexByHeader, HEADERS.projectedWithContribAnnuity)),
-                yearlyReturn: numberValue(getRowValue(row, indexByHeader, HEADERS.yearlyReturn)),
+                yearlyReturn: percentValue(
+                    XLSX,
+                    sheet,
+                    sheetRowIndex,
+                    yearlyReturnCol !== undefined ? sheetRange.s.c + yearlyReturnCol : null,
+                    getRowValue(row, indexByHeader, HEADERS.yearlyReturn)
+                ),
                 employeeDeposit,
                 employerDeposit,
                 monthlyDeposits: employeeDeposit + employerDeposit,
-                feesFromDeposits: numberValue(getRowValueByAliases(row, indexByHeader, DEPOSIT_FEE_HEADER_ALIASES)),
-                feesFromBalance: numberValue(getRowValueByAliases(row, indexByHeader, BALANCE_FEE_HEADER_ALIASES)),
+                feesFromDeposits: percentValue(
+                    XLSX,
+                    sheet,
+                    sheetRowIndex,
+                    depositFeeCell.colIndex !== undefined ? sheetRange.s.c + depositFeeCell.colIndex : null,
+                    depositFeeCell.value
+                ),
+                feesFromBalance: percentValue(
+                    XLSX,
+                    sheet,
+                    sheetRowIndex,
+                    balanceFeeCell.colIndex !== undefined ? sheetRange.s.c + balanceFeeCell.colIndex : null,
+                    balanceFeeCell.value
+                ),
                 dataDate: normalizeDateToISO(getRowValue(row, indexByHeader, HEADERS.dataDate)) || textValue(getRowValue(row, indexByHeader, HEADERS.dataDate))
             };
         })

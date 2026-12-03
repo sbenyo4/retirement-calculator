@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { DEFAULT_INPUTS } from '../constants';
 import { normalizeInputs } from '../utils/profileUtils';
+import { extractGlobalPensionFromDoc, mergeGlobalPensionFields } from '../utils/pensionFields';
 import { createDefaultIncomeSources } from '../utils/pensionCalculator';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -90,24 +91,11 @@ export function useRetirementData() {
                         baseInputs.pensionIncomeSources = pensionSources;
                     }
 
-                    if (pensionData.interestRate !== undefined) {
-                        baseInputs.pensionInterestRate = pensionData.interestRate;
-                    }
-                    if (pensionData.officialRetirementAge !== undefined) {
-                        baseInputs.pensionOfficialRetirementAge = pensionData.officialRetirementAge;
-                    }
-                    if (pensionData.managerInsuranceAge !== undefined) {
-                        baseInputs.pensionManagerInsuranceAge = pensionData.managerInsuranceAge;
-                    }
-                    if (pensionData.form161d !== undefined) {
-                        baseInputs.pensionForm161d = pensionData.form161d;
-                    }
-                    if (pensionData.aiInsight != null) {
-                        baseInputs.pensionAIInsight = pensionData.aiInsight;
-                    }
-                    if (pensionData.maslekaSummary != null) {
-                        baseInputs.pensionMaslekaSummary = pensionData.maslekaSummary;
-                    }
+                    baseInputs = {
+                        ...baseInputs,
+                        ...extractGlobalPensionFromDoc(pensionData),
+                        pensionIncomeSources: baseInputs.pensionIncomeSources,
+                    };
                 }
 
                 // 2. Resolve the last active profile
@@ -115,25 +103,7 @@ export function useRetirementData() {
 
                 const applyInputData = (inputData) => {
                     const normalizedData = normalizeInputs(inputData);
-                    baseInputs = {
-                        ...normalizedData,
-                        pensionIncomeSources: baseInputs.pensionIncomeSources,
-                        ...(baseInputs.pensionInterestRate !== undefined
-                            ? { pensionInterestRate: baseInputs.pensionInterestRate }
-                            : {}),
-                        ...(baseInputs.pensionOfficialRetirementAge !== undefined
-                            ? { pensionOfficialRetirementAge: baseInputs.pensionOfficialRetirementAge }
-                            : {}),
-                        ...(baseInputs.pensionManagerInsuranceAge !== undefined
-                            ? { pensionManagerInsuranceAge: baseInputs.pensionManagerInsuranceAge }
-                            : {}),
-                        ...(baseInputs.pensionAIInsight != null
-                            ? { pensionAIInsight: baseInputs.pensionAIInsight }
-                            : {}),
-                        ...(baseInputs.pensionMaslekaSummary != null
-                            ? { pensionMaslekaSummary: baseInputs.pensionMaslekaSummary }
-                            : {})
-                    };
+                    baseInputs = mergeGlobalPensionFields(normalizedData, baseInputs);
                 };
 
                 // 3. If there is a last loaded profile, apply it
@@ -222,20 +192,12 @@ export function useRetirementData() {
     }, [uid]);
 
     /**
-     * Safe wrapper for setInputs that preserves pension sources during partial updates.
+     * Safe wrapper for setInputs that preserves global pension fields during partial updates.
      */
     const safeSetInputs = useCallback((update) => {
         setInputs(prev => {
             const next = typeof update === 'function' ? update(prev) : update;
-
-            const prevHasPensions = Array.isArray(prev.pensionIncomeSources) && prev.pensionIncomeSources.length > 0;
-            const nextOmittedPensions = next.pensionIncomeSources === undefined || next.pensionIncomeSources === null;
-
-            if (prevHasPensions && nextOmittedPensions) {
-                return { ...next, pensionIncomeSources: prev.pensionIncomeSources };
-            }
-
-            return next;
+            return mergeGlobalPensionFields(next, prev, { onlyIfMissing: true });
         });
     }, []);
 

@@ -5,6 +5,72 @@ const MAX_PIN_ITERATIONS = 1_000_000;
 const PIN_HASH_BYTES = 32;
 const PIN_SALT_BYTES = 16;
 
+export const PIN_MAX_ATTEMPTS = 5;
+export const PIN_LOCKOUT_MS = 30_000;
+const PIN_LOCKOUT_STORAGE_PREFIX = 'rc_pin_lockout_';
+
+function getLockoutStorageKey(uid) {
+    return `${PIN_LOCKOUT_STORAGE_PREFIX}${uid || 'default'}`;
+}
+
+export function clearPinLockoutState(uid) {
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.removeItem(getLockoutStorageKey(uid));
+        }
+    } catch {
+        // Ignore storage cleanup errors
+    }
+}
+
+export function getPinLockoutState(uid, now = Date.now()) {
+    try {
+        if (typeof localStorage === 'undefined') {
+            return { failedAttempts: 0, lockoutUntil: null };
+        }
+        const raw = localStorage.getItem(getLockoutStorageKey(uid));
+        if (!raw) return { failedAttempts: 0, lockoutUntil: null };
+        const parsed = JSON.parse(raw);
+        const failedAttempts = Number.isInteger(parsed?.failedAttempts) && parsed.failedAttempts > 0
+            ? parsed.failedAttempts
+            : 0;
+        const lockoutUntil = typeof parsed?.lockoutUntil === 'number' && Number.isFinite(parsed.lockoutUntil)
+            ? parsed.lockoutUntil
+            : null;
+
+        if (lockoutUntil && now >= lockoutUntil) {
+            clearPinLockoutState(uid);
+            return { failedAttempts: 0, lockoutUntil: null };
+        }
+
+        return { failedAttempts, lockoutUntil };
+    } catch {
+        return { failedAttempts: 0, lockoutUntil: null };
+    }
+}
+
+export function recordFailedPinAttempt(uid, now = Date.now()) {
+    const current = getPinLockoutState(uid, now);
+    if (current.lockoutUntil && now < current.lockoutUntil) {
+        return { ...current, isLockedOut: true };
+    }
+
+    const nextFailed = current.failedAttempts + 1;
+    const isLockedOut = nextFailed >= PIN_MAX_ATTEMPTS;
+    const nextLockoutUntil = isLockedOut ? now + PIN_LOCKOUT_MS : null;
+    const nextState = { failedAttempts: nextFailed, lockoutUntil: nextLockoutUntil };
+
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(getLockoutStorageKey(uid), JSON.stringify(nextState));
+        }
+    } catch {
+        // Ignore storage write errors
+    }
+
+    return { ...nextState, isLockedOut };
+}
+
 function getCrypto() {
     if (!globalThis.crypto?.subtle) {
         throw new Error('Web Crypto is unavailable');

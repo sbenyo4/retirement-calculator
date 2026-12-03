@@ -308,18 +308,20 @@ export function calculateDecumulation({
                             const expenseFraction = expenseAmount / (retirementBalance + expenseAmount);
                             currentPrincipal = Math.max(0, currentPrincipal - currentPrincipal * expenseFraction);
                         }
-                        if (enableBuckets) {
+                        if (enableBuckets && expenseAmount > 0) {
                             let expenseRemaining = expenseAmount;
-                            if (safeBalance >= expenseRemaining) {
+                            if (safeBalance >= expenseRemaining && safeBalance > 0) {
                                 const safeFraction = expenseRemaining / safeBalance;
                                 safePrincipal = Math.max(0, safePrincipal - safePrincipal * safeFraction);
+                                safeNominalPrincipal = Math.max(0, safeNominalPrincipal - safeNominalPrincipal * safeFraction);
                                 safeBalance -= expenseRemaining;
                                 expenseRemaining = 0;
                             } else {
                                 safePrincipal = 0;
+                                safeNominalPrincipal = 0;
                                 expenseRemaining -= safeBalance;
                                 safeBalance = 0;
-                                if (surplusBalance > 0) {
+                                if (surplusBalance > 0 && expenseRemaining > 0) {
                                     const surplusFraction = Math.min(1, expenseRemaining / surplusBalance);
                                     surplusPrincipal = Math.max(0, surplusPrincipal - surplusPrincipal * surplusFraction);
                                 }
@@ -807,14 +809,25 @@ export function calculateDecumulation({
                 bucketRequiredCapitalPV += bucketMonthNeed;
             }
         } else {
-            // Only positive gains are taxed; negative returns do not produce a phantom tax refund.
-            const pvMonthlyRate = monthlyRate > 0 ? monthlyRate * (1 - taxRateDecimal) : monthlyRate;
-            requiredCapitalCumulativeFactor *= (1 + pvMonthlyRate);
+            // Deferred CGT model matching actual withdrawal taxation:
+            // Portfolio compounds pre-tax; each withdrawal pays tax on its embedded profit fraction
+            // (including unrealized gains already accrued at retirement).
+            requiredCapitalCumulativeFactor *= (1 + monthlyRate);
+            const initialPrincipalRatio = balanceAtRetirement > 0
+                ? Math.max(0, Math.min(1, totalPrincipal / balanceAtRetirement))
+                : 1;
+            const profitFractionAtMonth = requiredCapitalCumulativeFactor > 0
+                ? Math.max(0, 1 - initialPrincipalRatio / requiredCapitalCumulativeFactor)
+                : 0;
+            const effWithdrawalTaxRate = profitFractionAtMonth * taxRateDecimal;
+            const grossMonthNeed = (monthlyNeed > 0 && effWithdrawalTaxRate < 1)
+                ? monthlyNeed / (1 - effWithdrawalTaxRate)
+                : monthlyNeed;
 
             if (requiredCapitalCumulativeFactor !== 1) {
-                requiredCapitalPV += monthlyNeed / requiredCapitalCumulativeFactor;
+                requiredCapitalPV += grossMonthNeed / requiredCapitalCumulativeFactor;
             } else {
-                requiredCapitalPV += monthlyNeed;
+                requiredCapitalPV += grossMonthNeed;
             }
         }
 

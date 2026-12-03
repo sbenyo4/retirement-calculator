@@ -39,13 +39,15 @@ export function AmortizationTableModal({ isOpen, onClose, history, t, language }
         return language === 'he' ? `${sign}${formatted}\u00A0${currency}` : `${sign}${currency}${formatted}`;
     };
 
-    // Calculate yearly data with interest earned
+    // Calculate yearly data with accurate period contributions, withdrawals, and interest earned
     const yearlyData = history.map((point, idx) => {
         const prevBalance = idx > 0 ? history[idx - 1].balance : 0;
         const contribution = point.contribution || 0;
-        const withdrawal = point.withdrawal || 0;
+        const withdrawal = point.yearlyGrossWithdrawal ?? point.withdrawal ?? 0;
         const interest = idx > 0
-            ? point.balance - prevBalance - contribution + withdrawal
+            ? (point.interestEarned !== undefined
+                ? point.interestEarned
+                : (point.balance - prevBalance - contribution + withdrawal + (point.safeRefillTax || 0)))
             : 0;
 
         return {

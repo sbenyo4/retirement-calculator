@@ -7,13 +7,14 @@ import { getProjectedYear, getMonthsBetweenAges } from '../utils/dateUtils';
 import { getCalendarYearForMonth } from '../utils/calculators/helpers';
 import { rebalanceRatesToTarget } from '../utils/variableRatesUtils';
 import { computeSafeBucketEndBalanceRange } from '../utils/safeBucketRecommendation';
+import { mergeGlobalPensionFields } from '../utils/pensionFields';
 import { AmortizationTable, AmortizationTableButton, AmortizationTableModal } from './AmortizationTable';
 import { SensitivityRangeChart, SensitivityRangeButton, SensitivityRangeModal } from './SensitivityRangeChart';
 import { SensitivityHeatmapButton, SensitivityHeatmapModal } from './SensitivityHeatmap';
 import { InflationButton, InflationModal } from './InflationRealityCheck';
 import { PensionIncomeButton } from './PensionIncomeButton';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
-import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange } from 'lucide-react';
+import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange, ClipboardList } from 'lucide-react';
 import { useDraggable } from '../hooks/useDraggable';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
@@ -22,6 +23,7 @@ const BudgetPlanner = React.lazy(() => import('./BudgetPlanner'));
 const TaxEfficiencyModal = React.lazy(() => import('./TaxEfficiencyModal'));
 const PensionIncomeModal = React.lazy(() => import('./PensionIncomeModal'));
 const AgeHorizonModal = React.lazy(() => import('./AgeHorizonModal'));
+const RetirementSummaryView = React.lazy(() => import('./RetirementSummaryView'));
 import { Line } from 'react-chartjs-2';
 import {
     Chart as ChartJS,
@@ -111,7 +113,7 @@ const retirementMarkerPlugin = {
     }
 };
 
-export const ResultsDashboard = React.memo(function ResultsDashboard({ results, inputs, setInputs, t, language, calculationMode, aiResults, simulationResults, aiLoading, aiError, profiles, selectedProfileIds, setSelectedProfileIds, profileResults, showInterestSensitivity, setShowInterestSensitivity, showIncomeSensitivity, setShowIncomeSensitivity, showAgeSensitivity, setShowAgeSensitivity, aiProvider, aiModel, apiKeyOverride, aiInsightsData, setAiInsightsData, fiscalParameters, familyStatus, onUpdateFiscalData, saveGlobalPension, geminiApiKey }) {
+export const ResultsDashboard = React.memo(function ResultsDashboard({ results, inputs, setInputs, t, language, calculationMode, aiResults, simulationResults, aiLoading, aiError, profiles, selectedProfileIds, setSelectedProfileIds, profileResults, showInterestSensitivity, setShowInterestSensitivity, showIncomeSensitivity, setShowIncomeSensitivity, showAgeSensitivity, setShowAgeSensitivity, aiProvider, aiModel, apiKeyOverride, aiInsightsData, setAiInsightsData, fiscalParameters, familyStatus, onUpdateFiscalData, saveGlobalPension, geminiApiKey, onFullWidthChange, activeProfileId, onOpenProfileHistory, onOpenLifeEvents }) {
     // ALL HOOKS MUST BE AT THE TOP - React rules of hooks
     const { theme } = useTheme();
     const isLight = theme === 'light';
@@ -136,6 +138,11 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     useEffect(() => {
         setActiveTab(calculationMode === 'ai' ? 'insights' : 'numerical');
     }, [calculationMode]);
+
+    useEffect(() => {
+        onFullWidthChange?.(activeTab === 'summary');
+        return () => onFullWidthChange?.(false);
+    }, [activeTab, onFullWidthChange]);
 
     useEffect(() => {
         const handler = () => setActiveTab('budget');
@@ -179,6 +186,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             const id = e.detail;
             if (id === 'tab:budget')            setActiveTab('budget');
             if (id === 'tab:insights')          setActiveTab('insights');
+            if (id === 'tab:summary')           setActiveTab('summary');
             if (id === 'tab:results')           setActiveTab('numerical');
             if (id === 'open:pension')          setShowPensionModal(true);
             if (id === 'open:sensitivityRange') setShowSensitivityModal(true);
@@ -959,9 +967,51 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                     <Wallet size={18} className={activeTab === 'budget' && !isLight ? 'text-emerald-400' : ''} />
                     {t('budget') || 'Budget'}
                 </button>
+                <button
+                    onClick={() => setActiveTab('summary')}
+                    className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-[15px] transition-all ${activeTab === 'summary'
+                        ? (isLight
+                            ? 'bg-white text-indigo-600 font-semibold shadow-sm ring-1 ring-slate-200/80'
+                            : 'bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/15')
+                        : (isLight
+                            ? 'font-medium text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                            : 'font-medium text-slate-400 hover:text-slate-100 hover:bg-white/5')
+                        }`}
+                >
+                    <ClipboardList size={18} className={activeTab === 'summary' && !isLight ? 'text-indigo-400' : ''} />
+                    {language === 'he' ? 'סיכום' : 'Summary'}
+                </button>
             </div>
 
-            {activeTab === 'insights' ? (
+            {activeTab === 'summary' ? (
+                <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-7 w-7 border-b-2 border-indigo-400" /></div>}>
+                    <RetirementSummaryView
+                        inputs={inputs}
+                        results={results}
+                        language={language}
+                        aiInsightsData={aiInsightsData}
+                        fiscalParameters={fiscalParameters}
+                        familyStatus={familyStatus}
+                        onOpenBudget={() => setActiveTab('budget')}
+                        onOpenInsights={() => setActiveTab('insights')}
+                        onOpenPension={() => setShowPensionModal(true)}
+                        onOpenAgeHorizon={() => setShowAgeHorizonModal(true)}
+                        onOpenTaxEfficiency={() => setShowTaxEfficiencyModal(true)}
+                        onOpenInflation={() => setShowInflationModal(true)}
+                        onOpenSensitivity={() => setShowSensitivityModal(true)}
+                        onOpenHeatmap={() => setShowHeatmapModal(true)}
+                        onOpenSafeBucket={() => window.dispatchEvent(new Event('rc-open-safe-bucket-modal'))}
+                        onOpenScenario={() => window.dispatchEvent(new CustomEvent('app:command', { detail: 'open:scenario' }))}
+                        onOpenChecklist={() => window.dispatchEvent(new CustomEvent('rc-navigate-to-item', { detail: { source: 'checklist' } }))}
+                        activeProfileId={activeProfileId}
+                        onOpenProfileHistory={onOpenProfileHistory}
+                        onOpenLifeEvents={() => {
+                            setActiveTab('numerical');
+                            onOpenLifeEvents?.();
+                        }}
+                    />
+                </Suspense>
+            ) : activeTab === 'insights' ? (
                 <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-7 w-7 border-b-2 border-purple-400" /></div>}>
                     <div>
                         <AIInsightsView
@@ -1644,8 +1694,8 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             {showPensionModal && (
                 <Suspense fallback={null}>
                     <PensionIncomeModal
-                        inputs={selectedProfileIds.length === 1
-                            ? profiles.find(p => p.id === selectedProfileIds[0])?.data || inputs
+                        inputs={isCompareMode && selectedProfileIds.length === 1
+                            ? mergeGlobalPensionFields(profiles.find(p => p.id === selectedProfileIds[0])?.data || inputs, inputs)
                             : inputs
                         }
                         results={
@@ -1673,14 +1723,18 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                             }
                         }}
                         onUpdateFiscalData={(data) => {
-                            setInputs(prev => ({
-                                ...prev,
-                                fiscalParameters: data.parameters,
-                                familyStatus: data.familyStatus
-                            }));
+                            if (onUpdateFiscalData) {
+                                onUpdateFiscalData(data);
+                            } else {
+                                setInputs(prev => ({
+                                    ...prev,
+                                    fiscalParameters: data.parameters,
+                                    familyStatus: data.familyStatus
+                                }));
+                            }
                         }}
-                        fiscalParameters={inputs.fiscalParameters}
-                        familyStatus={inputs.familyStatus}
+                        fiscalParameters={fiscalParameters ?? inputs.fiscalParameters}
+                        familyStatus={familyStatus ?? inputs.familyStatus}
                         t={t}
                         language={language}
                         aiProvider={aiProvider}
@@ -1695,8 +1749,8 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             {showAgeHorizonModal && (
                 <Suspense fallback={null}>
                     <AgeHorizonModal
-                        inputs={selectedProfileIds.length === 1
-                            ? { ...(profiles.find(p => p.id === selectedProfileIds[0])?.data || inputs), pensionIncomeSources: inputs.pensionIncomeSources, pensionForm161d: inputs.pensionForm161d, pensionOfficialRetirementAge: inputs.pensionOfficialRetirementAge, pensionManagerInsuranceAge: inputs.pensionManagerInsuranceAge, pensionInterestRate: inputs.pensionInterestRate }
+                        inputs={isCompareMode && selectedProfileIds.length === 1
+                            ? mergeGlobalPensionFields(profiles.find(p => p.id === selectedProfileIds[0])?.data || inputs, inputs)
                             : inputs
                         }
                         onClose={() => setShowAgeHorizonModal(false)}

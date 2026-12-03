@@ -605,4 +605,56 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
         expect(withSeveranceAndComm.lumpSumTaxSavedToday).toBeGreaterThan(50_000);
         expect(withSeveranceAndComm.breakEvenYears).toBeGreaterThan(0);
     });
+
+    it('Section 9A pension exemption applies full monthly cap up to qualifiedPension (H1)', () => {
+        // Retiree age 67 with ₪6,000 pension + ₪6,000 other taxable income:
+        // Exemption must be min(6000, 5422) = 5422 (NOT 6000 * 0.575 = 3450)
+        const tax = calculatePensionTax(6000, 6000, null, 67, 67);
+        expect(tax.exemptionAmount).toBe(5422);
+        expect(tax.taxableMonthly).toBe(6000 - 5422 + 6000);
+    });
+
+    it('Bituach Leumi seniority uses post-2019 Amendment 200 (from year 1, max 50% at 25 yrs) and caps deferral at age 70 (H2, H3)', () => {
+        const at25Years = calculateNationalInsurance(67, 25, { officialRetirementAge: 67 }, 'single');
+        expect(at25Years.seniorityBonusPercent).toBe(50);
+
+        const at10Years = calculateNationalInsurance(67, 10, { officialRetirementAge: 67 }, 'single');
+        expect(at10Years.seniorityBonusPercent).toBe(20);
+
+        // Male deferring to 72: deferral bonus legally caps at age 70 (3 years = 15%, NOT 5 years = 25%)
+        const deferTo72 = calculateNationalInsurance(72, 35, { officialRetirementAge: 67, niStartAge: 72 }, 'single');
+        expect(deferTo72.deferralBonusPercent).toBe(15);
+
+        // Omitting niStartAge must default to eligibilityAge (0% deferral), NOT current age
+        const omittedStart = calculateNationalInsurance(72, 35, { officialRetirementAge: 67 }, 'single');
+        expect(omittedStart.deferralBonusPercent).toBe(0);
+    });
+
+    it('clamps Form 161d commutation to legal remaining basket after 1.35x past severance (H7)', () => {
+        // Total basket = 5422 * 180 = 975,960. Past severance 500,000 * 1.35 = 675,000 -> max commutation = 300,960
+        const params = {
+            officialRetirementAge: 67,
+            form161d: {
+                pastExemptSeverance: 500_000,
+                commutationAmount: 600_000, // exceeds legal cap
+                commutationSource: 'pension',
+            },
+        };
+        const sources = [{ id: 'p1', type: 'pension', amount: 10_000, startAge: 67, isTaxable: true, enabled: true }];
+        const at67 = calculateIncomeAtAge(sources, 67, params);
+        // Annuity reduction must be 300,960 / 200 = 1504.8 (NOT 600,000 / 200 = 3000)
+        expect(at67.qualifiedPension).toBeCloseTo(10_000 - 300_960 / 200, 1);
+
+        const summary = calculateRetirementIncomeSummary({
+            incomeSources: sources,
+            retirementStartAge: 67,
+            retirementEndAge: 67,
+            capital: 0,
+            monthlyExpenses: 10_000,
+            capitalReturnRate: 4,
+            parameters: params,
+        });
+        const commLump = summary.milestones.find(m => m.age === 67)?.capitalBreakdown?.find(i => i.id === 'form161d_commutation');
+        expect(commLump?.amount).toBe(300_960);
+    });
 });

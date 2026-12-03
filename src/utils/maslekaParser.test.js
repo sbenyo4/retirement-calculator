@@ -89,4 +89,66 @@ describe('parseMaslekaWorkbook', () => {
         expect(projected.total.projectedWithContribBalance).toBe(parsed.total.projectedWithContribBalance);
         expect(projected.total.projectedWithContribAnnuity).toBe(parsed.total.projectedWithContribAnnuity);
     });
+
+    it('converts percentage-formatted Excel cells (0.005 -> 0.5%) without altering plain numbers', async () => {
+        const headers = [
+            'שם מוצר',
+            'שם חברה מנהלת',
+            'מספר פוליסה',
+            'סטטוס',
+            'סך הכל חיסכון',
+            'חיסכון צפוי לגיל פרישה לא כולל פרמיות',
+            'חיסכון צפוי לגיל פרישה',
+            'שיעור דמי ניהול מהפקדות',
+            'שיעור דמי ניהול שנתי מחיסכון צבור',
+            'תשואה מתחילת השנה'
+        ];
+        const rows = [
+            headers,
+            ['פנסיה חדשה מקיפה', 'חברה א', '10', 'פעיל', 100000, 150000, 220000, 0.02, 0.005, 0.114],
+            ['קופת גמל', 'חברה ב', '20', 'פעיל', 50000, 70000, 90000, 1.5, 0.4, 8.2]
+        ];
+        const sheet = XLSX.utils.aoa_to_sheet(rows);
+        // Apply Excel percentage number format to row 2 (index 1), cols 7, 8, 9
+        sheet['H2'].z = '0.00%';
+        sheet['I2'].z = '0.00%';
+        sheet['J2'].z = '0.00%';
+
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, sheet, 'פרטי המוצרים שלי');
+        const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
+
+        const parsed = await parseMaslekaWorkbook(buffer);
+        expect(parsed.products).toHaveLength(2);
+        // Percentage-formatted cells converted from decimal to percent points
+        expect(parsed.products[0].feesFromDeposits).toBeCloseTo(2, 5);
+        expect(parsed.products[0].feesFromBalance).toBeCloseTo(0.5, 5);
+        expect(parsed.products[0].yearlyReturn).toBeCloseTo(11.4, 5);
+        // Plain unformatted numeric cells preserved as-is
+        expect(parsed.products[1].feesFromDeposits).toBeCloseTo(1.5, 5);
+        expect(parsed.products[1].feesFromBalance).toBeCloseTo(0.4, 5);
+        expect(parsed.products[1].yearlyReturn).toBeCloseTo(8.2, 5);
+    });
+
+    it('filters out summary/total rows (סה"כ) to prevent double-counting (H8)', async () => {
+        const rows = [
+            [
+                'שם מוצר',
+                'סך הכל חיסכון',
+                'חיסכון צפוי לגיל פרישה לא כולל פרמיות',
+                'חיסכון צפוי לגיל פרישה'
+            ],
+            ['פנסיה חדשה מקיפה', 300000, 400000, 500000],
+            ['קופת גמל', 200000, 250000, 300000],
+            ['סה"כ', 500000, 650000, 800000],
+            ['Total', 500000, 650000, 800000]
+        ];
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), 'פרטי המוצרים שלי');
+        const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
+
+        const parsed = await parseMaslekaWorkbook(buffer);
+        expect(parsed.products).toHaveLength(2);
+        expect(parsed.total.currentBalance).toBe(500000);
+    });
 });
