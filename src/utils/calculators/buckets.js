@@ -100,17 +100,18 @@ export function calculatePrePassRequiredCapital({
                     else ppActiveIncome += amount;
                 }
             } else if (event.type === EVENT_TYPES.ONE_TIME_EXPENSE && startMonth === currentSimMonth) {
-                ppOneTimeExpense += event.amount || 0;
+                ppOneTimeExpense += parseFloat(event.amount) || 0;
             }
         });
 
-        // Calculate Net Need for this month (ONE_TIME_EXPENSE is drawn gross from Safe Bucket first in decumulation.js)
+        // Calculate Net Need for this month (ONE_TIME_EXPENSE is drawn gross before month interest in decumulation.js)
         const additionalInc = additionalIncomeByYear?.[currentYear] || 0;
         const monthlyNetNeed = Math.max(0, targetMonthlyIncome + ppActiveExpense - ppActiveIncome - additionalInc);
-        const monthlyGrossNeed = monthlyNetNeed * grossUpFactor_j + ppOneTimeExpense;
+        const monthlyGrossNeed = monthlyNetNeed * grossUpFactor_j;
+        const preInterestFactor = cumulativeGrowthFactor / (1 + monthlyRate);
 
         // Discount to T=0 of Retirement at pre-tax safe rate
-        prePassRequiredCapital += monthlyGrossNeed / cumulativeGrowthFactor;
+        prePassRequiredCapital += (monthlyGrossNeed / cumulativeGrowthFactor) + (ppOneTimeExpense / preInterestFactor);
     }
 
     return prePassRequiredCapital;

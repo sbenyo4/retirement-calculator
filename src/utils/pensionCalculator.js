@@ -59,7 +59,8 @@ export function calculateNationalInsurance(age, contributionYears = 35, paramete
     };
 
     const status = familyStatus || 'single';
-    const thresholdKey = status === 'couple' ? 'couple' : 'single';
+    const isCouple = status === 'couple' || status === 'couple_child';
+    const thresholdKey = isCouple ? 'couple' : 'single';
     const threshold = rates.incomeTestThreshold[thresholdKey]
         || NATIONAL_INSURANCE_RATES.incomeTestThreshold[thresholdKey];
 
@@ -126,10 +127,13 @@ export function calculateNationalInsurance(age, contributionYears = 35, paramete
     const seniorityRate = normalizePercentageRate(rates.baseRates.seniorityAdditionPerYear, 2);
     const deferralRate = normalizePercentageRate(rates.deferralBonusPerMonth, 5);
 
+    // Effective base pension (includes age 80+ supplement before seniority & deferral bonuses per BTL rules)
+    const basePension = rawBase + (age >= 80 ? (rates.baseRates.age80PlusAddon || 103) : 0);
+
     // Seniority bonus (Amendment 200, effective 2019): 2% per year from year 1, capped at 50% (25 years)
     const seniorityYears = Math.max(0, Math.min(contributionYears, 25));
     const seniorityBonusPercent = Math.round(seniorityYears * seniorityRate);
-    const seniorityBonus = rawBase * (seniorityBonusPercent / 100);
+    const seniorityBonus = basePension * (seniorityBonusPercent / 100);
 
     // Deferral bonus (Section 248): 5% per year strictly between eligibilityAge and age 70.
     // Fixed by the age the user first claims NI (niStartAge), defaulting to eligibilityAge when omitted.
@@ -138,13 +142,7 @@ export function calculateNationalInsurance(age, contributionYears = 35, paramete
     const effectiveDeferralEndAge = Math.min(claimAge, 70);
     const deferralYears = Math.max(0, Math.min(effectiveDeferralEndAge - eligibilityAge, 5));
     const deferralBonusPercent = Math.round(deferralYears * deferralRate);
-    const deferralBonus = (rawBase + seniorityBonus) * (deferralBonusPercent / 100);
-
-    // Effective base pension (includes age 80+ supplement)
-    let basePension = rawBase;
-    if (age >= 80) {
-        basePension += (rates.baseRates.age80PlusAddon || 103);
-    }
+    const deferralBonus = (basePension + seniorityBonus) * (deferralBonusPercent / 100);
 
     let totalMonthly = Math.round(basePension + seniorityBonus + deferralBonus);
     let incomeTestApplied = false;
@@ -152,7 +150,7 @@ export function calculateNationalInsurance(age, contributionYears = 35, paramete
 
     // Income Test (Mivchan Hakhnasot) - Applied between eligibilityAge and 70 (work income only)
     // Per Israeli NI rules: 60% gradual reduction above workEarningsLimit, 0 above threshold.
-    const workLimitKey = status === 'couple' ? 'coupleWorkEarningsLimit' : 'workEarningsLimit';
+    const workLimitKey = isCouple ? 'coupleWorkEarningsLimit' : 'workEarningsLimit';
     const workEarningsLimit = rates.incomeTestThreshold[workLimitKey]
         || NATIONAL_INSURANCE_RATES.incomeTestThreshold[workLimitKey]
         || threshold;
@@ -358,8 +356,11 @@ export function projectCurrentPensionSource(source, currentAge, defaultStartAge,
         ? assetAge
         : (parseFloat(currentAge) || startAge);
     const yearsUntilUse = Math.max(0, startAge - projectionAge);
-    const sourceReturnRate = source.currentAsset.returnRate !== undefined && source.currentAsset.returnRate !== ''
+    const parsedSourceRate = source.currentAsset.returnRate != null && source.currentAsset.returnRate !== ''
         ? parseFloat(source.currentAsset.returnRate)
+        : NaN;
+    const sourceReturnRate = Number.isFinite(parsedSourceRate)
+        ? parsedSourceRate
         : parseFloat(annualReturnRate);
     const projectedBalance = balance * Math.pow(1 + (!isNaN(sourceReturnRate) ? sourceReturnRate : 0) / 100, yearsUntilUse);
 
@@ -597,14 +598,15 @@ export function calculateRetirementIncomeSummary({
         }
     });
     if (form161dCommutation > 0) {
-        lumpSumsByAge[form161dAge] = (lumpSumsByAge[form161dAge] || 0) + form161dCommutation;
-        if (!lumpSumItemsByAge[form161dAge]) lumpSumItemsByAge[form161dAge] = [];
-        lumpSumItemsByAge[form161dAge].push({
+        const effective161dAge = Math.max(form161dAge, retirementEndAge);
+        lumpSumsByAge[effective161dAge] = (lumpSumsByAge[effective161dAge] || 0) + form161dCommutation;
+        if (!lumpSumItemsByAge[effective161dAge]) lumpSumItemsByAge[effective161dAge] = [];
+        lumpSumItemsByAge[effective161dAge].push({
             id: 'form161d_commutation',
             name: 'היוון 161ד (פטור ממס)',
             nameEn: 'Form 161d Commutation (tax-free)',
             amount: form161dCommutation,
-            startAge: form161dAge
+            startAge: effective161dAge
         });
     }
 
@@ -737,6 +739,9 @@ export function calculateRetirementIncomeSummary({
         const displayCapital = Math.max(0, Math.round(accumulatedCapital));
         const totalLumpSumsCapital = cumulativeLumpSums.reduce((sum, item) => sum + item.amount, 0);
         const portfolioCapital = Math.max(0, displayCapital - Math.round(totalLumpSumsCapital));
+        const lumpSumScale = totalLumpSumsCapital > displayCapital && totalLumpSumsCapital > 0
+            ? displayCapital / totalLumpSumsCapital
+            : 1;
         const capitalBreakdown = [
             ...(portfolioCapital > 0 ? [{
                 id: 'base_portfolio',
@@ -745,11 +750,13 @@ export function calculateRetirementIncomeSummary({
                 nameEn: 'Investment Portfolio',
                 amount: portfolioCapital
             }] : []),
-            ...cumulativeLumpSums.map(item => ({
-                ...item,
-                isPortfolio: false,
-                amount: Math.round(item.amount)
-            }))
+            ...cumulativeLumpSums
+                .map(item => ({
+                    ...item,
+                    isPortfolio: false,
+                    amount: Math.round(item.amount * lumpSumScale)
+                }))
+                .filter(item => item.amount > 0)
         ];
 
         const capitalDuration = calculateCapitalDuration(displayCapital, monthlyDeficit, capitalReturnRate);
@@ -856,14 +863,17 @@ export function buildProjectedPensionSchedule(inputs, startYear, startMonth, sta
     const projected = inputs.pensionIncomeSources
         .filter(s => s && s.enabled !== false)
         .map(s => {
-            if (s.currentAsset && inflationRate !== 0 && s.currentAsset.returnRate !== undefined && s.currentAsset.returnRate !== '') {
-                const realSourceRate = toRealRate(parseFloat(s.currentAsset.returnRate));
-                return projectCurrentPensionSource(
-                    { ...s, currentAsset: { ...s.currentAsset, returnRate: realSourceRate } },
-                    currentAge,
-                    officialAge,
-                    realPensionReturnRate
-                );
+            if (s.currentAsset && inflationRate !== 0 && s.currentAsset.returnRate != null && s.currentAsset.returnRate !== '') {
+                const parsedRate = parseFloat(s.currentAsset.returnRate);
+                if (Number.isFinite(parsedRate)) {
+                    const realSourceRate = toRealRate(parsedRate);
+                    return projectCurrentPensionSource(
+                        { ...s, currentAsset: { ...s.currentAsset, returnRate: realSourceRate } },
+                        currentAge,
+                        officialAge,
+                        realPensionReturnRate
+                    );
+                }
             }
             return projectCurrentPensionSource(s, currentAge, officialAge, realPensionReturnRate);
         });
@@ -889,7 +899,7 @@ export function buildProjectedPensionSchedule(inputs, startYear, startMonth, sta
     for (let i = 1; i <= totalMonths; i++) {
         const mIdx = startMonthIndex + i;
         const year = startYear + Math.floor((startMonth - 1 + mIdx) / 12);
-        const ageAtMonth = retirementStartAge + (i / 12);
+        const ageAtMonth = retirementStartAge + ((i - 1) / 12);
 
         const incomeExclNI = calculateIncomeAtAge(nonNISources, ageAtMonth, baseParams);
         let niMonthly = 0;

@@ -84,10 +84,18 @@ describe('retirementSummary utilities', () => {
         expect(metrics.fireNumber).toBe(25000 * 12 * 25);
         expect(metrics.swrGrossPct).toBeGreaterThan(0);
         expect(metrics.fourPctMonthlyGross).toBeGreaterThan(0);
-        expect(metrics.realEndBalance).toBeLessThan(base.balanceAtEnd);
+        // balanceAtEnd is already in today's real shekels (Fisher real return), so realEndBalance must not double-deflate
+        expect(metrics.realEndBalance).toBe(Math.round(base.balanceAtEnd));
+        expect(metrics.nominalDesiredAtEnd).toBeGreaterThan(sampleInputs.monthlyNetIncomeDesired);
         expect(metrics.breakEvenReturn).not.toBeNull();
         expect(metrics.pensionCoversFixedPct).toBe(125);
         expect(metrics.pensionCoversTargetPct).toBe(60);
+
+        // Non-fixed withdrawal strategy must still compute realistic maxSustainableMonthly (not blow up to 500k+)
+        const fourPctInputs = { ...sampleInputs, withdrawalStrategy: 'four_percent' };
+        const fourPctBase = calculateRetirementProjection(fourPctInputs);
+        const fourPctMetrics = computeFireAndSafetyMetrics(fourPctInputs, fourPctBase);
+        expect(fourPctMetrics.maxSustainableMonthly).toBeLessThan(200000);
     });
 
     it('summarizes active budget items vs desired monthly target', () => {

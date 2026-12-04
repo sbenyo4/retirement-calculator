@@ -87,10 +87,15 @@ export function computeCrashResilienceSummary(inputs) {
     }
 
     const survivedCount = crashes.filter((c) => c.survived).length;
-    const worstCrash = crashes.reduce(
-        (worst, cur) => (!worst || cur.endBalance < worst.endBalance ? cur : worst),
-        null
-    );
+    const worstCrash = crashes.reduce((worst, cur) => {
+        if (!worst) return cur;
+        if (!cur.survived && worst.survived) return cur;
+        if (cur.survived && !worst.survived) return worst;
+        if (!cur.survived && !worst.survived) {
+            return (cur.ranOutAtAge ?? Infinity) < (worst.ranOutAtAge ?? Infinity) ? cur : worst;
+        }
+        return cur.endBalance < worst.endBalance ? cur : worst;
+    }, null);
 
     return {
         crashes,
@@ -115,7 +120,10 @@ export function computeTopSensitivityDrivers(inputs, baselineEndBalance) {
     const desired = parseFloat(inputs.monthlyNetIncomeDesired) || 0;
     const contrib = parseFloat(inputs.monthlyContribution) || 0;
     const hasBuckets = Boolean(inputs.enableBuckets);
-    const surplusRate = parseFloat(inputs.bucketSurplusRate) || retRate;
+    const parsedSurplusRate = parseFloat(inputs.bucketSurplusRate);
+    const surplusRate = Number.isFinite(parsedSurplusRate) ? parsedSurplusRate : retRate;
+    const parsedSafeRate = parseFloat(inputs.bucketSafeRate);
+    const safeRate = Number.isFinite(parsedSafeRate) ? parsedSafeRate : retRate;
 
     const evalEnd = (patch) => {
         const res = calculateRetirementProjection({ ...inputs, ...patch });
@@ -132,21 +140,33 @@ export function computeTopSensitivityDrivers(inputs, baselineEndBalance) {
         return next;
     };
 
+    const shiftOverridesMap = (map, delta) => {
+        if (!map || typeof map !== 'object') return map;
+        const next = {};
+        for (const [k, v] of Object.entries(map)) {
+            const num = parseFloat(v);
+            next[k] = Number.isFinite(num) && num > 0 ? Math.max(0, num + delta) : v;
+        }
+        return next;
+    };
+
     const drivers = [];
 
-    // 1. Return rate (±1%) — also shifts variableRates / surplusVariableRates when enabled
+    // 1. Return rate (±1%) — also shifts variableRates / safeVariableRates / surplusVariableRates when enabled
     {
         const vrEnabled = Boolean(inputs.variableRatesEnabled);
         const upPatch = {
             annualReturnRate: retRate + 1,
-            ...(hasBuckets ? { bucketSurplusRate: surplusRate + 1 } : {}),
+            ...(hasBuckets ? { bucketSurplusRate: surplusRate + 1, bucketSafeRate: safeRate + 1 } : {}),
             ...(vrEnabled && inputs.variableRates ? { variableRates: shiftRatesMap(inputs.variableRates, 1) } : {}),
+            ...(vrEnabled && hasBuckets && inputs.safeVariableRates ? { safeVariableRates: shiftRatesMap(inputs.safeVariableRates, 1) } : {}),
             ...(vrEnabled && hasBuckets && inputs.surplusVariableRates ? { surplusVariableRates: shiftRatesMap(inputs.surplusVariableRates, 1) } : {}),
         };
         const downPatch = {
             annualReturnRate: Math.max(-5, retRate - 1),
-            ...(hasBuckets ? { bucketSurplusRate: Math.max(-5, surplusRate - 1) } : {}),
+            ...(hasBuckets ? { bucketSurplusRate: Math.max(-5, surplusRate - 1), bucketSafeRate: Math.max(-5, safeRate - 1) } : {}),
             ...(vrEnabled && inputs.variableRates ? { variableRates: shiftRatesMap(inputs.variableRates, -1) } : {}),
+            ...(vrEnabled && hasBuckets && inputs.safeVariableRates ? { safeVariableRates: shiftRatesMap(inputs.safeVariableRates, -1) } : {}),
             ...(vrEnabled && hasBuckets && inputs.surplusVariableRates ? { surplusVariableRates: shiftRatesMap(inputs.surplusVariableRates, -1) } : {}),
         };
         const up = evalEnd(upPatch) - baselineEndBalance;
@@ -161,11 +181,18 @@ export function computeTopSensitivityDrivers(inputs, baselineEndBalance) {
         });
     }
 
-    // 2. Monthly spending (±₪2,000)
+    // 2. Monthly spending (±₪2,000) — shifts both monthlyNetIncomeDesired and any yearlyIncomeOverrides
     if (desired > 0) {
         const step = 2000;
-        const up = evalEnd({ monthlyNetIncomeDesired: Math.max(0, desired - step) }) - baselineEndBalance;
-        const down = evalEnd({ monthlyNetIncomeDesired: desired + step }) - baselineEndBalance;
+        const hasOverrides = inputs.yearlyIncomeOverrides && typeof inputs.yearlyIncomeOverrides === 'object' && Object.keys(inputs.yearlyIncomeOverrides).length > 0;
+        const up = evalEnd({
+            monthlyNetIncomeDesired: Math.max(0, desired - step),
+            ...(hasOverrides ? { yearlyIncomeOverrides: shiftOverridesMap(inputs.yearlyIncomeOverrides, -step) } : {}),
+        }) - baselineEndBalance;
+        const down = evalEnd({
+            monthlyNetIncomeDesired: desired + step,
+            ...(hasOverrides ? { yearlyIncomeOverrides: shiftOverridesMap(inputs.yearlyIncomeOverrides, step) } : {}),
+        }) - baselineEndBalance;
         drivers.push({
             id: 'spending',
             he: 'הוצאה חודשית (±₪2,000)',
@@ -248,11 +275,8 @@ export function computeOneMoreYearAnalysis(inputs, baselineResults, baseCrashSum
     const endBalanceGain = delayedEnd - baseEnd;
     const endBalanceGainPct = baseEnd > 0 ? (endBalanceGain / baseEnd) * 100 : null;
     const interestRate = parseFloat(inputs.pensionInterestRate) || 4;
-    const curAge = parseFloat(inputs.currentAge) || 0;
-    const inflationRate = parseFloat(inputs.inflationRate) || 0;
-    const deflatorToEnd = Math.pow(1 + inflationRate / 100, Math.max(0, retEnd - curAge));
-    const endBalanceGainReal = deflatorToEnd > 0 ? endBalanceGain / deflatorToEnd : endBalanceGain;
-    const monthlyPerpetualGain = Math.round((endBalanceGainReal * (interestRate / 100)) / 12);
+    // balanceAtEnd from calculateRetirementProjection is already in today's real shekels (Fisher real return)
+    const monthlyPerpetualGain = Math.round((endBalanceGain * (interestRate / 100)) / 12);
 
     const baseCrash = baseCrashSummary || computeCrashResilienceSummary(inputs);
     const delayedCrash = computeCrashResilienceSummary(delayedInputs);
@@ -302,36 +326,41 @@ export function computeFireAndSafetyMetrics(inputs, results, budgetSummary = nul
 
     const balanceAtRetirement = Math.max(0, results.balanceAtRetirement ?? 0);
     const endBalance = results.balanceAtEnd ?? 0;
-    const initialGrossMonthly = Math.max(0, results.initialGrossWithdrawal ?? 0);
-    const initialNetMonthly = Math.max(0, results.initialNetWithdrawal ?? desiredMonthly);
+    const avgGrossMonthly = Math.max(0, results.averageGrossWithdrawal || results.initialGrossWithdrawal || 0);
+    const avgNetMonthly = Math.max(0, results.averageNetWithdrawal || results.initialNetWithdrawal || desiredMonthly);
+    const initialGrossMonthly = Math.max(0, results.initialGrossWithdrawal ?? avgGrossMonthly);
 
     const yearsToRetire = Math.max(0, retStartAge - currentAge);
     const bridgeYears = Math.max(0, retEndAge - retStartAge);
     const totalYearsToEnd = Math.max(0, retEndAge - currentAge);
 
-    // 1. Safe Withdrawal Rate (SWR) vs 4% Rule
-    const grossAnnualWithdrawal = initialGrossMonthly * 12;
-    const netAnnualWithdrawal = initialNetMonthly * 12;
+    // 1. Safe Withdrawal Rate (SWR) vs 4% Rule — uses average withdrawal across retirement
+    // (matches ResultsDashboard and accurately reflects variable budgets / temporary income)
+    const grossAnnualWithdrawal = avgGrossMonthly * 12;
+    const netAnnualWithdrawal = avgNetMonthly * 12;
     const swrGrossPct = balanceAtRetirement > 0 ? (grossAnnualWithdrawal / balanceAtRetirement) * 100 : 0;
     const swrNetPct = balanceAtRetirement > 0 ? (netAnnualWithdrawal / balanceAtRetirement) * 100 : 0;
+    const initialSwrGrossPct = balanceAtRetirement > 0 ? ((initialGrossMonthly * 12) / balanceAtRetirement) * 100 : 0;
     const fourPctMonthlyGross = Math.round((balanceAtRetirement * 0.04) / 12);
     const runwayYearsAtZeroReal = grossAnnualWithdrawal > 0
         ? Math.round((balanceAtRetirement / grossAnnualWithdrawal) * 10) / 10
         : null;
 
     let swrStatus = 'safe'; // 'perpetual' | 'safe' | 'bridge_ok' | 'aggressive'
-    if (swrGrossPct <= 3.5) swrStatus = 'perpetual';
+    if (balanceAtRetirement <= 0) swrStatus = desiredMonthly > 0 ? 'aggressive' : 'perpetual';
+    else if (swrGrossPct <= 3.5) swrStatus = 'perpetual';
     else if (swrGrossPct <= 4.0) swrStatus = 'safe';
     else if (swrGrossPct <= 5.0 && bridgeYears <= 15) swrStatus = 'bridge_ok';
     else swrStatus = 'aggressive';
 
     // 2. Real Purchasing Power (today's shekels) at retirement & at bridge end
-    const deflatorToRet = Math.pow(1 + inflationRate / 100, yearsToRetire);
+    // calculateRetirementProjection already uses Fisher real returns, so balanceAtRetirement and
+    // endBalance are already in today's real purchasing power (do not deflate a second time).
     const deflatorToEnd = Math.pow(1 + inflationRate / 100, totalYearsToEnd);
-    const realBalanceAtRetirement = deflatorToRet > 0 ? Math.round(balanceAtRetirement / deflatorToRet) : balanceAtRetirement;
-    const realEndBalance = deflatorToEnd > 0 ? Math.round(endBalance / deflatorToEnd) : endBalance;
-    const realPreservationPct = realBalanceAtRetirement > 0
-        ? Math.round((realEndBalance / realBalanceAtRetirement) * 100)
+    const realBalanceAtRetirement = Math.round(balanceAtRetirement);
+    const realEndBalance = Math.round(endBalance);
+    const realPreservationPct = balanceAtRetirement > 0
+        ? Math.round((endBalance / balanceAtRetirement) * 100)
         : 0;
     const nominalDesiredAtEnd = Math.round(desiredMonthly * deflatorToEnd);
 
@@ -363,11 +392,14 @@ export function computeFireAndSafetyMetrics(inputs, results, budgetSummary = nul
     let breakEvenReturn = null;
     {
         const evalAtRate = (r) => {
+            const parsedSafe = parseFloat(inputs.bucketSafeRate);
+            const safeR = Number.isFinite(parsedSafe) ? Math.min(r, parsedSafe) : r;
             const res = calculateRetirementProjection({
                 ...inputs,
                 annualReturnRate: r,
                 variableRatesEnabled: false,
-                ...(inputs.enableBuckets ? { bucketSurplusRate: r, bucketSafeRate: Math.min(r, parseFloat(inputs.bucketSafeRate) || r) } : {}),
+                scenarioEnabled: false,
+                ...(inputs.enableBuckets ? { bucketSurplusRate: r, bucketSafeRate: safeR } : {}),
             });
             return !res?.ranOutAtAge && (res?.balanceAtEnd ?? -1) >= 0;
         };
@@ -395,6 +427,7 @@ export function computeFireAndSafetyMetrics(inputs, results, budgetSummary = nul
             try {
                 const res = calculateRetirementProjection({
                     ...inputs,
+                    withdrawalStrategy: 'fixed',
                     monthlyNetIncomeDesired: Math.max(100, m),
                     yearlyIncomeOverrides: {},
                 });
@@ -428,6 +461,7 @@ export function computeFireAndSafetyMetrics(inputs, results, budgetSummary = nul
     return {
         swrGrossPct: Math.round(swrGrossPct * 100) / 100,
         swrNetPct: Math.round(swrNetPct * 100) / 100,
+        initialSwrGrossPct: Math.round(initialSwrGrossPct * 100) / 100,
         swrStatus,
         fourPctMonthlyGross,
         initialGrossMonthly: Math.round(initialGrossMonthly),
@@ -481,9 +515,11 @@ export function computeBucketHealthSummary(inputs, results, crashSummary = null)
         };
     }
 
-    const safeAmount = inputs.bucketSafeAmount != null
+    const hasCustomSafe = inputs.bucketSafeAmount !== null && inputs.bucketSafeAmount !== undefined && inputs.bucketSafeAmount !== '';
+    const autoSafe = Math.max(0, results.safeBucketAutoRequired ?? requiredCapital);
+    const safeAmount = hasCustomSafe
         ? Math.min(balanceAtRetirement, Math.max(0, Number(inputs.bucketSafeAmount) || 0))
-        : Math.min(balanceAtRetirement, requiredCapital);
+        : Math.min(balanceAtRetirement, autoSafe);
     const surplusAmount = Math.max(0, balanceAtRetirement - safeAmount);
     const safePct = balanceAtRetirement > 0 ? Math.round((safeAmount / balanceAtRetirement) * 100) : 0;
     const surplusPct = Math.max(0, 100 - safePct);
@@ -727,7 +763,7 @@ export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, base
 
     // Additional income entries count
     const additionalIncomeEntries = Array.isArray(inputs?.additionalYearlyIncome)
-        ? inputs.additionalYearlyIncome.filter((e) => e && e.enabled !== false && (parseFloat(e.amount) || 0) > 0)
+        ? inputs.additionalYearlyIncome.filter((e) => e && e.enabled !== false && (parseFloat(e.monthlyAmount ?? e.amount) || 0) > 0)
         : [];
 
     const effectiveBudgetForPct = active.length > 0 ? budgetAvg : Math.round(nowSums.total);
@@ -833,8 +869,10 @@ export function computeMonteCarloSuccessSummary(inputs, iterations = 250) {
     const retEndAge = parseFloat(inputs.retirementEndAge) || 65;
     const totalYears = Math.max(1, Math.ceil(retEndAge - curAge) + 2);
     const hasBuckets = Boolean(inputs.enableBuckets);
-    const surplusMean = parseFloat(inputs.bucketSurplusRate) || meanReturn;
+    const parsedSurplus = parseFloat(inputs.bucketSurplusRate);
+    const surplusMean = Number.isFinite(parsedSurplus) ? parsedSurplus : meanReturn;
     const surplusVol = surplusMean <= 2 ? 0.03 : surplusMean <= 4 ? 0.08 : surplusMean <= 6 ? 0.12 : surplusMean <= 8 ? 0.16 : 0.20;
+    const baseSafeVarRates = inputs.variableRatesEnabled && inputs.safeVariableRates ? inputs.safeVariableRates : {};
 
     const rng = createSeededRng(133742);
     const randNormal = () => {
@@ -845,6 +883,14 @@ export function computeMonteCarloSuccessSummary(inputs, iterations = 250) {
         return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
     };
 
+    // Log-normal return sampling (matches simulation-calculator.js & safeBucketRecommendation.js)
+    // so median geometric CAGR equals the assumed meanReturn without arithmetic volatility-drag bias.
+    const sampleLogNormal = (meanPct, sigma, z) => {
+        const mu = Math.max(-0.5, meanPct / 100);
+        const sampled = (Math.exp(Math.log(1 + mu) + sigma * z) - 1) * 100;
+        return Math.max(-55, Math.min(75, sampled));
+    };
+
     let successes = 0;
     const endBalances = [];
     for (let i = 0; i < iterations; i++) {
@@ -853,20 +899,20 @@ export function computeMonteCarloSuccessSummary(inputs, iterations = 250) {
         for (let y = 0; y < totalYears; y++) {
             const yr = startYear + y;
             const z = randNormal();
-            varRates[yr] = Math.max(-45, Math.min(50, meanReturn + z * volatility * 100));
+            varRates[yr] = sampleLogNormal(meanReturn, volatility, z);
             if (hasBuckets) {
-                surplusRates[yr] = Math.max(-45, Math.min(50, surplusMean + z * surplusVol * 100));
+                surplusRates[yr] = sampleLogNormal(surplusMean, surplusVol, z);
             }
         }
         const res = calculateRetirementProjection({
             ...inputs,
             variableRatesEnabled: true,
             variableRates: varRates,
-            ...(hasBuckets ? { surplusVariableRates: surplusRates } : {}),
+            ...(hasBuckets ? { surplusVariableRates: surplusRates, safeVariableRates: baseSafeVarRates } : {}),
             scenarioEnabled: false,
         }, null, { skipNI: true });
         const endBal = res?.balanceAtEnd ?? 0;
-        if (!res?.ranOutAtAge && endBal > 0) successes++;
+        if (!res?.ranOutAtAge && endBal >= 0) successes++;
         endBalances.push(endBal);
     }
 
@@ -924,7 +970,7 @@ export function summarizeLifeEvents(lifeEvents = [], currentAge = 0, retEndAge =
             const monthly = parseFloat(ev.monthlyChange ?? ev.amount) || 0;
             const effectiveStartYr = startYr || nowYear;
             const effectiveEndYr = endYr || (nowYear + Math.max(1, Math.round(retEndAge - currentAge)));
-            const months = Math.max(1, (effectiveEndYr - effectiveStartYr) * 12 + (endMo - startMo));
+            const months = Math.max(1, (effectiveEndYr - effectiveStartYr) * 12 + (endMo - startMo) + 1);
             impact = Math.abs(monthly) * months;
             // For EXPENSE_CHANGE positive monthlyChange = extra expense; for INCOME_CHANGE positive = extra income
             isExpense = ev.type === EVENT_TYPES.EXPENSE_CHANGE ? monthly >= 0 : monthly < 0;

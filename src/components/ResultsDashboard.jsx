@@ -831,6 +831,20 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                             label += formatCurrency(context.parsed.y);
                         }
                         return label;
+                    },
+                    afterBody: (items) => {
+                        if (showStrategyComparison || !items?.length) return '';
+                        const idx = items[0].dataIndex;
+                        const hist = activeResults?.history;
+                        const entry = Array.isArray(hist) ? hist[idx] : null;
+                        if (!entry || entry.phase !== 'decumulation') return '';
+                        const yearlyGross = entry.yearlyGrossWithdrawal ?? entry.withdrawal ?? 0;
+                        const startOfYearBal = (idx > 0 ? hist[idx - 1]?.balance : null) ?? activeResults?.balanceAtRetirement ?? 0;
+                        if (yearlyGross <= 0 || startOfYearBal <= 0) return '';
+                        const yearRatePct = (yearlyGross / startOfYearBal) * 100;
+                        return language === 'he'
+                            ? `שיעור משיכה שנתי: ${yearRatePct.toFixed(2)}%`
+                            : `Annual withdrawal rate: ${yearRatePct.toFixed(2)}%`;
                     }
                 }
             }
@@ -859,7 +873,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             axis: 'x',
             intersect: false
         }
-    }), [formatCurrency, isLight, language, retirementMarkerIndex, showStrategyComparison, inputs?.retirementStartAge]);
+    }), [formatCurrency, isLight, language, retirementMarkerIndex, showStrategyComparison, inputs?.retirementStartAge, activeResults?.history, activeResults?.balanceAtRetirement]);
 
     // NOW we can have early returns (after all hooks are called)
     // Loading State

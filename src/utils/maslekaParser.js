@@ -307,6 +307,19 @@ function projectMaslekaEntryForDepositYears(entry, selectedDepositYears, targetY
         };
     }
 
+    // If the file did not project future deposits into with-contrib balance (so impliedWithDepositRate is null
+    // and projectedWithContribBalance <= projectedNoContribBalance), do not synthesize phantom deposits.
+    if (!Number.isFinite(entry.impliedWithDepositRate) && numberValue(entry.projectedWithContribBalance) <= projectedNoContribBalance) {
+        return {
+            ...entry,
+            selectedDepositYears: depositYears,
+            projectedNoContribBalance,
+            projectedNoContribAnnuity: numberValue(entry.projectedNoContribAnnuity),
+            projectedWithContribBalance: numberValue(entry.projectedWithContribBalance),
+            projectedWithContribAnnuity: numberValue(entry.projectedWithContribAnnuity)
+        };
+    }
+
     const balanceAfterDepositYears = futureValueWithMonthlyDeposit(
         entry.currentBalance,
         entry.monthlyDeposits,
@@ -330,13 +343,50 @@ export function projectMaslekaSummaryToYears(summary, selectedYears) {
     const targetYears = numberValue(summary.yearsToRetirement);
     const years = Math.max(0, Math.min(numberValue(selectedYears), targetYears));
 
+    const projectedProducts = (summary.products || []).map(entry =>
+        projectMaslekaEntryForDepositYears(entry, years, targetYears)
+    );
+
+    const sumProjected = (items) => items.reduce((acc, item) => ({
+        projectedNoContribBalance: acc.projectedNoContribBalance + numberValue(item.projectedNoContribBalance),
+        projectedNoContribAnnuity: acc.projectedNoContribAnnuity + numberValue(item.projectedNoContribAnnuity),
+        projectedWithContribBalance: acc.projectedWithContribBalance + numberValue(item.projectedWithContribBalance),
+        projectedWithContribAnnuity: acc.projectedWithContribAnnuity + numberValue(item.projectedWithContribAnnuity)
+    }), {
+        projectedNoContribBalance: 0,
+        projectedNoContribAnnuity: 0,
+        projectedWithContribBalance: 0,
+        projectedWithContribAnnuity: 0
+    });
+
+    const projectedCategories = (summary.categories || []).map(cat => {
+        const catProducts = projectedProducts.filter(p => p.categoryKey === cat.key);
+        if (catProducts.length === 0) {
+            return projectMaslekaEntryForDepositYears(cat, years, targetYears);
+        }
+        return {
+            ...cat,
+            selectedDepositYears: years,
+            products: catProducts,
+            ...sumProjected(catProducts)
+        };
+    });
+
+    const projectedTotal = projectedProducts.length > 0
+        ? {
+            ...summary.total,
+            selectedDepositYears: years,
+            ...sumProjected(projectedProducts)
+        }
+        : projectMaslekaEntryForDepositYears(summary.total, years, targetYears);
+
     return {
         ...summary,
         selectedYearsToRetirement: years,
         selectedDepositYears: years,
-        products: summary.products.map(entry => projectMaslekaEntryForDepositYears(entry, years, targetYears)),
-        categories: summary.categories.map(entry => projectMaslekaEntryForDepositYears(entry, years, targetYears)),
-        total: projectMaslekaEntryForDepositYears(summary.total, years, targetYears)
+        products: projectedProducts,
+        categories: projectedCategories,
+        total: projectedTotal
     };
 }
 

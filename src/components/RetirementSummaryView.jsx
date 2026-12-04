@@ -351,7 +351,17 @@ function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtS
                                 </div>
                             );
                         })()}
-                        {active.withdrawal > 0 && (
+                        {active.withdrawal > 0 && (() => {
+                            const startOfYearBal = hoveredIdx > 0 ? (points[hoveredIdx - 1]?.balance ?? active.balance) : active.balance;
+                            const yearRatePct = startOfYearBal > 0 ? (active.withdrawal / startOfYearBal) * 100 : null;
+                            const rateCls = yearRatePct == null
+                                ? ''
+                                : yearRatePct <= 4.0
+                                    ? (isLight ? 'text-emerald-700' : 'text-emerald-400')
+                                    : yearRatePct <= 5.0
+                                        ? (isLight ? 'text-amber-700' : 'text-amber-400')
+                                        : (isLight ? 'text-rose-600' : 'text-rose-400');
+                            return (
                             <>
                                 <div className="flex items-center justify-between gap-3 tabular-nums">
                                     <span className={isLight ? 'text-slate-500' : 'text-slate-400'}>{isHe ? 'משיכה שנתית:' : 'Annual draw:'}</span>
@@ -361,8 +371,15 @@ function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtS
                                     <span className={isLight ? 'text-slate-500' : 'text-slate-400'}>{isHe ? 'נטו לחודש:' : 'Net/mo:'}</span>
                                     <span>{fmt(active.netWithdrawal / 12)}</span>
                                 </div>
+                                {yearRatePct !== null && (
+                                    <div className="flex items-center justify-between gap-3 tabular-nums text-[10px]">
+                                        <span className={isLight ? 'text-slate-500' : 'text-slate-400'}>{isHe ? 'שיעור משיכה:' : 'Withdrawal rate:'}</span>
+                                        <span dir="ltr" className={`font-semibold ${rateCls}`}>{yearRatePct.toFixed(2)}%</span>
+                                    </div>
+                                )}
                             </>
-                        )}
+                            );
+                        })()}
                     </div>
                     );
                 })()}
@@ -1430,15 +1447,15 @@ export default function RetirementSummaryView({
                 {/* Module 1: Pension + 4% at 65 vs 67 */}
                 <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2.5`}>
                     <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                            <Landmark size={16} className={isLight ? 'text-indigo-600' : 'text-indigo-400'} />
-                            <h3 className={`text-[15px] font-bold ${textPrimary}`}>
-                                {isHe ? `פנסיה + ${pensionInterestRate}% (גיל ${retEndAge} מול ${officialAge})` : `Pension + ${pensionInterestRate}% (${retEndAge} vs ${officialAge})`}
+                        <div className="flex items-center gap-2 min-w-0">
+                            <Landmark size={16} className={`shrink-0 ${isLight ? 'text-indigo-600' : 'text-indigo-400'}`} />
+                            <h3 className={`text-[15px] font-bold whitespace-nowrap truncate ${textPrimary}`}>
+                                {isHe ? `פנסיה + ${pensionInterestRate}% (${retEndAge} מול ${officialAge})` : `Pension + ${pensionInterestRate}% (${retEndAge} vs ${officialAge})`}
                             </h3>
                         </div>
-                        <div className="flex items-center gap-1.5 print:hidden">
+                        <div className="flex items-center gap-1.5 shrink-0 print:hidden">
                             <button type="button" onClick={onOpenPension} className={shortcutBtnCls}>
-                                <span>{isHe ? 'פנסיה ו-161ד' : 'Pension'}</span>
+                                <span>{isHe ? 'פנסיה' : 'Pension'}</span>
                                 <ArrowIcon size={12} />
                             </button>
                             <button type="button" onClick={onOpenTaxEfficiency} className={shortcutBtnCls}>

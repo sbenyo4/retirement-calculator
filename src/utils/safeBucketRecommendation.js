@@ -500,7 +500,13 @@ export function computeCrashTimingSweep({
     let worstPoint = points[0];
     let maxBenefitPoint = points[0];
     for (const pt of points) {
-        if (pt.curEnd < worstPoint.curEnd) worstPoint = pt;
+        const ptRanOut = pt.curRanOutAtAge != null || pt.curEnd <= 0;
+        const worstRanOut = worstPoint.curRanOutAtAge != null || worstPoint.curEnd <= 0;
+        const isWorse =
+            (ptRanOut && !worstRanOut) ||
+            (ptRanOut && worstRanOut && (pt.curRanOutAtAge ?? Infinity) < (worstPoint.curRanOutAtAge ?? Infinity)) ||
+            (!ptRanOut && !worstRanOut && pt.curEnd < worstPoint.curEnd);
+        if (isWorse) worstPoint = pt;
         if (pt.savedVsZero > maxBenefitPoint.savedVsZero) maxBenefitPoint = pt;
     }
 

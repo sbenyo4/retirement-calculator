@@ -118,8 +118,9 @@ export function calculateDecumulation({
         ? (monthlyNetIncomeDesired * 12) / balanceAtRetirement
         : 0;
 
-    // Required Capital PV Accumulator
+    // Required Capital PV Accumulator (high-water mark so future surplus income cannot retroactively cover earlier deficits)
     let requiredCapitalPV = 0;
+    let requiredCapitalCumulativePV = 0;
     // Running product of (1 + r_k) for each retirement month k.
     // Using a per-month cumulative factor instead of (1+r)^i lets us discount with the actual
     // variable rate for each month, so requiredCapitalPV is consistent with the simulation.
@@ -127,6 +128,7 @@ export function calculateDecumulation({
     // In buckets mode, track exact gross PV discounted by the actual bucket funding each month
     // (safe rate while safe bucket covers withdrawals, surplus rate once safe bucket depletes).
     let bucketRequiredCapitalPV = 0;
+    let bucketRequiredCapitalCumulativePV = 0;
     let bucketPVCumulativeFactor = 1;
     let hasCustomSafeAmount = false;
 
@@ -784,36 +786,58 @@ export function calculateDecumulation({
         }
 
         let monthOneTimeExpense = 0;
+        let monthOneTimeIncome = 0;
         lifeEvents.forEach((e, idx) => {
             if (!e.enabled) return;
             if (eventMonthRanges[idx].startMonth === currentMonth) {
+                const evtAmt = parseFloat(e.amount) || 0;
                 if (e.type === EVENT_TYPES.ONE_TIME_EXPENSE) {
-                    monthlyNeed += e.amount;
-                    monthOneTimeExpense += e.amount;
+                    monthOneTimeExpense += evtAmt;
                 }
-                if (e.type === EVENT_TYPES.ONE_TIME_INCOME) monthlyNeed -= e.amount;
+                if (e.type === EVENT_TYPES.ONE_TIME_INCOME) {
+                    monthOneTimeIncome += evtAmt;
+                }
             }
         });
 
         // Advance the cumulative discount factor by the actual rate for this month.
         // Non-bucket: uses the variable-rate-aware monthlyRate so step-mode rates are reflected.
         // Bucket: uses the actual bucket rate funding this month (safe while safeBalance > 0,
-        // surplus once safe depletes), with gross withdrawals + one-time expenses and without
-        // subtracting post-retirement ONE_TIME_INCOME (which goes directly into the Surplus Bucket).
+        // surplus once safe depletes), with theoretical deferred-CGT gross withdrawals + one-time expenses
+        // (discounted pre-interest to match simulation timing) and without subtracting post-retirement ONE_TIME_INCOME.
         if (enableBuckets) {
+            const preInterestBucketFactor = bucketPVCumulativeFactor;
             const fundingAnnualRate = usedSafePrimarily ? pvSafeAnnualRate : pvSurplusAnnualRate;
             const fundingMonthlyRate = Math.pow(1 + Math.max(-99.99, fundingAnnualRate) / 100, 1 / 12) - 1;
             bucketPVCumulativeFactor *= (1 + fundingMonthlyRate);
-            const bucketMonthNeed = requestedGrossWithdrawal + monthOneTimeExpense;
-            if (bucketPVCumulativeFactor !== 1) {
-                bucketRequiredCapitalPV += bucketMonthNeed / bucketPVCumulativeFactor;
-            } else {
-                bucketRequiredCapitalPV += bucketMonthNeed;
+            // Compute theoretical gross need from desired income (rather than live requestedGrossWithdrawal)
+            // so post-depletion months still include CGT and non-fixed strategies reflect desired income.
+            const initialPrincipalRatio = balanceAtRetirement > 0
+                ? Math.max(0, Math.min(1, principalAtRetirement / balanceAtRetirement))
+                : 1;
+            const profitFractionAtMonth = bucketPVCumulativeFactor > 0
+                ? Math.max(0, 1 - initialPrincipalRatio / bucketPVCumulativeFactor)
+                : 0;
+            const effBucketWithdrawalTaxRate = profitFractionAtMonth * taxRateDecimal;
+            const bucketNetRecurring = targetMonthlyIncome + activeExpenseAdjustment - activeIncomeAdjustment - (hasAdditionalIncome ? monthAdditionalIncome : 0);
+            const bucketGrossRecurring = (bucketNetRecurring > 0 && effBucketWithdrawalTaxRate < 1)
+                ? bucketNetRecurring / (1 - effBucketWithdrawalTaxRate)
+                : bucketNetRecurring;
+            const discountedRecurring = bucketPVCumulativeFactor !== 1
+                ? bucketGrossRecurring / bucketPVCumulativeFactor
+                : bucketGrossRecurring;
+            const discountedOneTime = preInterestBucketFactor !== 1
+                ? monthOneTimeExpense / preInterestBucketFactor
+                : monthOneTimeExpense;
+            bucketRequiredCapitalCumulativePV += discountedRecurring + discountedOneTime;
+            if (bucketRequiredCapitalCumulativePV > bucketRequiredCapitalPV) {
+                bucketRequiredCapitalPV = bucketRequiredCapitalCumulativePV;
             }
         } else {
             // Deferred CGT model matching actual withdrawal taxation:
-            // Portfolio compounds pre-tax; each withdrawal pays tax on its embedded profit fraction
-            // (including unrealized gains already accrued at retirement).
+            // Portfolio compounds pre-tax; recurring withdrawals pay tax on their embedded profit fraction,
+            // while ONE_TIME_EXPENSE is deducted gross before interest (matching the simulation loop).
+            const preInterestFactor = requiredCapitalCumulativeFactor;
             requiredCapitalCumulativeFactor *= (1 + monthlyRate);
             const initialPrincipalRatio = balanceAtRetirement > 0
                 ? Math.max(0, Math.min(1, totalPrincipal / balanceAtRetirement))
@@ -822,14 +846,20 @@ export function calculateDecumulation({
                 ? Math.max(0, 1 - initialPrincipalRatio / requiredCapitalCumulativeFactor)
                 : 0;
             const effWithdrawalTaxRate = profitFractionAtMonth * taxRateDecimal;
-            const grossMonthNeed = (monthlyNeed > 0 && effWithdrawalTaxRate < 1)
-                ? monthlyNeed / (1 - effWithdrawalTaxRate)
-                : monthlyNeed;
+            const netRecurringNeed = monthlyNeed - monthOneTimeIncome;
+            const grossRecurringNeed = (netRecurringNeed > 0 && effWithdrawalTaxRate < 1)
+                ? netRecurringNeed / (1 - effWithdrawalTaxRate)
+                : netRecurringNeed;
 
-            if (requiredCapitalCumulativeFactor !== 1) {
-                requiredCapitalPV += grossMonthNeed / requiredCapitalCumulativeFactor;
-            } else {
-                requiredCapitalPV += grossMonthNeed;
+            const discountedRecurring = requiredCapitalCumulativeFactor !== 1
+                ? grossRecurringNeed / requiredCapitalCumulativeFactor
+                : grossRecurringNeed;
+            const discountedOneTime = preInterestFactor !== 1
+                ? monthOneTimeExpense / preInterestFactor
+                : monthOneTimeExpense;
+            requiredCapitalCumulativePV += discountedRecurring + discountedOneTime;
+            if (requiredCapitalCumulativePV > requiredCapitalPV) {
+                requiredCapitalPV = requiredCapitalCumulativePV;
             }
         }
 

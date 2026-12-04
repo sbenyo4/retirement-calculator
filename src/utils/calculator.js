@@ -82,9 +82,13 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
     };
 
     // Merge scenario rates on top of variable rates (both nominal, before inflation adjustment).
-    // Scenario years override whatever the user set in variableRates for those years.
+    // Gate base maps on variableRatesEnabled so disabled per-year rates never silently reactivate during a crash scenario.
+    const baseVarRates = inputs.variableRatesEnabled ? inputs.variableRates : {};
+    const baseSafeVarRates = inputs.variableRatesEnabled ? inputs.safeVariableRates : {};
+    const baseSurplusVarRates = inputs.variableRatesEnabled ? inputs.surplusVariableRates : {};
+
     const variableRatesWithScenario = mergeScenarioIntoRates(
-        inputs.variableRates, inputs.scenario, inputs.scenarioEnabled, annualReturnRate
+        baseVarRates, inputs.scenario, inputs.scenarioEnabled, annualReturnRate
     );
     // When scenario is active, implicitly enable variable rates even if the toggle is off,
     // so getMonthlyRateForMonth will use the merged map for scenario years.
@@ -95,11 +99,11 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
     // Default: safe bucket is shielded from the crash (bonds/cash less correlated to equities).
     const scenarioAffectsSafe = inputs.scenarioEnabled && inputs.scenario?.affectsSafeBucket;
     const safeVariableRatesWithScenario = mergeScenarioIntoRates(
-        inputs.safeVariableRates, inputs.scenario, scenarioAffectsSafe,
+        baseSafeVarRates, inputs.scenario, scenarioAffectsSafe,
         parsedInputs.bucketSafeRate
     );
     const surplusVariableRatesWithScenario = mergeScenarioIntoRates(
-        inputs.surplusVariableRates, inputs.scenario, inputs.scenarioEnabled,
+        baseSurplusVarRates, inputs.scenario, inputs.scenarioEnabled,
         parsedInputs.bucketSurplusRate
     );
 
@@ -201,14 +205,18 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
     let effectiveRetirementRate = retirementAnnualReturnRate;
     if (effectiveVariableRatesEnabled && realVariableRates) {
         const averageMonthlyMappedRate = (fromMonth, toMonth, fallbackRate) => {
-            const rateValues = [];
+            let cumFactor = 1;
+            let count = 0;
             for (let m = fromMonth; m <= toMonth; m++) {
                 const year = getCalendarYearForMonth(m, startYear, startMonth);
                 const r = parseFloat(realVariableRates[year]);
-                rateValues.push(!isNaN(r) ? r : fallbackRate);
+                const annualR = !isNaN(r) ? r : fallbackRate;
+                const monthlyR = Math.pow(1 + Math.max(-99.99, annualR) / 100, 1 / 12) - 1;
+                cumFactor *= (1 + monthlyR);
+                count++;
             }
-            return rateValues.length > 0
-                ? rateValues.reduce((a, b) => a + b, 0) / rateValues.length
+            return count > 0 && cumFactor > 0
+                ? (Math.pow(cumFactor, 12 / count) - 1) * 100
                 : fallbackRate;
         };
 

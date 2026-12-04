@@ -193,9 +193,12 @@ export function validateNationalInsurance(niData) {
 
     if (correctedData.deferralBonusPerMonth !== undefined) {
         const val = correctedData.deferralBonusPerMonth;
-        if (val > 0 && val < 0.1) {
-            correctedData.deferralBonusPerMonth = val * 100;
-            warnings.push(`Normalized deferralBonusPerMonth from ${val} to ${val * 100}`);
+        if (val > 0 && val < 0.01) {
+            correctedData.deferralBonusPerMonth = Math.round(val * 1200);
+            warnings.push(`Normalized monthly deferralBonusPerMonth from ${val} to ${correctedData.deferralBonusPerMonth}`);
+        } else if (val > 0 && val < 0.25) {
+            correctedData.deferralBonusPerMonth = Math.round(val * 100);
+            warnings.push(`Normalized deferralBonusPerMonth from ${val} to ${correctedData.deferralBonusPerMonth}`);
         }
     }
 
