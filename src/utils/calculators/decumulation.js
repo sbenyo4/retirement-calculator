@@ -293,18 +293,19 @@ export function calculateDecumulation({
 
             // 1. One-Time Events
             if (eventStartMonth === currentMonth) {
+                const evtAmt = parseFloat(event.amount) || 0;
                 switch (event.type) {
                     case EVENT_TYPES.ONE_TIME_INCOME:
-                        retirementBalance += event.amount;
+                        retirementBalance += evtAmt;
                         // New funds are cost-basis — no profit on them, so no tax
-                        currentPrincipal += event.amount;
+                        currentPrincipal += evtAmt;
                         if (enableBuckets) {
-                            surplusBalance += event.amount;
-                            surplusPrincipal += event.amount;
+                            surplusBalance += evtAmt;
+                            surplusPrincipal += evtAmt;
                         }
                         break;
                     case EVENT_TYPES.ONE_TIME_EXPENSE: {
-                        const expenseAmount = Math.min(event.amount, Math.max(0, retirementBalance));
+                        const expenseAmount = Math.min(evtAmt, Math.max(0, retirementBalance));
                         retirementBalance = Math.max(0, retirementBalance - expenseAmount);
                         // Reduce principal proportionally to the fraction of balance spent
                         if (retirementBalance + expenseAmount > 0) {
@@ -815,10 +816,14 @@ export function calculateDecumulation({
             const initialPrincipalRatio = balanceAtRetirement > 0
                 ? Math.max(0, Math.min(1, principalAtRetirement / balanceAtRetirement))
                 : 1;
+            const nominalBasisFactor = usedSafePrimarily && safeTaxMode === 'nominal' && safeMonthlyInflation > 0
+                ? Math.pow(1 + safeMonthlyInflation, i)
+                : 1;
             const profitFractionAtMonth = bucketPVCumulativeFactor > 0
-                ? Math.max(0, 1 - initialPrincipalRatio / bucketPVCumulativeFactor)
+                ? Math.max(0, 1 - initialPrincipalRatio / (bucketPVCumulativeFactor * nominalBasisFactor))
                 : 0;
-            const effBucketWithdrawalTaxRate = profitFractionAtMonth * taxRateDecimal;
+            const appliedBucketTaxDecimal = usedSafePrimarily ? effectiveSafeTaxRateDecimal : taxRateDecimal;
+            const effBucketWithdrawalTaxRate = profitFractionAtMonth * appliedBucketTaxDecimal;
             const bucketNetRecurring = targetMonthlyIncome + activeExpenseAdjustment - activeIncomeAdjustment - (hasAdditionalIncome ? monthAdditionalIncome : 0);
             const bucketGrossRecurring = (bucketNetRecurring > 0 && effBucketWithdrawalTaxRate < 1)
                 ? bucketNetRecurring / (1 - effBucketWithdrawalTaxRate)

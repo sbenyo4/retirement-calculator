@@ -56,7 +56,7 @@ export default function TaxEfficiencyModal({ isOpen, onClose, inputs, results, l
         const totalWithdrawalTax = yearlyRows.reduce((s, r) => s + r.tax, 0);
         const totalRefillTax = results?.totalRefillTaxPaid ?? yearlyRows.reduce((s, r) => s + r.refillTax, 0);
         const totalTax = results?.totalTaxPaid ?? (totalWithdrawalTax + totalRefillTax);
-        const effTaxPct = totalGross > 0 ? (totalTax / totalGross) * 100 : 0;
+        const effTaxPct = totalGross > 0 ? (totalWithdrawalTax / totalGross) * 100 : 0;
         const netEfficiencyPct = totalGross > 0 ? (totalNet / totalGross) * 100 : 100;
         return { totalGross, totalNet, totalWithdrawalTax, totalRefillTax, totalTax, effTaxPct, netEfficiencyPct };
     }, [yearlyRows, results?.totalTaxPaid, results?.totalRefillTaxPaid]);
@@ -83,7 +83,8 @@ export default function TaxEfficiencyModal({ isOpen, onClose, inputs, results, l
 
     if (!isOpen) return null;
 
-    const statutoryTax = parseFloat(inputs?.taxRate) || 25;
+    const parsedTax = parseFloat(inputs?.taxRate);
+    const statutoryTax = Number.isFinite(parsedTax) ? parsedTax : 25;
 
     return createPortal(
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">

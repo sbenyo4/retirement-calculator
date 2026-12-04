@@ -653,7 +653,7 @@ ${milestoneLines}
         }
         const mc = readinessContext.monteCarlo;
         if (mc) {
-            lines.push(`- Monte Carlo Simulation (${mc.iterations || 250} runs): ${mc.successRatePct}% success rate | Median end balance: ${currency}${Math.round(mc.medianEndBalance || 0).toLocaleString()} | P10 (worst 10%) end balance: ${currency}${Math.round(mc.p10EndBalance || 0).toLocaleString()}`);
+            lines.push(`- Monte Carlo Simulation (${mc.iterations || 250} runs): ${mc.successRatePct}% success rate | Median end balance: ${currency}${Math.round(mc.medianBalance || 0).toLocaleString()} | P10 (worst 10%) end balance: ${currency}${Math.round(mc.p10Balance || 0).toLocaleString()}`);
         }
         const fm = readinessContext.fireMetrics;
         if (fm) {
@@ -683,7 +683,7 @@ ${milestoneLines}
         }
         const bh = readinessContext.bucketHealth;
         if (bh) {
-            lines.push(`- Safe/Surplus Bucket Health: ${bh.enabled ? `Safe ${bh.safePct}% (~${bh.safeYears}y) / Surplus ${bh.surplusPct}% | Verdict: ${bh.verdict}${bh.vsNoBucketWorstDiff != null ? ` | vs No-Bucket worst crash: ${bh.vsNoBucketWorstDiff >= 0 ? '+' : ''}${currency}${Math.round(bh.vsNoBucketWorstDiff).toLocaleString()}` : ''}` : 'Disabled (100% exposed to market sequence risk)'}`);
+            lines.push(`- Safe/Surplus Bucket Health: ${bh.enabled ? `Safe ${bh.safePct}% (~${bh.safeYearsCoverage}y) / Surplus ${bh.surplusPct}% | Status: ${bh.status}${bh.worstCrashDeltaVsNoBuckets != null ? ` | vs No-Bucket worst crash: ${bh.worstCrashDeltaVsNoBuckets >= 0 ? '+' : ''}${currency}${Math.round(bh.worstCrashDeltaVsNoBuckets).toLocaleString()}` : ''}` : 'Disabled (100% exposed to market sequence risk)'}`);
         }
         const bs = readinessContext.budgetSummary;
         if (bs?.hasData) {

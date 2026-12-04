@@ -145,7 +145,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language }) {
         let surplusBal = inputs?.enableBuckets ? Math.max(0, lastHistRow?.surplusBucket ?? Math.max(0, bal - safeBal)) : bal;
         // Approximate remaining cost basis ratio for post-bridge capital gains tax on optional % draw
         const initBalAtRet = baseProjection?.balanceAtRetirement || bal || 1;
-        const initPrincipal = baseProjection?.totalPrincipal ?? initBalAtRet * 0.6;
+        const initPrincipal = baseProjection?._accumResult?.totalPrincipal ?? baseProjection?.totalPrincipal ?? initBalAtRet * 0.6;
         let principalRatio = Math.max(0, Math.min(1, initPrincipal / initBalAtRet));
 
         const inflationRate = parseFloat(inputs?.inflationRate) || 0;
@@ -186,13 +186,24 @@ export default function AgeHorizonModal({ inputs, onClose, t, language }) {
             let endAgeGrossDraw = 0;
             let endAgeNetDraw = 0;
             if (withdrawRate > 0 && bal > 0) {
-                const grossAnnual = bal * withdrawRate;
+                const grossAnnual = Math.min(bal, bal * withdrawRate);
                 const profitRatio = Math.max(0, Math.min(1, 1 - principalRatio));
+                const safeShare = bal > 0 ? safeBal / bal : 0;
                 const annualTax = inputs?.enableBuckets
-                    ? (grossAnnual * (safeBal / bal) * profitRatio * safeTaxDecimal + grossAnnual * (1 - safeBal / bal) * profitRatio * generalTaxDecimal)
+                    ? (grossAnnual * safeShare * profitRatio * safeTaxDecimal + grossAnnual * (1 - safeShare) * profitRatio * generalTaxDecimal)
                     : (grossAnnual * profitRatio * generalTaxDecimal);
                 endAgeGrossDraw = Math.round(grossAnnual / 12);
                 endAgeNetDraw = Math.round((grossAnnual - annualTax) / 12);
+                // Deduct the withdrawal from the portfolio so it does not double-count into age + 1
+                if (inputs?.enableBuckets) {
+                    const fromSafe = Math.min(safeBal, grossAnnual * safeShare);
+                    const fromSurplus = Math.min(surplusBal, grossAnnual - fromSafe);
+                    safeBal = Math.max(0, safeBal - fromSafe);
+                    surplusBal = Math.max(0, surplusBal - fromSurplus);
+                    bal = safeBal + surplusBal;
+                } else {
+                    bal = Math.max(0, bal - grossAnnual);
+                }
             }
             map.set(lastBridgeAge, {
                 ...bridgeEndEntry,
