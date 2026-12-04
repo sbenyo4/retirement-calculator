@@ -80,6 +80,199 @@ export function classifyAiError(err) {
 import { calculateRetirementProjection } from './calculator';
 import { parseAiJsonObject, withRetry } from './ai-calculator';
 import { DEFAULT_TAX_BRACKETS } from './fiscalDefaults';
+import { calculateRetirementIncomeSummary } from './pensionCalculator';
+import {
+    computeBucketHealthSummary,
+    computeCrashResilienceSummary,
+    computeFireAndSafetyMetrics,
+    computeMonteCarloSuccessSummary,
+    computeOneMoreYearAnalysis,
+    summarizeBudgetData,
+} from './retirementSummary';
+
+/**
+ * Computes the same stress-test, Monte Carlo, pension floor, bucket health, budget,
+ * and margin-of-safety metrics shown in the Executive Summary so the AI readiness
+ * score and commentary stay 100% aligned with the summary dashboard.
+ */
+export function computeAIReadinessContext(inputs, results, budgetData = null) {
+    let crashSummary = null;
+    let monteCarlo = null;
+    let fireMetrics = null;
+    let oneMoreYear = null;
+    let bucketHealth = null;
+    let budgetSummary = null;
+    let pensionFloor = null;
+
+    try {
+        crashSummary = computeCrashResilienceSummary(inputs);
+    } catch (err) {
+        logger.warn('AI readiness crash summary skipped:', err);
+    }
+    try {
+        monteCarlo = computeMonteCarloSuccessSummary(inputs, 250);
+    } catch (err) {
+        logger.warn('AI readiness Monte Carlo skipped:', err);
+    }
+    try {
+        if (budgetData) {
+            budgetSummary = summarizeBudgetData(budgetData, inputs);
+        }
+    } catch (err) {
+        logger.warn('AI readiness budget summary skipped:', err);
+    }
+    try {
+        const rawSources = Array.isArray(inputs?.pensionIncomeSources) ? inputs.pensionIncomeSources : [];
+        if (rawSources.length > 0) {
+            const retStartAge = parseFloat(inputs?.retirementStartAge) || 60;
+            const retEndAge = parseFloat(inputs?.retirementEndAge) || 65;
+            const officialAge = parseFloat(inputs?.pensionOfficialRetirementAge) || 67;
+            const pensionInterestRate = parseFloat(inputs?.pensionInterestRate) || 4;
+            const capitalReturnRate = parseFloat(inputs?.pensionCapitalReturnRate ?? inputs?.annualReturnRate) || 4;
+            const summaryObj = calculateRetirementIncomeSummary({
+                incomeSources: rawSources,
+                retirementStartAge: retStartAge,
+                retirementEndAge: retEndAge,
+                capital: Math.max(0, Number(results?.balanceAtEnd) || 0),
+                monthlyExpenses: parseFloat(inputs?.monthlyNetIncomeDesired) || 0,
+                capitalReturnRate,
+                parameters: {
+                    ...(inputs?.fiscalParameters || {}),
+                    retirementAge: officialAge,
+                    officialRetirementAge: officialAge,
+                    familyStatus: inputs?.familyStatus || 'single',
+                    form161d: inputs?.pensionForm161d || null,
+                },
+            });
+            const findMs = (age) => (summaryObj?.milestones || []).find((m) => Math.abs((m.age ?? -1) - age) < 0.05) || null;
+            const toStage = (age) => {
+                const ms = findMs(age);
+                if (!ms) return null;
+                const cap = Math.max(0, ms.accumulatedCapital ?? 0);
+                return {
+                    age,
+                    netMonthly: Math.round(ms.income?.totalNet || 0),
+                    grossMonthly: Math.round(ms.income?.totalGross || 0),
+                    capital: cap,
+                    interestMonthly: Math.round((cap * (pensionInterestRate / 100)) / 12),
+                };
+            };
+            pensionFloor = {
+                atRetEnd: toStage(retEndAge),
+                atOfficial: toStage(officialAge),
+                pensionInterestRate,
+            };
+        }
+    } catch (err) {
+        logger.warn('AI readiness pension floor skipped:', err);
+    }
+    try {
+        fireMetrics = computeFireAndSafetyMetrics(inputs, results, budgetSummary, pensionFloor?.atOfficial || null);
+    } catch (err) {
+        logger.warn('AI readiness FIRE/safety metrics skipped:', err);
+    }
+    try {
+        oneMoreYear = computeOneMoreYearAnalysis(inputs, results, crashSummary);
+    } catch (err) {
+        logger.warn('AI readiness One-More-Year skipped:', err);
+    }
+    try {
+        bucketHealth = computeBucketHealthSummary(inputs, results, crashSummary);
+    } catch (err) {
+        logger.warn('AI readiness bucket health skipped:', err);
+    }
+
+    const monthlyDesired = Math.max(0, parseFloat(inputs?.monthlyNetIncomeDesired) || 0);
+    const endBalance = Number(results?.balanceAtEnd) || 0;
+    const endBalanceMonthsOfSpending = monthlyDesired > 0
+        ? Math.round((endBalance / monthlyDesired) * 10) / 10
+        : null;
+    const fundingGap = (Number(results?.balanceAtRetirement) || 0) - (Number(results?.requiredCapitalAtRetirement) || 0);
+
+    return {
+        crashSummary,
+        monteCarlo,
+        fireMetrics,
+        oneMoreYear,
+        bucketHealth,
+        budgetSummary,
+        pensionFloor,
+        endBalanceMonthsOfSpending,
+        fundingGap,
+    };
+}
+
+/**
+ * Deterministic upper bound for readinessScore so the AI can never hand out an
+ * inflated score (e.g. 85/100) when stress tests fail, withdrawal rate is aggressive,
+ * budget is in deficit, or the safety buffer is razor-thin.
+ */
+export function computeMaxAllowedReadinessScore(context, results) {
+    let cap = 100;
+
+    const endBalance = Number(results?.balanceAtEnd) || 0;
+    const ranOut = Boolean(results?.ranOutAtAge) || endBalance <= 0;
+    if (ranOut) {
+        cap = Math.min(cap, 45);
+    }
+
+    if ((context?.fundingGap ?? 0) < 0) {
+        cap = Math.min(cap, 55);
+    }
+
+    const crash = context?.crashSummary;
+    if (crash && crash.totalCount > 0) {
+        const survived = crash.survivedCount;
+        const total = crash.totalCount;
+        const ratio = survived / total;
+        if (survived === 0) cap = Math.min(cap, 52);
+        else if (ratio <= 0.4) cap = Math.min(cap, 65);
+        else if (ratio <= 0.6) cap = Math.min(cap, 76);
+        else if (ratio < 1) cap = Math.min(cap, 86);
+    }
+
+    const mc = context?.monteCarlo;
+    if (mc && Number.isFinite(mc.successRatePct)) {
+        if (mc.successRatePct < 20) cap = Math.min(cap, 42);
+        else if (mc.successRatePct < 40) cap = Math.min(cap, 52);
+        else if (mc.successRatePct < 60) cap = Math.min(cap, 64);
+        else if (mc.successRatePct < 75) cap = Math.min(cap, 76);
+        else if (mc.successRatePct < 85) cap = Math.min(cap, 85);
+    }
+
+    const monthsBuf = context?.endBalanceMonthsOfSpending;
+    if (monthsBuf !== null && monthsBuf !== undefined) {
+        if (monthsBuf < 6) cap = Math.min(cap, 50);
+        else if (monthsBuf < 12) cap = Math.min(cap, 60);
+        else if (monthsBuf < 24) cap = Math.min(cap, 72);
+    }
+
+    const margin = context?.fireMetrics?.returnMarginOfSafety;
+    if (margin !== null && margin !== undefined) {
+        if (margin < 0) cap = Math.min(cap, 45);
+        else if (margin < 0.5) cap = Math.min(cap, 60);
+        else if (margin < 1.0) cap = Math.min(cap, 72);
+    }
+
+    const swrStatus = context?.fireMetrics?.swrStatus;
+    const swrGrossPct = context?.fireMetrics?.swrGrossPct;
+    if (swrStatus === 'aggressive' && Number.isFinite(swrGrossPct)) {
+        if (swrGrossPct > 8.0) cap = Math.min(cap, 55);
+        else if (swrGrossPct > 6.0) cap = Math.min(cap, 65);
+        else cap = Math.min(cap, 72);
+    } else if (swrStatus === 'bridge_ok') {
+        cap = Math.min(cap, 84);
+    }
+
+    const bs = context?.budgetSummary;
+    if (bs?.hasData && bs.yearsCount > 0 && bs.deficitYearsCount > 0) {
+        const deficitRatio = bs.deficitYearsCount / bs.yearsCount;
+        if (deficitRatio >= 0.5) cap = Math.min(cap, 62);
+        else cap = Math.min(cap, 75);
+    }
+
+    return Math.max(0, Math.min(100, Math.round(cap)));
+}
 
 const INSIGHT_RETRY_OPTIONS = {
     maxRetries: 1,
@@ -93,9 +286,11 @@ const INSIGHT_RETRY_OPTIONS = {
  * @param {string} language - 'he' or 'en'
  * @returns {string} The prompt string
  */
-export const generateInsightPrompt = (inputs, results, language) => {
+export const generateInsightPrompt = (inputs, results, language, precomputedContext = null) => {
     const isHebrew = language === 'he';
     const currency = isHebrew ? '₪' : '$';
+    const readinessContext = precomputedContext || computeAIReadinessContext(inputs, results);
+    const maxAllowedScore = computeMaxAllowedReadinessScore(readinessContext, results);
 
     // Format Life Events if they exist (only active ones)
     let lifeEventsText = "None";
@@ -436,20 +631,88 @@ ${milestoneLines}
     - Capital gains tax on savings withdrawals: ${inputs.taxRate ?? 25}% flat
 
     Simulation Results (Base Case):
-    - Projected Balance at Retirement: ${currency}${results.balanceAtRetirement}
-    - Projected Balance at End of Retirement: ${currency}${results.balanceAtEnd}
-    - Ran Out of Money At Age: ${results.ranOutAtAge || 'Never (Succesfully funded)'}
-    - Required Capital at Retirement: ${currency}${results.requiredCapitalAtRetirement}
-    - Deficit (Needed Today): ${currency}${results.pvOfDeficit}${inputs.targetEndBalance ? `\n    - Target End Balance Goal: ${currency}${inputs.targetEndBalance}\n    - Gap to Target: ${currency}${Math.round(results.balanceAtEnd - parseFloat(inputs.targetEndBalance))} (${results.balanceAtEnd >= parseFloat(inputs.targetEndBalance) ? 'TARGET MET ✓' : 'SHORTFALL'})` : ''}
+    - Projected Balance at Retirement: ${currency}${Math.round(results.balanceAtRetirement || 0).toLocaleString()}
+    - Projected Balance at End of Retirement: ${currency}${Math.round(results.balanceAtEnd || 0).toLocaleString()}${readinessContext.endBalanceMonthsOfSpending !== null ? ` (safety buffer: ~${readinessContext.endBalanceMonthsOfSpending} months of desired spending)` : ''}
+    - Average Monthly Withdrawal: ${currency}${Math.round(results.averageNetWithdrawal || results.initialNetWithdrawal || monthlyDesired).toLocaleString()}/mo net (${currency}${Math.round(results.averageGrossWithdrawal || results.initialGrossWithdrawal || 0).toLocaleString()}/mo gross)
+    - Ran Out of Money At Age: ${results.ranOutAtAge ? Number(results.ranOutAtAge).toFixed(2) : 'Never (Base case funded)'}
+    - Required Capital at Retirement: ${currency}${Math.round(results.requiredCapitalAtRetirement || 0).toLocaleString()} (Funding gap at retirement: ${readinessContext.fundingGap >= 0 ? '+' : ''}${currency}${Math.round(readinessContext.fundingGap).toLocaleString()})
+    - Deficit (Needed Today): ${currency}${Math.round(results.pvOfDeficit || 0).toLocaleString()}${inputs.targetEndBalance ? `\n    - Target End Balance Goal: ${currency}${inputs.targetEndBalance}\n    - Gap to Target: ${currency}${Math.round(results.balanceAtEnd - parseFloat(inputs.targetEndBalance)).toLocaleString()} (${results.balanceAtEnd >= parseFloat(inputs.targetEndBalance) ? 'TARGET MET ✓' : 'SHORTFALL'})` : ''}
+
+    STRESS TEST, CRASH RESILIENCE & MARGIN OF SAFETY (Executive Summary Data — MUST drive the readinessScore):
+    ${(() => {
+        const lines = [];
+        const cs = readinessContext.crashSummary;
+        if (cs && cs.totalCount > 0) {
+            lines.push(`- Historical & Tomorrow Crash Resilience: ${cs.survivedCount}/${cs.totalCount} crashes survived`);
+            cs.crashes.forEach((c) => {
+                const outcome = c.survived
+                    ? `SURVIVED (end balance ${currency}${Math.round(c.endBalance).toLocaleString()})`
+                    : `FAILED — ran out at age ${c.ranOutAtAge != null ? Number(c.ranOutAtAge).toFixed(2) : '?'}`;
+                lines.push(`  • ${c.en} (worst start ${c.worstStartYear}): ${outcome}`);
+            });
+        }
+        const mc = readinessContext.monteCarlo;
+        if (mc) {
+            lines.push(`- Monte Carlo Simulation (${mc.iterations || 250} runs): ${mc.successRatePct}% success rate | Median end balance: ${currency}${Math.round(mc.medianEndBalance || 0).toLocaleString()} | P10 (worst 10%) end balance: ${currency}${Math.round(mc.p10EndBalance || 0).toLocaleString()}`);
+        }
+        const fm = readinessContext.fireMetrics;
+        if (fm) {
+            lines.push(`- Withdrawal Rate (4% Rule): ${fm.swrGrossPct?.toFixed(2) ?? '?'}% gross (${fm.swrNetPct?.toFixed(2) ?? '?'}% net) | 4% Rule monthly gross cap: ${currency}${Math.round(fm.fourPctMonthlyGross || 0).toLocaleString()} | Status: ${fm.swrStatus}`);
+            if (fm.fireNumber > 0) {
+                lines.push(`- FIRE Readiness (25x): FIRE number ${currency}${Math.round(fm.fireNumber).toLocaleString()} | Today ${fm.firePctToday}% | At retirement ${fm.firePctAtRetirement}% | Tier: ${fm.fireTier}`);
+            }
+            if (fm.breakEvenReturn !== null) {
+                lines.push(`- Break-even Annual Return: ${fm.breakEvenReturn.toFixed(1)}% | Return Margin of Safety: ${fm.returnMarginOfSafety >= 0 ? '+' : ''}${fm.returnMarginOfSafety}%`);
+            }
+            if (fm.inflationRate > 0) {
+                lines.push(`- Inflation-Adjusted Real End Balance: ${currency}${Math.round(fm.realEndBalance || 0).toLocaleString()} (${fm.realPreservationPct}% preserved)`);
+            }
+            if (fm.maxSustainableMonthly != null) {
+                lines.push(`- Max Sustainable Monthly Spending: ${currency}${Math.round(fm.maxSustainableMonthly).toLocaleString()} (${fm.spendingHeadroom >= 0 ? '+' : ''}${currency}${Math.round(fm.spendingHeadroom || 0).toLocaleString()} vs target)`);
+            }
+            if (fm.pensionCoversTargetPct != null) {
+                lines.push(`- Guaranteed Net Pension Floor (official age): covers ${fm.pensionCoversTargetPct}% of monthly target${fm.pensionCoversFixedPct != null ? ` (${fm.pensionCoversFixedPct}% of fixed expenses)` : ''}`);
+            }
+        }
+        const pf = readinessContext.pensionFloor;
+        if (pf?.atRetEnd || pf?.atOfficial) {
+            const parts = [];
+            if (pf.atRetEnd) parts.push(`Age ${pf.atRetEnd.age}: ${currency}${pf.atRetEnd.netMonthly.toLocaleString()}/mo net (+${pf.pensionInterestRate}% capital: ${currency}${pf.atRetEnd.interestMonthly.toLocaleString()}/mo)`);
+            if (pf.atOfficial) parts.push(`Age ${pf.atOfficial.age}: ${currency}${pf.atOfficial.netMonthly.toLocaleString()}/mo net (+${pf.pensionInterestRate}% capital: ${currency}${pf.atOfficial.interestMonthly.toLocaleString()}/mo)`);
+            lines.push(`- Net Pension Milestones: ${parts.join(' | ')}`);
+        }
+        const bh = readinessContext.bucketHealth;
+        if (bh) {
+            lines.push(`- Safe/Surplus Bucket Health: ${bh.enabled ? `Safe ${bh.safePct}% (~${bh.safeYears}y) / Surplus ${bh.surplusPct}% | Verdict: ${bh.verdict}${bh.vsNoBucketWorstDiff != null ? ` | vs No-Bucket worst crash: ${bh.vsNoBucketWorstDiff >= 0 ? '+' : ''}${currency}${Math.round(bh.vsNoBucketWorstDiff).toLocaleString()}` : ''}` : 'Disabled (100% exposed to market sequence risk)'}`);
+        }
+        const bs = readinessContext.budgetSummary;
+        if (bs?.hasData) {
+            lines.push(`- Detailed Budget vs Target (${bs.yearsCount} retirement yrs): Avg budget ${currency}${Math.round(bs.budgetAvg).toLocaleString()}/mo (${bs.pctOfTarget}% of target) | Deficit years: ${bs.deficitYearsCount}/${bs.yearsCount}${bs.worstYear && bs.deficitYearsCount > 0 ? ` (worst deficit ${currency}${Math.round(Math.abs(bs.worstYear.diff)).toLocaleString()}/mo in ${bs.worstYear.year})` : ''}`);
+        }
+        const omy = readinessContext.oneMoreYear;
+        if (omy) {
+            lines.push(`- "One More Year" (+1 yr delay ${omy.currentRetAge}→${omy.delayedRetAge}): +${currency}${Math.round(omy.endBalanceGain || 0).toLocaleString()} end balance | Crash survival: ${omy.survivedBefore}/${omy.totalCrashes} → ${omy.survivedAfter}/${omy.totalCrashes}`);
+        }
+        return lines.length > 0 ? lines.join('\n    ') : 'Unavailable';
+    })()}
     
     Sensitivity Analysis (Impact of changes on Final Balance):
     ${sensitivityText}
     
+    STRICT READINESS SCORE RUBRIC (0-100) — YOU MUST FOLLOW THIS:
+    - Do NOT award a high score just because the base case barely stays above ${currency}0! Surviving the base case with a tiny buffer while failing crash tests, Monte Carlo, or exceeding the 4% withdrawal rule is a FRAGILE plan, NOT a ready plan.
+    - 85–100 (Strong/Bulletproof): Survives 5/5 crashes (or 4/5 with strong buffer), Monte Carlo ≥ 85%, passes 4% withdrawal rule (≤ 4.0% gross), comfortable end-balance buffer (≥ 24+ months of spending), solid return margin of safety (≥ 1.5%).
+    - 70–84 (Good with minor risks): Survives 3–4/5 crashes, Monte Carlo 70–84%, withdrawal rate ≤ 5% (or bridge_ok), moderate buffer (12–24 months of spending).
+    - 50–69 (Fragile / Tight margin): Base case funded, but survives only 1–2/5 crashes, OR Monte Carlo 40–69%, OR aggressive withdrawal rate (> 5–6% gross), OR razor-thin buffer (< 12 months of spending), OR return margin of safety < 1%.
+    - 0–49 (High Risk / Not Ready): Base case runs out of money, OR 0/5 crashes survive with low Monte Carlo (< 40%) or < 6 months safety buffer or very high withdrawal rate (> 8% gross).
+    - Hard ceiling for THIS scenario based on objective stress tests & 4% rule: readinessScore MUST NOT exceed ${maxAllowedScore}.
+    - Always explicitly mention the user's gross/net withdrawal rate vs the 4% Rule in your executiveSummary or weaknesses/strengths.
+
     Your Output Requirements:
     1. **Language**: The response MUST be in ${isHebrew ? 'Hebrew (Modern, professional yet accessible)' : 'English'}.
     2. **Format**: Return a strict JSON object with the following structure:
     {
-        "readinessScore": number, // 0-100 score of how ready the user is
+        "readinessScore": number, // 0-${maxAllowedScore} score strictly following the rubric above (incorporating crash resilience, Monte Carlo, and safety buffer)
         "executiveSummary": "string", // 2-3 sentences with specific numbers: current savings, projected balance at retirement, balance at end, monthly income vs required
         "retirementAgeRecommendation": {
             "recommendedAge": number, // The specific age recommended (e.g. 67)
@@ -809,8 +1072,10 @@ export async function getGlobalRangeAIInsights(allParamResults, provider, model,
  * @param {string} language
  * @returns {Promise<Object>} The JSON response from the AI
  */
-export async function getAIInsights(inputs, results, provider, model, apiKeyOverride = null, language = 'he', { signal } = {}) {
-    const prompt = generateInsightPrompt(inputs, results, language);
+export async function getAIInsights(inputs, results, provider, model, apiKeyOverride = null, language = 'he', { signal, budgetData = null } = {}) {
+    const readinessContext = computeAIReadinessContext(inputs, results, budgetData);
+    const maxAllowedScore = computeMaxAllowedReadinessScore(readinessContext, results);
+    const prompt = generateInsightPrompt(inputs, results, language, readinessContext);
 
     const envKey = getProviderEnvKey(provider);
     const apiKey = apiKeyOverride?.trim() || (envKey ? import.meta.env[envKey]?.trim() : null);
@@ -874,8 +1139,12 @@ export async function getAIInsights(inputs, results, provider, model, apiKeyOver
         // Check if aborted while waiting for response
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-        // Parse JSON
-        return parseAiJson(responseText);
+        // Parse JSON and enforce objective stress-test ceiling on readinessScore
+        const parsed = parseAiJson(responseText);
+        if (parsed && typeof parsed.readinessScore === 'number' && Number.isFinite(parsed.readinessScore)) {
+            parsed.readinessScore = Math.max(0, Math.min(maxAllowedScore, Math.round(parsed.readinessScore)));
+        }
+        return parsed;
 
     } catch (error) {
         console.error("AI Insight Error:", error);
