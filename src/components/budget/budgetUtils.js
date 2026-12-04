@@ -41,9 +41,11 @@ export function matchIncrease(itemLabel, incLabel) {
 }
 
 export function monthlyOfBudgetItem(item) {
-    if (!item || item.enabled === false) return 0;
+    if (!item || isBudgetItemPaused(item)) return 0;
     if (item.type === 'loan') {
-        return (item.tracks || []).reduce((sum, track) => sum + (track.amount || 0), 0);
+        return (item.tracks || [])
+            .filter(trackActive)
+            .reduce((sum, track) => sum + (track.amount || 0), 0);
     }
     return item.frequency === 'annual' ? (item.amount || 0) / 12 : (item.amount || 0);
 }
@@ -167,7 +169,12 @@ export const trackActiveInFuture = (track, projYears) => {
 
 export const trackActiveInYear = (track, year) => {
     if (!track.endDate) return true;
-    return parseInt(track.endDate.split('-')[0]) >= year;
+    const endYear = parseInt(track.endDate.split('-')[0], 10);
+    if (endYear < year) return false;
+    if (endYear === new Date().getFullYear() && year === endYear) {
+        return trackActive(track);
+    }
+    return true;
 };
 
 export const toProjectedMonthly = (item, projFactor, projYears) => {

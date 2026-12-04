@@ -53,7 +53,12 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
     if (!isOpen) return null;
 
     const handleAgeChange = (e) => {
-        setLocalInputs(prev => ({ ...prev, retirementStartAge: parseFloat(e.target.value) }));
+        const val = parseFloat(e.target.value);
+        setLocalInputs(prev => ({
+            ...prev,
+            retirementStartAge: val,
+            retirementEndAge: prev.retirementEndAge <= val ? val + 1 : prev.retirementEndAge
+        }));
     };
 
     const handleEndAgeChange = (e) => {

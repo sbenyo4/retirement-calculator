@@ -205,8 +205,9 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
     // Get config for current parameter
     const config = PARAMETER_CONFIG[parameterType];
 
-    // Dynamic range based on current input value
-    const currentValue = parseFloat(inputs[config.inputKey]) || config.defaultRange[0];
+    // Dynamic range based on current input value (preserve explicit 0%)
+    const parsedCurInput = parseFloat(inputs[config.inputKey]);
+    const currentValue = Number.isFinite(parsedCurInput) ? parsedCurInput : config.defaultRange[0];
 
     // State for range controls
     const [rangeMin, setRangeMin] = useState(() => {
@@ -248,7 +249,8 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
     const handleParameterChange = (newType) => {
         setParameterType(newType);
         const newConfig = PARAMETER_CONFIG[newType];
-        const newCurrentValue = parseFloat(inputs[newConfig.inputKey]) || newConfig.defaultRange[0];
+        const parsedNewCur = parseFloat(inputs[newConfig.inputKey]);
+        const newCurrentValue = Number.isFinite(parsedNewCur) ? parsedNewCur : newConfig.defaultRange[0];
 
         if ([PARAMETER_TYPES.INTEREST, PARAMETER_TYPES.ACCUMULATION_RATE, PARAMETER_TYPES.SAFE_RATE, PARAMETER_TYPES.SURPLUS_RATE, PARAMETER_TYPES.INFLATION].includes(newType)) {
             setRangeMin(Math.max(newConfig.min, newCurrentValue - 4));
@@ -324,6 +326,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                     label: config.format(value, language),
                     balanceAtEnd: result.balanceAtEnd,
                     surplus: result.surplus,
+                    ranOutAtAge: result.ranOutAtAge ?? null,
                     isCurrent: Math.abs(value - currentValue) < stepSize / 2
                 });
             } catch (e) {
@@ -500,7 +503,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                         ? 'rgba(250, 204, 21, 0.8)' // Yellow for current
                         : isTargetBalance
                             ? 'rgba(99, 102, 241, 0.7)' // Indigo for target balance mode
-                            : r.balanceAtEnd >= 0
+                            : !r.ranOutAtAge
                                 ? 'rgba(52, 211, 153, 0.7)' // Green
                                 : 'rgba(248, 113, 113, 0.7)' // Red
                 ),
@@ -509,7 +512,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                         ? 'rgb(250, 204, 21)'
                         : isTargetBalance
                             ? 'rgb(99, 102, 241)'
-                            : r.balanceAtEnd >= 0
+                            : !r.ranOutAtAge
                                 ? 'rgb(52, 211, 153)'
                                 : 'rgb(248, 113, 113)'
                 ),
@@ -686,20 +689,29 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
             : [PARAMETER_TYPES.INTEREST, PARAMETER_TYPES.INCOME, PARAMETER_TYPES.RETIREMENT_AGE, PARAMETER_TYPES.INFLATION];
         const allParamData = allParamTypes.map(pt => {
             const cfg = PARAMETER_CONFIG[pt];
-            const curVal = parseFloat(inputs[cfg.inputKey]) || cfg.defaultRange[0];
+            const parsedCur = parseFloat(inputs[cfg.inputKey]);
+            const curVal = Number.isFinite(parsedCur) ? parsedCur : cfg.defaultRange[0];
             const results = [];
             const effectiveMin = cfg.defaultRange[0], effectiveMax = cfg.defaultRange[1];
             for (let v = effectiveMin; v <= effectiveMax; v += cfg.step) {
                 try {
                     const r = calculateChartScenarioProjection(inputs, cfg.inputKey, v);
-                    results.push({ value: v, label: cfg.format(v, language), balanceAtEnd: r.balanceAtEnd, isCurrent: Math.abs(v - curVal) < cfg.step / 2 });
+                    results.push({
+                        value: v,
+                        label: cfg.format(v, language),
+                        balanceAtEnd: r.balanceAtEnd,
+                        ranOutAtAge: r.ranOutAtAge ?? null,
+                        isSafe: !r.ranOutAtAge,
+                        isCurrent: Math.abs(v - curVal) < cfg.step / 2
+                    });
                 } catch { /* skip */ }
             }
             if (!results.length) return null;
-            const positive = results.filter(r => r.balanceAtEnd >= 0);
+            const positive = results.filter(r => r.isSafe);
             let breakEven = null;
             for (let i = 1; i < results.length; i++) {
-                if (results[i - 1].balanceAtEnd < 0 && results[i].balanceAtEnd >= 0) { breakEven = results[i].label; break; }
+                if (!results[i - 1].isSafe && results[i].isSafe) { breakEven = results[i].label; break; }
+                if (results[i - 1].isSafe && !results[i].isSafe) { breakEven = results[i - 1].label; break; }
             }
             const cur = results.find(r => r.isCurrent);
             const best = results.reduce((a, b) => b.balanceAtEnd > a.balanceAtEnd ? b : a, results[0]);
