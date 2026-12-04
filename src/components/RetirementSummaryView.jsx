@@ -87,7 +87,8 @@ function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtS
         if (!Array.isArray(history) || history.length < 2) return [];
         // Aggregate by calendarYear (fallback to floored age) so partial end-of-horizon months never create overlapping bars
         const byYear = new Map();
-        for (const h of history) {
+        for (let idx = 0; idx < history.length; idx++) {
+            const h = history[idx];
             const age = Math.round((h.age ?? 0) * 10) / 10;
             const key = h.calendarYear ?? Math.floor(age);
             const prev = byYear.get(key);
@@ -95,6 +96,14 @@ function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtS
             const grossW = isDecum ? Math.max(0, h.yearlyGrossWithdrawal ?? h.withdrawal ?? 0) : 0;
             const taxW = isDecum ? Math.max(0, (h.yearlyTaxPaid || 0) + (h.safeRefillTax || 0)) : 0;
             const netW = isDecum ? Math.max(0, h.yearlyNetWithdrawal ?? (grossW - (h.yearlyTaxPaid || 0))) : 0;
+            const contrib = !isDecum ? (h.contribution || 0) : 0;
+            let rowGain = 0;
+            if (typeof h.interestEarned === 'number' && Number.isFinite(h.interestEarned)) {
+                rowGain = h.interestEarned;
+            } else if (idx > 0) {
+                const prevBal = Math.max(0, history[idx - 1].balance ?? 0);
+                rowGain = Math.max(0, h.balance ?? 0) - prevBal - contrib + grossW + (h.safeRefillTax || 0);
+            }
             byYear.set(key, {
                 age,
                 year: h.calendarYear ?? prev?.year ?? null,
@@ -103,6 +112,7 @@ function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtS
                 withdrawal: (prev?.withdrawal || 0) + grossW,
                 netWithdrawal: (prev?.netWithdrawal || 0) + netW,
                 tax: (prev?.tax || 0) + taxW,
+                gain: (prev?.gain || 0) + rowGain,
             });
         }
         return Array.from(byYear.values()).sort((a, b) => a.age - b.age);
@@ -145,9 +155,10 @@ function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtS
         const prev = withdrawalBars[withdrawalBars.length - 1];
         if (prev && Math.abs(cx - prev.x) < barW + 2) {
             prev.withdrawal += p.withdrawal;
+            prev.gain += (p.gain || 0);
             prev.indices.push(i);
         } else {
-            withdrawalBars.push({ key: p.age, x: cx, withdrawal: p.withdrawal, indices: [i] });
+            withdrawalBars.push({ key: p.age, x: cx, withdrawal: p.withdrawal, gain: p.gain || 0, indices: [i] });
         }
     }
     const maxBarW = Math.max(0, ...withdrawalBars.map((b) => b.withdrawal));
@@ -191,22 +202,40 @@ function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtS
                         </linearGradient>
                     </defs>
                     <path d={areaPath} fill="url(#rcSummaryCapGrad)" />
-                    {/* Yearly withdrawal overlay bars along bottom */}
+                    {/* Yearly withdrawal overlay bars along bottom — orange bars with ✓ when annual gain covers withdrawal */}
                     {maxBarW > 0 && withdrawalBars.map((b) => {
                         const bh = Math.max(3, (b.withdrawal / maxBarW) * maxBarH);
+                        const by = H - padBot - bh;
                         const isActiveBar = b.indices.includes(hoveredIdx);
+                        const isCovered = b.gain >= b.withdrawal;
+                        const fill = isActiveBar
+                            ? (isLight ? 'rgba(234, 88, 12, 0.9)' : 'rgba(251, 146, 60, 0.95)')
+                            : (isLight ? 'rgba(234, 88, 12, 0.42)' : 'rgba(251, 146, 60, 0.48)');
+                        const showCheck = isCovered && barW >= 6 && bh >= 10;
+                        const cx = b.x + barW / 2;
+                        const cy = by + bh / 2;
+                        const s = Math.min(barW * 0.28, 2.6);
                         return (
-                            <rect
-                                key={b.key}
-                                x={b.x}
-                                y={H - padBot - bh}
-                                width={barW}
-                                height={bh}
-                                rx="1.5"
-                                fill={isActiveBar
-                                    ? (isLight ? 'rgba(234, 88, 12, 0.9)' : 'rgba(251, 146, 60, 0.95)')
-                                    : (isLight ? 'rgba(234, 88, 12, 0.42)' : 'rgba(251, 146, 60, 0.48)')}
-                            />
+                            <g key={b.key}>
+                                <rect
+                                    x={b.x}
+                                    y={by}
+                                    width={barW}
+                                    height={bh}
+                                    rx="1.5"
+                                    fill={fill}
+                                />
+                                {showCheck && (
+                                    <path
+                                        d={`M${(cx - s).toFixed(1)},${(cy + 0.1).toFixed(1)} L${(cx - s * 0.25).toFixed(1)},${(cy + s * 0.75).toFixed(1)} L${(cx + s).toFixed(1)},${(cy - s * 0.65).toFixed(1)}`}
+                                        fill="none"
+                                        stroke={isActiveBar ? '#ffffff' : (isLight ? '#7c2d12' : '#fff7ed')}
+                                        strokeWidth="1.3"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                    />
+                                )}
+                            </g>
                         );
                     })}
                     <path
@@ -263,18 +292,21 @@ function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtS
                     )}
                 </svg>
 
-                {/* Floating interactive tooltip */}
-                {active && (
+                {/* Floating interactive tooltip — edge-anchored near chart sides so it never clips */}
+                {active && (() => {
+                    const tooltipStyle = activePctX >= 62
+                        ? { right: 0, transform: 'translateY(-100%)' }
+                        : activePctX <= 38
+                            ? { left: 0, transform: 'translateY(-100%)' }
+                            : { left: `${activePctX}%`, transform: 'translate(-50%, -100%)' };
+                    return (
                     <div
-                        className={`pointer-events-none absolute -top-2 z-20 rounded-lg border px-2.5 py-1.5 text-[11px] shadow-lg whitespace-nowrap ${
+                        className={`pointer-events-none absolute -top-2 z-20 max-w-full rounded-lg border px-2.5 py-1.5 text-[11px] shadow-lg whitespace-nowrap ${
                             isLight
                                 ? 'bg-white/95 border-slate-200 text-slate-800'
                                 : 'bg-slate-900/95 border-white/15 text-slate-100'
                         }`}
-                        style={{
-                            left: `${Math.min(78, Math.max(22, activePctX))}%`,
-                            transform: 'translate(-50%, -100%)',
-                        }}
+                        style={tooltipStyle}
                         dir={isHe ? 'rtl' : 'ltr'}
                     >
                         <div className="font-bold flex items-center justify-between gap-2 mb-0.5">
@@ -290,6 +322,35 @@ function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtS
                             <span className={isLight ? 'text-slate-500' : 'text-slate-400'}>{isHe ? 'יתרה:' : 'Balance:'}</span>
                             <span className="font-bold">{fmt(active.balance)}</span>
                         </div>
+                        {hoveredIdx > 0 && (() => {
+                            const gain = active.gain || 0;
+                            const diff = active.withdrawal > 0 ? gain - active.withdrawal : null;
+                            const currencySym = isHe ? '₪' : '$';
+                            const fmtSigned = (v) => `${v >= 0 ? '+' : '-'}${currencySym}${Math.round(Math.abs(v)).toLocaleString()}`;
+                            const gainCls = gain >= 0
+                                ? (isLight ? 'text-emerald-700' : 'text-emerald-300')
+                                : (isLight ? 'text-rose-600' : 'text-rose-400');
+                            const diffCls = diff != null && diff >= 0
+                                ? (isLight ? 'text-emerald-600' : 'text-emerald-400')
+                                : (isLight ? 'text-rose-600' : 'text-rose-400');
+                            return (
+                                <div className="flex items-center justify-between gap-3 tabular-nums">
+                                    <span className={isLight ? 'text-slate-500' : 'text-slate-400'}>
+                                        {isHe ? 'רווח שנתי:' : 'Annual gain:'}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5" dir="ltr">
+                                        <span className={`font-semibold ${gainCls}`} dir={isHe ? 'rtl' : 'ltr'}>
+                                            {fmt(gain)}
+                                        </span>
+                                        {diff !== null && (
+                                            <span className={`text-[10px] font-medium ${diffCls}`} style={{ unicodeBidi: 'isolate' }}>
+                                                ({fmtSigned(diff)})
+                                            </span>
+                                        )}
+                                    </span>
+                                </div>
+                            );
+                        })()}
                         {active.withdrawal > 0 && (
                             <>
                                 <div className="flex items-center justify-between gap-3 tabular-nums">
@@ -303,7 +364,8 @@ function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtS
                             </>
                         )}
                     </div>
-                )}
+                    );
+                })()}
             </div>
 
             <div className={`flex items-center justify-between gap-2 text-[10px] tabular-nums ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
@@ -320,6 +382,10 @@ function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtS
                         <span className="inline-flex items-center gap-1">
                             <span className="w-2 h-2 rounded-xs bg-orange-400/70 inline-block" />
                             {isHe ? 'משיכה שנתית' : 'Withdrawals'}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5">
+                            <span className="font-bold">✓</span>
+                            {isHe ? 'רווח מכסה' : 'Covered'}
                         </span>
                     </span>
                 )}
@@ -712,7 +778,7 @@ export default function RetirementSummaryView({
                         <Sparkles size={18} />
                     </div>
                     <div>
-                        <h2 className={`text-base font-bold leading-tight ${textPrimary}`}>
+                        <h2 className={`text-[17px] font-bold leading-tight ${textPrimary}`}>
                             {isHe ? 'סיכום מוכנות לפרישה — מבט על מלא' : 'Retirement Readiness — Full Executive Summary'}
                         </h2>
                         <p className={`text-xs ${textMuted} mt-0.5`}>
@@ -935,7 +1001,7 @@ export default function RetirementSummaryView({
                         <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                                 <Gauge size={16} className={isLight ? 'text-teal-600' : 'text-teal-400'} />
-                                <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                <h3 className={`text-[15px] font-bold ${textPrimary}`}>
                                     {isHe ? 'חוק ה-4% ושיעור משיכה' : '4% Rule & Withdrawal Rate'}
                                 </h3>
                             </div>
@@ -1015,7 +1081,7 @@ export default function RetirementSummaryView({
                         <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                                 <Flame size={16} className={isLight ? 'text-orange-500' : 'text-orange-400'} />
-                                <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                <h3 className={`text-[15px] font-bold ${textPrimary}`}>
                                     {isHe ? 'עצמאות כלכלית (FIRE)' : 'FIRE & Independence'}
                                 </h3>
                             </div>
@@ -1097,7 +1163,7 @@ export default function RetirementSummaryView({
                         <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                                 <ShieldCheck size={16} className={isLight ? 'text-blue-600' : 'text-blue-400'} />
-                                <h3 className={`text-sm font-bold ${textPrimary}`}>
+                                <h3 className={`text-[15px] font-bold ${textPrimary}`}>
                                     {isHe ? 'מרווח ביטחון ורצפת קצבאות' : 'Margin of Safety & Income Floor'}
                                 </h3>
                             </div>
@@ -1183,7 +1249,7 @@ export default function RetirementSummaryView({
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                             <TrendingUp size={16} className={isLight ? 'text-blue-600' : 'text-blue-400'} />
-                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                            <h3 className={`text-[15px] font-bold ${textPrimary}`}>
                                 {isHe ? 'מסלול ההון, משיכות וריביות' : 'Capital, Withdrawals & Rates'}
                             </h3>
                         </div>
@@ -1224,8 +1290,8 @@ export default function RetirementSummaryView({
                         <span>
                             {inputs?.enableBuckets
                                 ? (isHe
-                                    ? `ריביות: צבירה ${inputs.annualReturnRate ?? 0}% · בטוח ${inputs.bucketSafeRate ?? 0}% · עודף ${inputs.bucketSurplusRate ?? 0}%`
-                                    : `Rates: Accum ${inputs.annualReturnRate ?? 0}% · Safe ${inputs.bucketSafeRate ?? 0}% · Surplus ${inputs.bucketSurplusRate ?? 0}%`)
+                                    ? `ריביות: צבירה ${inputs.annualReturnRate ?? 0}% · בטוח ${inputs.bucketSafeRate ?? 0}% · עודף ${inputs.bucketSurplusRate ?? 0}%${inputs?.variableRatesEnabled ? ' (משתנה)' : ''}`
+                                    : `Rates: Accum ${inputs.annualReturnRate ?? 0}% · Safe ${inputs.bucketSafeRate ?? 0}% · Surplus ${inputs.bucketSurplusRate ?? 0}%${inputs?.variableRatesEnabled ? ' (var)' : ''}`)
                                 : (isHe
                                     ? `ריבית שנתית: ${inputs?.annualReturnRate ?? 0}%${inputs?.variableRatesEnabled ? ' (משתנה)' : ''}`
                                     : `Return: ${inputs?.annualReturnRate ?? 0}%${inputs?.variableRatesEnabled ? ' (var)' : ''}`)}
@@ -1245,7 +1311,7 @@ export default function RetirementSummaryView({
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                             <Wallet size={16} className={isLight ? 'text-emerald-600' : 'text-emerald-400'} />
-                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                            <h3 className={`text-[15px] font-bold ${textPrimary}`}>
                                 {isHe ? 'תקציב מול יעד לפי שנים' : 'Budget vs Target by Year'}
                             </h3>
                         </div>
@@ -1293,7 +1359,7 @@ export default function RetirementSummaryView({
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                             <Clock size={16} className={isLight ? 'text-amber-600' : 'text-amber-400'} />
-                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                            <h3 className={`text-[15px] font-bold ${textPrimary}`}>
                                 {isHe ? 'סינדרום "עוד שנה אחת"' : '"One More Year" Test'}
                             </h3>
                         </div>
@@ -1366,7 +1432,7 @@ export default function RetirementSummaryView({
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                             <Landmark size={16} className={isLight ? 'text-indigo-600' : 'text-indigo-400'} />
-                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                            <h3 className={`text-[15px] font-bold ${textPrimary}`}>
                                 {isHe ? `פנסיה + ${pensionInterestRate}% (גיל ${retEndAge} מול ${officialAge})` : `Pension + ${pensionInterestRate}% (${retEndAge} vs ${officialAge})`}
                             </h3>
                         </div>
@@ -1440,7 +1506,7 @@ export default function RetirementSummaryView({
                                 <ShieldAlert size={15} className={`shrink-0 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />
                             )}
                             <h3
-                                className={`text-sm font-bold whitespace-nowrap ${textPrimary}`}
+                                className={`text-[15px] font-bold whitespace-nowrap ${textPrimary}`}
                                 title={isHe ? 'נבדק לפי שנת ההתחלה הגרועה ביותר לכל משבר' : 'Tested at the worst start year for each crash'}
                             >
                                 {isHe ? 'עמידות במשברים' : 'Crash Resilience'}
@@ -1625,7 +1691,7 @@ export default function RetirementSummaryView({
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                             <Sliders size={16} className={isLight ? 'text-blue-600' : 'text-blue-400'} />
-                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                            <h3 className={`text-[15px] font-bold ${textPrimary}`}>
                                 {isHe ? 'מה הכי משפיע?' : 'Top Impact Drivers'}
                             </h3>
                         </div>
@@ -1685,7 +1751,7 @@ export default function RetirementSummaryView({
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                             <Target size={16} className={isLight ? 'text-cyan-600' : 'text-cyan-400'} />
-                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                            <h3 className={`text-[15px] font-bold ${textPrimary}`}>
                                 {isHe ? 'אירועי חיים מתוכננים' : 'Planned Life Events'}
                             </h3>
                             {lifeEventsSummary.hasData && (
@@ -1751,7 +1817,7 @@ export default function RetirementSummaryView({
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                             <History size={16} className={isLight ? 'text-violet-600' : 'text-violet-400'} />
-                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                            <h3 className={`text-[15px] font-bold ${textPrimary}`}>
                                 {isHe ? 'תכנון מול ביצוע' : 'Plan vs Actual'}
                             </h3>
                             {planVsActual.hasData && (
@@ -1848,7 +1914,7 @@ export default function RetirementSummaryView({
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                             <ClipboardCheck size={16} className={isLight ? 'text-amber-600' : 'text-amber-400'} />
-                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                            <h3 className={`text-[15px] font-bold ${textPrimary}`}>
                                 {isHe ? 'צ׳קליסט פרישה — ביצוע מול פתוח' : 'Retirement Checklist Progress'}
                             </h3>
                         </div>
@@ -1927,7 +1993,7 @@ export default function RetirementSummaryView({
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                             <BrainCircuit size={16} className={isLight ? 'text-purple-600' : 'text-purple-400'} />
-                            <h3 className={`text-sm font-bold ${textPrimary}`}>
+                            <h3 className={`text-[15px] font-bold ${textPrimary}`}>
                                 {isHe ? 'תובנות והערות AI' : 'AI Insights & Highlights'}
                             </h3>
                         </div>

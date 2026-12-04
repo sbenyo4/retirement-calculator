@@ -258,6 +258,7 @@ export function calculateDecumulation({
     let yearlySafeWithdrawal = 0;
     let yearlySurplusWithdrawal = 0;
     let yearlyGrossWithdrawal = 0;
+    let yearlyInterestEarned = 0;
     let yearlyNetWithdrawal = 0;
     let yearlyTaxPaid = 0;
     let recordedDepletion = false;
@@ -771,6 +772,7 @@ export function calculateDecumulation({
         const monthTaxPaid = Math.max(0, grossWithdrawal - netWithdrawal);
         totalTaxPaid += monthTaxPaid;
         yearlyGrossWithdrawal += grossWithdrawal;
+        yearlyInterestEarned += effectiveInterest;
         yearlyNetWithdrawal += netWithdrawal;
         yearlyTaxPaid += monthTaxPaid;
 
@@ -919,6 +921,7 @@ export function calculateDecumulation({
                 yearlyGrossWithdrawal,
                 yearlyNetWithdrawal,
                 yearlyTaxPaid,
+                interestEarned: yearlyInterestEarned,
                 safeRefill: enableBuckets ? yearSafeRefill : 0,
                 safeRefillTax: enableBuckets ? yearSafeRefillTax : 0,
                 surplusRatePct: enableBuckets ? pvSurplusAnnualRate : annualReturnRate,
@@ -933,6 +936,7 @@ export function calculateDecumulation({
             yearlyGrossWithdrawal = 0;
             yearlyNetWithdrawal = 0;
             yearlyTaxPaid = 0;
+            yearlyInterestEarned = 0;
         }
 
         if (retirementBalance <= 0) {
