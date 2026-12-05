@@ -68,6 +68,14 @@ describe('retirement summary header', () => {
         expect(screen.queryByText('משיכה ממוצעת מול 4%')).not.toBeInTheDocument();
     });
 
+    it('shows the Rule of 300 on the existing FIRE capital row', () => {
+        computeCrashResilienceSummary.mockReturnValue({ survivedCount: 5, totalCount: 5, crashes: [] });
+        render(<RetirementSummaryView inputs={inputs} results={results} />);
+        const capitalTarget = screen.getByText('יעד הון לפי כלל ה־300:');
+        expect(capitalTarget).toHaveTextContent('300,000');
+        expect(capitalTarget.getAttribute('title')).toContain('1,000');
+    });
+
     it.each([
         { averageGrossWithdrawal: 40, rate: '4.00%', color: 'border-emerald-200' },
         { averageGrossWithdrawal: 50, rate: '5.00%', color: 'border-amber-200' },

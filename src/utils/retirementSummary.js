@@ -446,6 +446,7 @@ export function computeFireAndSafetyMetrics(inputs, results, budgetSummary = nul
         initialGrossMonthly: Math.round(initialGrossMonthly),
         runwayYearsAtZeroReal,
         bridgeYears: Math.round(bridgeYears * 10) / 10,
+        fireMonthlySpending: effectiveMonthlySpending,
         fireNumber,
         firePctToday,
         firePctAtRetirement,

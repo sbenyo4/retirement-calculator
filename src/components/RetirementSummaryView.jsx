@@ -1176,10 +1176,13 @@ export default function RetirementSummaryView({
 
                         <div className="flex-1 flex flex-col justify-center space-y-2">
                             <div className="space-y-1.5">
-                                <div className="flex items-baseline justify-between text-xs">
-                                    <span className={textMuted}>
-                                        {isHe ? 'מספר FIRE (×25 הוצאה): ' : 'FIRE # (25×): '}
-                                        <strong className={textPrimary}>{fmtShort(fireMetrics.fireNumber)}</strong>
+                                <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs">
+                                    <span className={textMuted}
+                                        title={isHe
+                                            ? `יעד הוצאה חודשי של ${fmt(fireMetrics.fireMonthlySpending)} כפול 300, לפני קיזוז הכנסות נוספות`
+                                            : `Monthly spending target of ${fmt(fireMetrics.fireMonthlySpending)} multiplied by 300, before other income`}>
+                                        {isHe ? 'יעד הון לפי כלל ה־300: ' : 'Capital target (Rule of 300): '}
+                                        <bdi className={`font-bold tabular-nums ${textPrimary}`}>{fmt(fireMetrics.fireNumber)}</bdi>
                                     </span>
                                     <span className={`font-bold tabular-nums ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
                                         {isHe ? `היום ${fireMetrics.firePctToday}% · בפרישה ${fireMetrics.firePctAtRetirement}%` : `Now ${fireMetrics.firePctToday}% · Retire ${fireMetrics.firePctAtRetirement}%`}
