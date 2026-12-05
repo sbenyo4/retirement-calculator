@@ -113,6 +113,33 @@ describe('retirementSummary utilities', () => {
         expect(fixed.retirementIncomeCoverage.shortfallMonths).toBe(0);
     });
 
+    it('uses the projected average withdrawal in the summary when income starts later', () => {
+        const now = new Date();
+        const incomeStart = new Date(now.getFullYear(), now.getMonth() + 13, 1);
+        const inputs = {
+            ...sampleInputs,
+            currentAge: 60,
+            retirementStartAge: 60,
+            retirementEndAge: 62,
+            currentSavings: 12000,
+            monthlyContribution: 0,
+            monthlyNetIncomeDesired: 100,
+            annualReturnRate: 0,
+            inflationRate: 0,
+            taxRate: 0,
+            lifeEvents: [{
+                enabled: true,
+                type: 'incomeChange',
+                monthlyChange: 50,
+                startDate: { year: incomeStart.getFullYear(), month: incomeStart.getMonth() + 1 },
+            }],
+        };
+        const projection = calculateRetirementProjection(inputs);
+        expect(projection.initialGrossWithdrawal).toBe(100);
+        expect(projection.averageGrossWithdrawal).toBe(75);
+        expect(computeFireAndSafetyMetrics(inputs, projection).swrGrossPct).toBe(7.5);
+    });
+
     it('ranks sensitivity drivers descending by impact spread', () => {
         const base = calculateRetirementProjection(sampleInputs);
         const drivers = computeTopSensitivityDrivers(sampleInputs, base.balanceAtEnd);

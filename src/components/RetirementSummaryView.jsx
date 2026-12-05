@@ -867,6 +867,19 @@ export default function RetirementSummaryView({
                                 <bdi dir="ltr" className="tabular-nums">{crashSummary.survivedCount}/{crashSummary.totalCount}</bdi>
                             </RetirementStatusBadge>
                         )}
+                        {fireMetrics?.swrGrossPct > 0 && (
+                            <RetirementStatusBadge
+                                status={fireMetrics.swrGrossPct <= 4 ? 'pass' : 'partial'}
+                                isLight={isLight}
+                                icon={Gauge}
+                                title={isHe
+                                    ? 'משיכה שנתית ממוצעת ברוטו לאורך הפרישה, כאחוז מהתיק בתחילת הפרישה. 4% משמש כאן כנקודת ייחוס.'
+                                    : 'Average annual gross withdrawal over retirement as a share of the starting portfolio. 4% is shown as a reference.'}
+                            >
+                                <span>{isHe ? 'משיכה ממוצעת מול 4%' : 'Average withdrawal vs 4%'}</span>
+                                <bdi dir="ltr" className="tabular-nums">{fireMetrics.swrGrossPct.toFixed(2)}%</bdi>
+                            </RetirementStatusBadge>
+                        )}
                     </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">

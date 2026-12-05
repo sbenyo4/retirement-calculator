@@ -65,5 +65,18 @@ describe('retirement summary header', () => {
         expect(screen.queryByText('עמידה במשברים')).not.toBeInTheDocument();
         expect(screen.queryByText(/יעד ההכנסה (מכוסה|אינו מכוסה)/)).not.toBeInTheDocument();
         expect(screen.queryByText('ציון AI:')).not.toBeInTheDocument();
+        expect(screen.queryByText('משיכה ממוצעת מול 4%')).not.toBeInTheDocument();
+    });
+
+    it.each([
+        { averageGrossWithdrawal: 40, rate: '4.00%', color: 'border-emerald-200' },
+        { averageGrossWithdrawal: 50, rate: '5.00%', color: 'border-amber-200' },
+    ])('uses the same average rate of $rate in the header and the detailed card', ({ averageGrossWithdrawal, rate, color }) => {
+        computeCrashResilienceSummary.mockReturnValue({ survivedCount: 5, totalCount: 5, crashes: [] });
+        render(<RetirementSummaryView inputs={inputs} results={{ ...results, averageGrossWithdrawal, initialGrossWithdrawal: 100 }} />);
+        const badge = screen.getByText('משיכה ממוצעת מול 4%').parentElement;
+        expect(badge).toHaveClass(color);
+        expect(badge).toHaveTextContent(rate);
+        expect(screen.getAllByText(rate)).toHaveLength(2);
     });
 });
