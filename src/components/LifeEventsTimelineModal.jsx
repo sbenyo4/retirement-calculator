@@ -770,7 +770,7 @@ export default function LifeEventsTimelineModal({
 
                                     {layoutEvents
                                         .filter(event => {
-                                            if (!showDisabledEvents && !event.enabled) return false;
+                                            if (!showDisabledEvents && event.enabled === false) return false;
                                             const colorClass = event.colorClass || '';
                                             if (colorClass.includes('green')) return visibleColors.green;
                                             if (colorClass.includes('red')) return visibleColors.red;
@@ -796,7 +796,7 @@ export default function LifeEventsTimelineModal({
                                             return (
                                                 <React.Fragment key={event.id}>
                                                     <div
-                                                        className={`absolute w-[2px] border-l-2 border-dashed ${isLight ? 'border-gray-400' : 'border-gray-500'} ${!event.enabled ? 'opacity-20' : 'opacity-60'} pointer-events-none`}
+                                                        className={`absolute w-[2px] border-l-2 border-dashed ${isLight ? 'border-gray-400' : 'border-gray-500'} ${event.enabled === false ? 'opacity-20' : 'opacity-60'} pointer-events-none`}
                                                         style={{
                                                             left: `${event.startPos}%`,
                                                             top: '48%',
@@ -807,7 +807,7 @@ export default function LifeEventsTimelineModal({
                                                     />
                                                     {event.isRecurring && (
                                                         <div
-                                                            className={`absolute w-[2px] border-l-2 border-dashed ${isLight ? 'border-gray-400' : 'border-gray-500'} ${!event.enabled ? 'opacity-20' : 'opacity-60'} pointer-events-none`}
+                                                            className={`absolute w-[2px] border-l-2 border-dashed ${isLight ? 'border-gray-400' : 'border-gray-500'} ${event.enabled === false ? 'opacity-20' : 'opacity-60'} pointer-events-none`}
                                                             style={{
                                                                 left: `${event.endPos}%`,
                                                                 top: '48%',
@@ -819,7 +819,7 @@ export default function LifeEventsTimelineModal({
                                                     )}
 
                                                     <div
-                                                        className={`absolute cursor-pointer transition-all pointer-events-auto ${!event.enabled ? 'opacity-40 grayscale' : 'hover:scale-105'}`}
+                                                        className={`absolute cursor-pointer transition-all pointer-events-auto ${event.enabled === false ? 'opacity-40 grayscale' : 'hover:scale-105'}`}
                                                         style={{ ...positionStyle, zIndex: 20 }}
                                                         onClick={(e) => {
                                                             e.stopPropagation();
@@ -858,7 +858,7 @@ export default function LifeEventsTimelineModal({
                                                     </div>
 
                                                     <div
-                                                        className={`absolute cursor-pointer transition-all pointer-events-auto ${!event.enabled ? 'opacity-40 grayscale' : 'hover:scale-105'}`}
+                                                        className={`absolute cursor-pointer transition-all pointer-events-auto ${event.enabled === false ? 'opacity-40 grayscale' : 'hover:scale-105'}`}
                                                         style={{ ...positionStyle, zIndex: elevatedEventId === event.id ? 500 : 50 }}
                                                         onClick={e => { e.stopPropagation(); onToggleWrapper(event.id); }}
                                                         onDoubleClick={e => {

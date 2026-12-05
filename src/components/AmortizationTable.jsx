@@ -187,9 +187,11 @@ export function AmortizationTable({ history, t, language }) {
     const yearlyData = history.map((point, idx) => {
         const prevBalance = idx > 0 ? history[idx - 1].balance : 0;
         const contribution = point.contribution || 0;
-        const withdrawal = point.withdrawal || 0;
+        const withdrawal = point.yearlyGrossWithdrawal ?? point.withdrawal ?? 0;
         const interest = idx > 0
-            ? point.balance - prevBalance - contribution + withdrawal
+            ? (point.interestEarned !== undefined
+                ? point.interestEarned
+                : (point.balance - prevBalance - contribution + withdrawal + (point.safeRefillTax || 0)))
             : 0;
 
         return {

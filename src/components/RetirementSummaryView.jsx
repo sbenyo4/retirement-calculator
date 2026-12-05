@@ -578,7 +578,7 @@ export default function RetirementSummaryView({
         if (!inputs) return;
         let cancelled = false;
         const timer = setTimeout(() => {
-            const mc = computeMonteCarloSuccessSummary(inputs, 250);
+            const mc = computeMonteCarloSuccessSummary(inputs);
             if (!cancelled) setMonteCarlo(mc);
         }, 20);
         return () => {

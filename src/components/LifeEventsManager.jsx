@@ -196,7 +196,7 @@ export default function LifeEventsManager({
     };
 
     const handleToggleEvent = (eventId) => {
-        const nextEvents = events.map(evt => evt.id === eventId ? { ...evt, enabled: !evt.enabled } : evt);
+        const nextEvents = events.map(evt => evt.id === eventId ? { ...evt, enabled: evt.enabled === false } : evt);
         onChange(nextEvents);
         syncLifeEventReminders(nextEvents);
     };
@@ -349,7 +349,7 @@ export default function LifeEventsManager({
                                 }).slice(viewOffset, viewOffset + itemsPerView).map(event => {
                                     const isPast = isLifeEventPast(event);
                                     const autoDisabled = autoDisablePastEvents && isPast;
-                                    const effectiveEnabled = event.enabled && !autoDisabled;
+                                    const effectiveEnabled = event.enabled !== false && !autoDisabled;
                                     return (
                                     <div
                                         key={event.id}

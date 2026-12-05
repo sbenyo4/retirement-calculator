@@ -2,6 +2,7 @@ import { calculateRetirementProjection } from './calculator';
 import { HISTORICAL_CRASH_PRESETS } from './scenarioUtils';
 import { getMonthsBetweenAges } from './dateUtils';
 import { getCalendarYearForMonth, isPlanFunded } from './calculators/helpers';
+import { createSeededRandom, estimateVolatility, sampleAnnualReturn, sampleStandardNormal } from './monteCarlo.js';
 
 export const RISK_PROFILES = {
     conservative: { id: 'conservative', normalWeight: 0.25, stressWeight: 0.75, safetyTieBias: 0.004 },
@@ -518,25 +519,6 @@ export function computeCrashTimingSweep({
     };
 }
 
-/**
- * Seeded PRNG (Mulberry32) + Box-Muller for reproducible Common-Random-Numbers Monte Carlo.
- */
-function createSeededRandom(seed) {
-    let t = seed >>> 0;
-    return () => {
-        t += 0x6D2B79F5;
-        let x = Math.imul(t ^ (t >>> 15), 1 | t);
-        x ^= x + Math.imul(x ^ (x >>> 7), 61 | x);
-        return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-    };
-}
-
-function sampleNormal(rand) {
-    const u1 = Math.max(1e-9, rand());
-    const u2 = rand();
-    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
-}
-
 function percentile(sorted, p) {
     if (!sorted.length) return 0;
     const idx = Math.max(0, Math.min(sorted.length - 1, Math.floor((p / 100) * (sorted.length - 1))));
@@ -558,7 +540,7 @@ export function runSafeBucketMonteCarlo({
     refill = false,
     refillTaxable = true,
     numRuns = 200,
-    surplusStdDev = 15,
+    surplusStdDev = null, // default: shared estimateVolatility(surplus rate), same as all other MC
     seed = 202605,
 }) {
     if (!inputs || !Array.isArray(options) || options.length === 0 || totalRetYears <= 0) return [];
@@ -568,26 +550,18 @@ export function runSafeBucketMonteCarlo({
     const span = Math.max(1, Math.ceil(totalRetYears) + 2);
     const rand = createSeededRandom(seed);
     const baseSurplusRates = inputs.variableRatesEnabled ? (inputs.surplusVariableRates || {}) : {};
+    const parsedStdDev = parseFloat(surplusStdDev);
+    const surplusVolatility = Number.isFinite(parsedStdDev) ? parsedStdDev : estimateVolatility(meanSurplus);
 
-    // Pre-generate `numRuns` identical annual return maps for retirement years.
-    // Use log-normal sampling so the median geometric CAGR of Surplus matches `meanSurplus`
-    // without artificial volatility-drag penalty vs the deterministic Safe Bucket.
-    const muSurplus = meanSurplus / 100;
-    const sigmaSurplus = surplusStdDev / 100;
-    const useLogNormal = 1 + muSurplus > 0.01 && sigmaSurplus > 0;
-    const logMeanSurplus = useLogNormal ? Math.log(1 + muSurplus) : 0;
-
+    // Pre-generate `numRuns` identical annual return maps for retirement years
+    // (Common Random Numbers: every option faces the same sequences).
+    // Sampling via the shared Monte Carlo engine (log-normal, same bounds as other simulations).
     const scenarios = [];
     for (let r = 0; r < numRuns; r++) {
         const rateMap = { ...baseSurplusRates };
         for (let offset = 0; offset < span; offset++) {
             const yr = retirementStartYear + offset;
-            const z = sampleNormal(rand);
-            const raw = useLogNormal
-                ? (Math.exp(logMeanSurplus + sigmaSurplus * z) - 1) * 100
-                : meanSurplus + z * surplusStdDev;
-            // Clamp extreme single-year returns to realistic equity bounds [-55%, +75%]
-            rateMap[yr] = Math.max(-55, Math.min(75, raw));
+            rateMap[yr] = sampleAnnualReturn(meanSurplus, surplusVolatility, sampleStandardNormal(rand));
         }
         scenarios.push(rateMap);
     }

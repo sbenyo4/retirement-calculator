@@ -58,7 +58,6 @@ export default function SafeBucketMonteCarloCard({
             refill,
             refillTaxable,
             numRuns: 200,
-            surplusStdDev: 15,
         };
 
         if (typeof Worker !== 'undefined') {

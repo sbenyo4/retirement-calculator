@@ -113,6 +113,14 @@ export function calculateDecumulation({
     const fourPercentMonthly = (balanceAtRetirement * 0.04) / 12;
     let dynamicBaseWithdrawal = monthlyNetIncomeDesired;
     let dynamicAnnualGrowth = 1; // cumulative (1+r) product over the current 12-month window
+    // Expected growth over the same window. In bucket mode the realized return is the blend of
+    // both buckets, so the benchmark must be the same blend of the *configured* bucket rates —
+    // comparing it to the overall portfolio rate would trigger systematic cuts when Safe < portfolio rate.
+    let dynamicExpectedGrowth = 1;
+    const toMonthly = (annualPct) => Math.pow(1 + Math.max(-99.99, annualPct) / 100, 1 / 12) - 1;
+    const expectedPortfolioMonthly = toMonthly(annualReturnRate);
+    const expectedSafeMonthly = toMonthly(bucketSafeRate);
+    const expectedSurplusMonthly = toMonthly(bucketSurplusRate);
     let previousTargetMonthlyIncome = monthlyNetIncomeDesired;
 
     // Guardrails (Guyton-Klinger): track portfolio withdrawal rate vs initial
@@ -290,7 +298,7 @@ export function calculateDecumulation({
 
         // Apply life events for this month during retirement
         lifeEvents.forEach((event, idx) => {
-            if (!event.enabled) return; // Skip disabled events
+            if (event.enabled === false) return; // Skip disabled events
 
             const eventStartMonth = eventMonthRanges[idx].startMonth;
 
@@ -351,7 +359,7 @@ export function calculateDecumulation({
         activeExpenseAdjustment = 0;
 
         lifeEvents.forEach((event, idx) => {
-            if (!event.enabled) return;
+            if (event.enabled === false) return;
             if (event.type === EVENT_TYPES.INCOME_CHANGE || event.type === EVENT_TYPES.EXPENSE_CHANGE) {
                 const { startMonth, endMonth } = eventMonthRanges[idx];
                 if (startMonth !== null && currentMonth >= startMonth && (endMonth === null || currentMonth <= endMonth)) {
@@ -375,6 +383,7 @@ export function calculateDecumulation({
         let pvSurplusAnnualRate = bucketSurplusRate;
         let safeInterest = 0;   // exposed for INTEREST_ONLY bucket gross-up
         let surplusInterest = 0;
+        let expectedMonthlyReturn = expectedPortfolioMonthly; // DYNAMIC strategy benchmark
         if (enableBuckets) {
             const monthYear = getCalendarYearForMonth(currentMonth, startYear, startMonth);
 
@@ -401,6 +410,7 @@ export function calculateDecumulation({
             surplusInterest = surplusBalance * surplusMonthlyRate;
 
             if (preInterestTotal > 0) {
+                expectedMonthlyReturn = (safeBalance * expectedSafeMonthly + surplusBalance * expectedSurplusMonthly) / preInterestTotal;
                 const blendedReturn = (safeInterest + surplusInterest) / preInterestTotal;
                 portfolioMarketIndex *= (1 + blendedReturn);
                 if (portfolioMarketIndex > portfolioMarketPeak) portfolioMarketPeak = portfolioMarketIndex;
@@ -432,6 +442,13 @@ export function calculateDecumulation({
         // Calculate withdrawal
         let netWithdrawal;
         let vpwMonthlyGross = 0;
+        // Strategies defined as a share of the portfolio (VPW, PERCENTAGE, CAPE) set a GROSS
+        // amount; the net the user receives is derived from it after tax on the profit portion.
+        let fixedGrossTarget = null;
+        const profitRatioOf = (balance) => {
+            const principal = enableBuckets ? (safePrincipal + surplusPrincipal) : currentPrincipal;
+            return balance > 0 ? Math.max(0, Math.min(1, (balance - principal) / balance)) : 0;
+        };
 
         // For INTEREST_ONLY strategy, we need to calculate effective interest after tax
         // Since we now tax on withdrawal, "interest only" means taking only the growth portion
@@ -455,9 +472,12 @@ export function calculateDecumulation({
                 }
                 break;
             }
-            case WITHDRAWAL_STRATEGIES.PERCENTAGE:
-                netWithdrawal = (currentBalance * (withdrawalPercentage / 100)) / 12;
+            case WITHDRAWAL_STRATEGIES.PERCENTAGE: {
+                // X% of the portfolio per year, GROSS (before tax), like the academic definition
+                fixedGrossTarget = Math.max(0, currentBalance) * ((parseFloat(withdrawalPercentage) || 0) / 100) / 12;
+                netWithdrawal = fixedGrossTarget * (1 - profitRatioOf(currentBalance) * taxRateDecimal);
                 break;
+            }
             case WITHDRAWAL_STRATEGIES.DYNAMIC: {
                 // Fix 1: Use actual realized return (bucket-aware).
                 // When buckets are active, the blended return from both buckets
@@ -466,10 +486,11 @@ export function calculateDecumulation({
                     ? effectiveInterest / retirementBalance
                     : monthlyRate;
                 dynamicAnnualGrowth *= (1 + dynamicActualReturn);
+                dynamicExpectedGrowth *= (1 + expectedMonthlyReturn);
 
                 if (i % 12 === 0) {
                     const yearlyReturnRate = dynamicAnnualGrowth - 1;
-                    const expectedReturn = annualReturnRate / 100;
+                    const expectedReturn = dynamicExpectedGrowth - 1;
 
                     // Fix 2: Symmetric ±2% band — same threshold to trigger increase or decrease.
                     // Previously: any outperformance triggered increase, but >5% underperformance
@@ -489,6 +510,7 @@ export function calculateDecumulation({
                         dynamicBaseWithdrawal = Math.max(dynamicBaseWithdrawal * 0.9, minWithdrawal);
                     }
                     dynamicAnnualGrowth = 1; // reset for next year
+                    dynamicExpectedGrowth = 1;
                 }
                 netWithdrawal = dynamicBaseWithdrawal;
                 break;
@@ -514,17 +536,16 @@ export function calculateDecumulation({
                 // balance reaches 0 cleanly on the final month without grossing up past 100%.
                 const monthsRemaining = monthsInRetirement - i + 1;
                 vpwMonthlyGross = monthsRemaining > 0 ? Math.max(0, currentBalance) / monthsRemaining : Math.max(0, currentBalance);
-                const _principal = enableBuckets ? (safePrincipal + surplusPrincipal) : currentPrincipal;
-                const _profitRatio = currentBalance > 0
-                    ? Math.max(0, Math.min(1, (currentBalance - _principal) / currentBalance))
-                    : 0;
-                netWithdrawal = vpwMonthlyGross * (1 - _profitRatio * taxRateDecimal);
+                fixedGrossTarget = vpwMonthlyGross;
+                netWithdrawal = vpwMonthlyGross * (1 - profitRatioOf(currentBalance) * taxRateDecimal);
                 break;
             }
             case WITHDRAWAL_STRATEGIES.CAPE: {
                 const ratio = parseFloat(capeRatio) || 33.5;
                 const annualRate = Math.max(0.025, 0.5 / ratio + 0.015);
-                netWithdrawal = (currentBalance * annualRate) / 12;
+                // CAPE-based rate is a GROSS share of the portfolio
+                fixedGrossTarget = (Math.max(0, currentBalance) * annualRate) / 12;
+                netWithdrawal = fixedGrossTarget * (1 - profitRatioOf(currentBalance) * taxRateDecimal);
                 break;
             }
             case WITHDRAWAL_STRATEGIES.INTEREST_ONLY: {
@@ -620,10 +641,10 @@ export function calculateDecumulation({
                 const fromSafe = Math.max(0, grossWithdrawal - fromSurplus);
                 netWithdrawal = fromSurplus * (1 - surplusEffTaxRate) + fromSafe * (1 - safeEffTaxRate);
             }
-        } else if (withdrawalStrategy === WITHDRAWAL_STRATEGIES.VPW && !hasAdjustments) {
-            // VPW withdraws 1 / monthsRemaining GROSS and derives exact net from the drawn balance/bucket(s),
-            // avoiding gross-up overshoot on the final month.
-            grossWithdrawal = vpwMonthlyGross;
+        } else if (fixedGrossTarget !== null && !hasAdjustments) {
+            // VPW / PERCENTAGE / CAPE withdraw a GROSS share of the portfolio and derive the exact net
+            // from the drawn balance/bucket(s), avoiding gross-up overshoot (e.g. VPW final month).
+            grossWithdrawal = fixedGrossTarget;
             if (enableBuckets) {
                 if (drawSafeFirst) {
                     const fromSafe = Math.min(safeBalance, grossWithdrawal);
@@ -805,7 +826,7 @@ export function calculateDecumulation({
         let monthOneTimeExpense = 0;
         let monthOneTimeIncome = 0;
         lifeEvents.forEach((e, idx) => {
-            if (!e.enabled) return;
+            if (e.enabled === false) return;
             if (eventMonthRanges[idx].startMonth === currentMonth) {
                 const evtAmt = parseFloat(e.amount) || 0;
                 if (e.type === EVENT_TYPES.ONE_TIME_EXPENSE) {
@@ -977,7 +998,9 @@ export function calculateDecumulation({
                 safeRefillTax: enableBuckets ? yearSafeRefillTax : 0,
                 surplusRatePct: enableBuckets ? pvSurplusAnnualRate : annualReturnRate,
                 contribution: 0,
-                withdrawal: grossWithdrawal * 12,
+                // Actual gross withdrawn during this history period (not last month × 12,
+                // which is wrong when withdrawals vary within the year)
+                withdrawal: yearlyGrossWithdrawal,
                 accumulatedWithdrawals: accumulatedWithdrawals,
                 phase: 'decumulation',
                 withdrawalStrategy: withdrawalStrategy

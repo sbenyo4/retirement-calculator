@@ -110,7 +110,7 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
         logger.warn('AI readiness crash summary skipped:', err);
     }
     try {
-        monteCarlo = computeMonteCarloSuccessSummary(inputs, 250);
+        monteCarlo = computeMonteCarloSuccessSummary(inputs);
     } catch (err) {
         logger.warn('AI readiness Monte Carlo skipped:', err);
     }

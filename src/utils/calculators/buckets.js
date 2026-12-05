@@ -91,7 +91,7 @@ export function calculatePrePassRequiredCapital({
         let ppActiveIncome = 0;
         let ppOneTimeExpense = 0;
         lifeEvents.forEach((event, idx) => {
-            if (!event.enabled) return;
+            if (event.enabled === false) return;
             const { startMonth, endMonth } = eventMonthRanges[idx];
             if (event.type === EVENT_TYPES.EXPENSE_CHANGE || event.type === EVENT_TYPES.INCOME_CHANGE) {
                 if (startMonth !== null && currentSimMonth >= startMonth && (endMonth === null || currentSimMonth <= endMonth)) {

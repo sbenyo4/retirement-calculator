@@ -96,7 +96,7 @@ export function calculateAccumulation({
     // (matching decumulation.js & buckets.js) to avoid boundary bugs when endMonth === 0.
     const balanceBeforeMonth0Events = balance;
     lifeEvents.forEach((event, idx) => {
-        if (!event.enabled) return;
+        if (event.enabled === false) return;
         const { startMonth: evStart } = eventMonthRanges[idx];
         // Skip if no valid start, NaN (corrupted date), or future event
         if (evStart === null || isNaN(evStart) || evStart > 0) return;
@@ -140,7 +140,7 @@ export function calculateAccumulation({
         // Apply one-time life events for this month and compute recurring contribution statelessly
         activeMonthlyContribution = monthlyContribution;
         lifeEvents.forEach((event, idx) => {
-            if (!event.enabled) return; // Skip disabled events
+            if (event.enabled === false) return; // Skip disabled events
 
             const { startMonth: eventStartMonth, endMonth: eventEndMonth } = eventMonthRanges[idx];
             if (eventStartMonth === null || isNaN(eventStartMonth)) return;

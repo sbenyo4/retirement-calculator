@@ -4,8 +4,9 @@ import { getRetirementStartYear, buildCrashScenario } from './safeBucketRecommen
 import { toMonthly, effectiveIsFixed, isBudgetItemPaused } from '../components/budget/budgetUtils';
 import { getMonthsBetweenAges, getProjectedYear } from './dateUtils';
 import { EVENT_TYPES } from '../constants';
-import { coversRetirementIncomeTarget, getCalendarYearForMonth, isPlanFunded } from './calculators/helpers.js';
+import { getCalendarYearForMonth, isPlanFunded } from './calculators/helpers.js';
 import { findMonthlyWithdrawalForTargetEndBalance } from './calculators/goalSeek.js';
+import { MONTE_CARLO_ITERATIONS, prepareMonteCarloInputs, runMonteCarloPaths, summarizeMonteCarloResults } from './monteCarlo.js';
 
 /**
  * Sweeps every possible crash start year (from current year through bridge end year)
@@ -839,92 +840,24 @@ export function summarizeChecklistData(checklistState) {
 /**
  * Deterministic seeded PRNG (Mulberry32) so Monte Carlo success rate doesn't jitter on re-renders.
  */
-function createSeededRng(seed = 20260401) {
-    let a = seed >>> 0;
-    return () => {
-        a |= 0;
-        a = (a + 0x6D2B79F5) | 0;
-        let t = Math.imul(a ^ (a >>> 15), 1 | a);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
-
 /**
- * Computes fast deterministic-seeded Monte Carlo success probability (default 250 iterations).
+ * Monte Carlo success probability for the summary screen.
+ * Uses the shared engine (utils/monteCarlo.js) with the same seed, iterations and sampling
+ * as the dashboard simulation, so both screens show the same success rate for the same plan.
  */
-export function computeMonteCarloSuccessSummary(inputs, iterations = 250) {
+export function computeMonteCarloSuccessSummary(inputs, iterations = MONTE_CARLO_ITERATIONS) {
     if (!inputs) return null;
-    const meanReturn = parseFloat(inputs.annualReturnRate) || 0;
-    const volatility = meanReturn <= 2 ? 0.03 : meanReturn <= 4 ? 0.08 : meanReturn <= 6 ? 0.12 : meanReturn <= 8 ? 0.16 : 0.20;
-    const startYear = new Date().getFullYear();
-    const curAge = parseFloat(inputs.currentAge) || 40;
-    const retEndAge = parseFloat(inputs.retirementEndAge) || 65;
-    const totalYears = Math.max(1, Math.ceil(retEndAge - curAge) + 2);
-    const hasBuckets = Boolean(inputs.enableBuckets);
-    const parsedSurplus = parseFloat(inputs.bucketSurplusRate);
-    const surplusMean = Number.isFinite(parsedSurplus) ? parsedSurplus : meanReturn;
-    const surplusVol = surplusMean <= 2 ? 0.03 : surplusMean <= 4 ? 0.08 : surplusMean <= 6 ? 0.12 : surplusMean <= 8 ? 0.16 : 0.20;
-    const baseSafeVarRates = inputs.variableRatesEnabled && inputs.safeVariableRates ? inputs.safeVariableRates : {};
-
-    const rng = createSeededRng(133742);
-    const randNormal = () => {
-        let u = 0;
-        let v = 0;
-        while (u === 0) u = rng();
-        while (v === 0) v = rng();
-        return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
-    };
-
-    // Log-normal return sampling (matches simulation-calculator.js & safeBucketRecommendation.js)
-    // so median geometric CAGR equals the assumed meanReturn without arithmetic volatility-drag bias.
-    const sampleLogNormal = (meanPct, sigma, z) => {
-        const mu = Math.max(-0.5, meanPct / 100);
-        const sampled = (Math.exp(Math.log(1 + mu) + sigma * z) - 1) * 100;
-        return Math.max(-55, Math.min(75, sampled));
-    };
-
-    let successes = 0;
-    let incomeTargetSuccesses = 0;
-    let incomeTargetTrials = 0;
-    const endBalances = [];
-    for (let i = 0; i < iterations; i++) {
-        const varRates = {};
-        const surplusRates = {};
-        for (let y = 0; y < totalYears; y++) {
-            const yr = startYear + y;
-            const z = randNormal();
-            varRates[yr] = sampleLogNormal(meanReturn, volatility, z);
-            if (hasBuckets) {
-                surplusRates[yr] = sampleLogNormal(surplusMean, surplusVol, z);
-            }
-        }
-        const res = calculateRetirementProjection({
-            ...inputs,
-            variableRatesEnabled: true,
-            variableRates: varRates,
-            ...(hasBuckets ? { surplusVariableRates: surplusRates, safeVariableRates: baseSafeVarRates } : {}),
-            scenarioEnabled: false,
-        }, null, { skipNI: true });
-        const endBal = res?.balanceAtEnd ?? 0;
-        if (isPlanFunded(res)) successes++;
-        if (res.retirementIncomeCoverage) {
-            incomeTargetTrials++;
-            if (coversRetirementIncomeTarget(res)) incomeTargetSuccesses++;
-        }
-        endBalances.push(endBal);
-    }
-
-    endBalances.sort((a, b) => a - b);
+    const prepared = prepareMonteCarloInputs(inputs);
+    const { baseResult, results } = runMonteCarloPaths(prepared, { iterations });
+    const stats = summarizeMonteCarloResults(results, baseResult);
+    if (!stats) return null;
     return {
-        iterations,
-        successCount: successes,
-        successRatePct: Math.round((successes / iterations) * 100),
-        incomeTargetCoverageRatePct: incomeTargetTrials > 0
-            ? Math.round((incomeTargetSuccesses / incomeTargetTrials) * 100)
-            : null,
-        p10Balance: Math.round(endBalances[Math.floor(iterations * 0.1)] || 0),
-        medianBalance: Math.round(endBalances[Math.floor(iterations * 0.5)] || 0),
+        iterations: stats.iterations,
+        successCount: stats.successCount,
+        successRatePct: stats.successRatePct,
+        incomeTargetCoverageRatePct: stats.incomeTargetCoverageRatePct,
+        p10Balance: Math.round(stats.p10Balance || 0),
+        medianBalance: Math.round(stats.medianBalance || 0),
     };
 }
 

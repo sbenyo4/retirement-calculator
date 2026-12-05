@@ -1,0 +1,62 @@
+import { describe, it, expect } from 'vitest';
+import {
+    createSeededRandom,
+    estimateVolatility,
+    sampleAnnualReturn,
+    sampleStandardNormal,
+    RETURN_FLOOR_PCT,
+    RETURN_CAP_PCT,
+} from '../monteCarlo';
+import { calculateSimulation, SIMULATION_TYPES } from '../simulation-calculator';
+import { computeMonteCarloSuccessSummary } from '../retirementSummary';
+
+const plan = {
+    currentAge: 45, retirementStartAge: 60, retirementEndAge: 88,
+    currentSavings: 900000, monthlyContribution: 4000,
+    monthlyNetIncomeDesired: 11000, annualReturnRate: 7, taxRate: 25, inflationRate: 2.5,
+};
+
+describe('shared Monte Carlo engine', () => {
+    it('estimateVolatility is continuous and increasing, with calibration points', () => {
+        expect(estimateVolatility(2)).toBeCloseTo(3);
+        expect(estimateVolatility(4)).toBeCloseTo(8);
+        expect(estimateVolatility(6)).toBeCloseTo(12);
+        expect(estimateVolatility(8)).toBeCloseTo(16);
+        expect(estimateVolatility(15)).toBe(20);
+        let prev = estimateVolatility(0);
+        for (let r = 0.1; r <= 12; r += 0.1) {
+            const v = estimateVolatility(r);
+            expect(v).toBeGreaterThanOrEqual(prev - 1e-9);
+            expect(v - prev).toBeLessThan(0.3); // no jumps
+            prev = v;
+        }
+    });
+
+    it('log-normal sampling: median equals the assumed mean, values within bounds', () => {
+        expect(sampleAnnualReturn(7, 14, 0)).toBeCloseTo(7, 10);
+        const rand = createSeededRandom(1);
+        for (let i = 0; i < 5000; i++) {
+            const r = sampleAnnualReturn(8, 20, sampleStandardNormal(rand));
+            expect(r).toBeGreaterThanOrEqual(RETURN_FLOOR_PCT);
+            expect(r).toBeLessThanOrEqual(RETURN_CAP_PCT);
+        }
+    });
+
+    it('dashboard simulation and summary screen report the same success rate', () => {
+        const sim = calculateSimulation(plan, SIMULATION_TYPES.MONTE_CARLO);
+        const summary = computeMonteCarloSuccessSummary(plan);
+        expect(summary.successRatePct).toBe(sim.simulationFundingRatePct);
+        expect(summary.incomeTargetCoverageRatePct).toBe(sim.simulationIncomeTargetCoverageRatePct);
+    });
+
+    it('same success rate with buckets and a goal-seek target end balance', () => {
+        const inputs = {
+            ...plan,
+            enableBuckets: true, bucketSafeAmount: 600000, bucketSafeRate: 3, bucketSurplusRate: 8,
+            targetEndBalance: 200000,
+        };
+        const sim = calculateSimulation(inputs, SIMULATION_TYPES.MONTE_CARLO);
+        const summary = computeMonteCarloSuccessSummary(inputs);
+        expect(summary.successRatePct).toBe(sim.simulationFundingRatePct);
+    });
+});

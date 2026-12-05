@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { applyChartScenarioInput } from '../utils/chartScenarioInputs';
+import { applyResolvedWithdrawalTarget } from '../utils/calculators/goalSeek';
 import { getProjectedYear, getMonthsBetweenAges } from '../utils/dateUtils';
 import { getCalendarYearForMonth, isPlanFunded } from '../utils/calculators/helpers';
 import { rebalanceRatesToTarget } from '../utils/variableRatesUtils';
@@ -326,6 +327,14 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
         }
     };
 
+    // When a target end balance is set, the main projection uses the goal-seek resolved
+    // withdrawal (FIXED strategy). Side analyses must start from the same base.
+    const goalSeekBaseWithdrawal = results?.goalSeekBaseWithdrawal ?? null;
+    const analysisInputs = useMemo(
+        () => applyResolvedWithdrawalTarget(inputs, goalSeekBaseWithdrawal),
+        [inputs, goalSeekBaseWithdrawal]
+    );
+
     const sensitivityResults = useMemo(() => {
         try {
             if (!showInterestSensitivity && !showIncomeSensitivity && !showAgeSensitivity) return null;
@@ -341,9 +350,9 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 baseName = firstCol.name;
 
                 if (firstCol.type === 'math') {
-                    baseInputs = inputs;
+                    baseInputs = analysisInputs;
                 } else if (firstCol.type === 'sim' || firstCol.type === 'ai') {
-                    baseInputs = inputs; // Simulations and AI are based on same inputs
+                    baseInputs = analysisInputs; // Simulations and AI are based on same inputs
                 } else if (firstCol.type === 'profile' && firstCol.profileData) {
                     baseInputs = firstCol.profileData;
                 } else {
@@ -351,7 +360,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 }
             } else if (isMathMode) {
                 // Use current inputs for mathematical mode
-                baseInputs = inputs;
+                baseInputs = analysisInputs;
                 baseName = t('currentInputs') || 'Current';
                 color = '#60a5fa'; // Blue like math mode
             } else {
@@ -396,7 +405,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             // Silently return null for expected validation errors during profile loading
             return null;
         }
-    }, [showInterestSensitivity, showIncomeSensitivity, showAgeSensitivity, isCompareMode, isMathMode, orderedColumns, inputs, t]);
+    }, [showInterestSensitivity, showIncomeSensitivity, showAgeSensitivity, isCompareMode, isMathMode, orderedColumns, analysisInputs, t]);
 
     if (isAiMode && aiResults) {
         activeResults = aiResults;
@@ -532,11 +541,11 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     ], [language]);
 
     const strategyComparisonData = useMemo(() => {
-        if (!showStrategyComparison || !inputs) return null;
+        if (!showStrategyComparison || !analysisInputs) return null;
         const labels = results?.history?.map(h => `${language === 'he' ? 'גיל' : 'Age'} ${Math.floor(h.age)}`) || [];
         const datasets = STRATEGY_LINES.map(({ key, label, color }) => {
             try {
-                const res = calculateRetirementProjection({ ...inputs, withdrawalStrategy: key });
+                const res = calculateRetirementProjection({ ...analysisInputs, withdrawalStrategy: key });
                 return {
                     label,
                     data: res.history?.map(h => h.balance) || [],
@@ -551,7 +560,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             } catch { return null; }
         }).filter(Boolean);
         return { labels, datasets };
-    }, [showStrategyComparison, inputs, results?.history, STRATEGY_LINES, language]);
+    }, [showStrategyComparison, analysisInputs, results?.history, STRATEGY_LINES, language]);
 
     const coastFireNumber = useMemo(() => {
         const target = activeResults?.requiredCapitalAtRetirement;
@@ -605,6 +614,8 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
 
     const variableRatesBounds = useMemo(() => {
         if (activeTab !== 'numerical' || isCompareMode || activeResults?.simulationRange) return null;
+        // Range must be built around the same base as the displayed (possibly goal-seek resolved) projection
+        const inputs = analysisInputs;
 
         if (effectiveRangeMode === 'bucket') {
             const bucketRange = computeSafeBucketEndBalanceRange({ inputs, activeResults });
@@ -764,7 +775,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 avgRate,
             };
         } catch { return null; }
-    }, [inputs, activeTab, isCompareMode, activeResults, effectiveRangeMode]);
+    }, [analysisInputs, activeTab, isCompareMode, activeResults, effectiveRangeMode]);
 
     const sensitivitySourceName = useMemo(() => {
         if (!isCompareMode) return t('currentInputs') || 'Current Inputs';
@@ -1739,7 +1750,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             <SensitivityHeatmapModal
                 isOpen={showHeatmapModal}
                 onClose={() => setShowHeatmapModal(false)}
-                inputs={sensitivityInputs}
+                inputs={sensitivityInputs === inputs ? analysisInputs : sensitivityInputs}
                 t={t}
                 language={language}
                 sourceName={sensitivitySourceName}
