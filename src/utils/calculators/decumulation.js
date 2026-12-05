@@ -842,7 +842,9 @@ export function calculateDecumulation({
         // Non-bucket: uses the variable-rate-aware monthlyRate so step-mode rates are reflected.
         // Bucket: uses the actual bucket rate funding this month (safe while safeBalance > 0,
         // surplus once safe depletes), with theoretical deferred-CGT gross withdrawals + one-time expenses
-        // (discounted pre-interest to match simulation timing) and without subtracting post-retirement ONE_TIME_INCOME.
+        // (discounted pre-interest to match simulation timing). Post-retirement ONE_TIME_INCOME is credited
+        // (it lands in the Surplus bucket and keeps funding later withdrawals); the running-max PV means
+        // it only offsets needs that come after it arrives.
         if (enableBuckets) {
             const preInterestBucketFactor = bucketPVCumulativeFactor;
             const fundingAnnualRate = usedSafePrimarily ? pvSafeAnnualRate : pvSurplusAnnualRate;
@@ -868,9 +870,10 @@ export function calculateDecumulation({
             const discountedRecurring = bucketPVCumulativeFactor !== 1
                 ? bucketGrossRecurring / bucketPVCumulativeFactor
                 : bucketGrossRecurring;
+            const bucketOneTimeNet = monthOneTimeExpense - monthOneTimeIncome;
             const discountedOneTime = preInterestBucketFactor !== 1
-                ? monthOneTimeExpense / preInterestBucketFactor
-                : monthOneTimeExpense;
+                ? bucketOneTimeNet / preInterestBucketFactor
+                : bucketOneTimeNet;
             bucketRequiredCapitalCumulativePV += discountedRecurring + discountedOneTime;
             if (bucketRequiredCapitalCumulativePV > bucketRequiredCapitalPV) {
                 bucketRequiredCapitalPV = bucketRequiredCapitalCumulativePV;

@@ -760,6 +760,24 @@ export default function InputForm({
                             />
                         </div>
 
+                        {(() => {
+                            const hasTarget = inputs.targetEndBalance !== '' && inputs.targetEndBalance !== null && inputs.targetEndBalance !== undefined;
+                            if (!hasTarget) return null;
+                            const nonFixedStrategy = (inputs.withdrawalStrategy || 'fixed') !== 'fixed';
+                            const hasOverrides = Object.keys(inputs.yearlyIncomeOverrides || {}).length > 0;
+                            if (!nonFixedStrategy && !hasOverrides) return null;
+                            return (
+                                <div className={`flex items-start gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${isLight ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-amber-500/10 border-amber-400/25 text-amber-100'}`}>
+                                    <Target size={13} className="text-amber-400 shrink-0 mt-0.5" />
+                                    <span>
+                                        {language === 'he'
+                                            ? 'יעד יתרה בסיום מחושב תמיד באסטרטגיית משיכה קבועה וללא חריגות שנתיות – האסטרטגיה והחריגות שהוגדרו אינן חלות על חישוב היעד.'
+                                            : 'The target end balance is always solved with a fixed withdrawal strategy and without yearly overrides – the selected strategy and overrides do not apply to the goal seek.'}
+                                    </span>
+                                </div>
+                            );
+                        })()}
+
                         {(showTaxExemptRow || (parseFloat(inputs.taxExemptSavings) || 0) > 0) && (
                             <div className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${isLight ? 'bg-emerald-50/70 border-emerald-200 text-slate-700' : 'bg-emerald-500/10 border-emerald-400/25 text-emerald-100'}`}>
                                 <ShieldCheck size={13} className="text-emerald-400 shrink-0" />

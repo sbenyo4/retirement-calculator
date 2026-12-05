@@ -130,6 +130,8 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
             const pensionInterestRate = parseFloat(inputs?.pensionInterestRate) || 4;
             const capitalReturnRate = parseFloat(inputs?.pensionCapitalReturnRate ?? inputs?.annualReturnRate) || 4;
             const summaryObj = calculateRetirementIncomeSummary({
+                capitalIncludesProjectedLumpSums: Boolean(inputs?.includePensionInProjection),
+                currentAge: parseFloat(inputs?.currentAge),
                 incomeSources: rawSources,
                 retirementStartAge: retStartAge,
                 retirementEndAge: retEndAge,

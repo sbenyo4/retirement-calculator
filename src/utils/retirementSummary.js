@@ -862,6 +862,20 @@ export function computeMonteCarloSuccessSummary(inputs, iterations = MONTE_CARLO
 }
 
 /**
+ * The heavy summary-screen analyses (≈ hundreds of projections), bundled so they can run
+ * off the main thread in the simulation worker. Each part fails independently.
+ */
+export function computeSummaryAnalytics(inputs, results) {
+    let crashSummary = null;
+    let oneMoreYear = null;
+    let monteCarlo = null;
+    try { crashSummary = computeCrashResilienceSummary(inputs); } catch { crashSummary = null; }
+    try { oneMoreYear = computeOneMoreYearAnalysis(inputs, results, crashSummary); } catch { oneMoreYear = null; }
+    try { monteCarlo = computeMonteCarloSuccessSummary(inputs); } catch { monteCarlo = null; }
+    return { crashSummary, oneMoreYear, monteCarlo };
+}
+
+/**
  * Summarizes active lifeEvents: total expenses, total income, net impact, and upcoming event.
  */
 export function summarizeLifeEvents(lifeEvents = [], currentAge = 0, retEndAge = 65) {

@@ -409,6 +409,11 @@ export const translations = {
         validationMonthlyIncomeNonNegative: 'Desired monthly net income cannot be negative',
         validationAnnualReturnBetween: 'Annual return rate must be between -100% and 100%',
         validationTaxRateBetween: 'Tax rate must be between 0% and 100%',
+        validationInflationRateBetween: 'Inflation rate must be greater than -100% and at most 100%',
+        validationContributionYearsBetween: 'National Insurance contribution years must be between 0 and 100',
+        validationWithdrawalPercentageBetween: 'Withdrawal percentage must be greater than 0% and at most 100%',
+        validationBucketRatesBetween: 'Bucket return rates must be between -100% and 100%',
+        validationBucketSafeAmountNonNegative: 'Safe bucket amount cannot be negative',
 
         // Rate Limit Messages
         rateLimitMinute: 'Rate limit: 1 call per minute. Please wait {seconds} seconds.',
@@ -913,6 +918,11 @@ export const translations = {
         validationMonthlyIncomeNonNegative: 'הכנסה חודשית רצויה חייבת להיות אפס או יותר',
         validationAnnualReturnBetween: 'תשואה שנתית חייבת להיות בין -100% ל-100%',
         validationTaxRateBetween: 'שיעור מס חייב להיות בין 0% ל-100%',
+        validationInflationRateBetween: 'שיעור אינפלציה חייב להיות גדול ממינוס 100% ועד 100%',
+        validationContributionYearsBetween: 'שנות ביטוח לאומי חייבות להיות בין 0 ל-100',
+        validationWithdrawalPercentageBetween: 'אחוז המשיכה חייב להיות גדול מ-0% ועד 100%',
+        validationBucketRatesBetween: 'תשואות הדליים חייבות להיות בין -100% ל-100%',
+        validationBucketSafeAmountNonNegative: 'סכום הדלי הבטוח לא יכול להיות שלילי',
 
         // Rate Limit Messages
         rateLimitMinute: 'הגבלה: קריאה אחת לדקה. אנא המתן {seconds} שניות.',

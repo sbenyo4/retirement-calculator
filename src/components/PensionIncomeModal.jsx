@@ -1926,6 +1926,8 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
     const summary = useMemo(() => {
         const officialAge = parseFloat(pensionOfficialRetirementAge) || 67;
         return calculateRetirementIncomeSummary({
+            capitalIncludesProjectedLumpSums: Boolean(inputs?.includePensionInProjection),
+            currentAge: parseFloat(inputs?.currentAge),
             incomeSources,
             retirementStartAge,
             retirementEndAge,
@@ -1936,7 +1938,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                 ? { ...fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest: true, form161d: pensionForm161d }
                 : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest: true, form161d: pensionForm161d }
         });
-    }, [incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, pensionForm161d]);
+    }, [incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, pensionForm161d, inputs?.includePensionInProjection, inputs?.currentAge]);
 
     // Calculate Form 161d min/max endpoints (0% vs 100% commutation) when viewing Milestones tab
     const milestone161dRange = useMemo(() => {
@@ -1947,11 +1949,18 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
         const pastSev = Math.max(0, parseFloat(pensionForm161d?.pastExemptSeverance) || 0);
         const basketAfterSev = Math.max(0, totalBasket - Math.round(pastSev * 1.35));
         const commSource = pensionForm161d?.commutationSource === 'pension' ? 'pension' : 'provident';
+        // This range compares hypothetical commutation amounts, so start from capital WITHOUT the
+        // actual commutation when the main projection already injected it ('pension' source).
+        const actualCommInCapital = inputs?.includePensionInProjection && commSource === 'pension' &&
+            officialAge <= (parseFloat(retirementEndAge) || 0)
+            ? Math.min(Math.max(0, parseFloat(pensionForm161d?.commutationAmount) || 0), basketAfterSev)
+            : 0;
         const makeSummary = (commAmt) => calculateRetirementIncomeSummary({
+            currentAge: parseFloat(inputs?.currentAge),
             incomeSources,
             retirementStartAge,
             retirementEndAge,
-            capital: capitalAtRetirement,
+            capital: Math.max(0, capitalAtRetirement - actualCommInCapital),
             monthlyExpenses,
             capitalReturnRate,
             parameters: fiscalParameters
@@ -1997,7 +2006,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
             maxCapitalNet: maxCapitalMs?.income?.totalNet || 0,
             maxCapitalAmount: maxCapitalMs?.accumulatedCapital || 0,
         };
-    }, [activeTab, incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, pensionInterestRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, pensionForm161d?.pastExemptSeverance, pensionForm161d?.commutationSource]);
+    }, [activeTab, incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, pensionInterestRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, pensionForm161d?.pastExemptSeverance, pensionForm161d?.commutationSource, pensionForm161d?.commutationAmount, inputs?.includePensionInProjection, inputs?.currentAge]);
 
     // Add new income source
     const addIncomeSource = (type = 'other') => {
@@ -2337,6 +2346,8 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                 : s
         );
         const noDeferralSummary = calculateRetirementIncomeSummary({
+            capitalIncludesProjectedLumpSums: Boolean(inputs?.includePensionInProjection),
+            currentAge: parseFloat(inputs?.currentAge),
             incomeSources: noDeferralSources,
             retirementStartAge,
             retirementEndAge,
@@ -2364,7 +2375,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
             ? niStartAge + deferralYears + Math.ceil(fundingCost / deltaNet / 12)
             : null;
         return { niStartAge, niGross, deferredGross, baseNet, deferredNet, deltaNet, balAtNiAge, projectedBalance: Math.max(0, projectedBalance), fundingCost, breakEvenAge };
-    }, [deferralYears, incomeSources, capitalAtRetirement, pensionInterestRate, calculateEffectiveNI, retirementStartAge, retirementEndAge, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge]);
+    }, [deferralYears, incomeSources, capitalAtRetirement, pensionInterestRate, calculateEffectiveNI, retirementStartAge, retirementEndAge, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, inputs?.includePensionInProjection, inputs?.currentAge]);
 
     // Guard against staying on a hidden tab (e.g., if NI is disabled while on 'deferral' or AI panel clears)
     useEffect(() => {

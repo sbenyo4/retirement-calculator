@@ -12,6 +12,7 @@ import {
     Flame,
     Gauge,
     History,
+    Loader2,
     Landmark,
     Printer,
     ReceiptText,
@@ -33,6 +34,7 @@ import { RetirementIncomeCoverageStatus, RetirementStatusBadge } from './Retirem
 import { isPlanFunded } from '../utils/calculators/helpers.js';
 import { applyResolvedWithdrawalTarget } from '../utils/calculators/goalSeek.js';
 import { getProjectedYear } from '../utils/dateUtils';
+import { useSummaryAnalytics } from '../hooks/useSummaryAnalytics';
 import {
     calculateIncomeAtAge,
     calculateRetirementIncomeSummary,
@@ -40,10 +42,7 @@ import {
 } from '../utils/pensionCalculator';
 import {
     computeBucketHealthSummary,
-    computeCrashResilienceSummary,
     computeFireAndSafetyMetrics,
-    computeMonteCarloSuccessSummary,
-    computeOneMoreYearAnalysis,
     computeTopSensitivityDrivers,
     summarizeBudgetData,
     summarizeChecklistData,
@@ -512,6 +511,8 @@ function ProgressRing({ pct, size = 56, stroke = 5, colorClass, trackClass, labe
     );
 }
 
+const EMPTY_CRASH_SUMMARY = { crashes: [], survivedCount: 0, totalCount: 0, worstCrash: null };
+
 export default function RetirementSummaryView({
     inputs: configuredInputs,
     results,
@@ -549,7 +550,6 @@ export default function RetirementSummaryView({
     const [checklistRaw, setChecklistRaw] = useState(null);
     const [historyRaw, setHistoryRaw] = useState([]);
     const [loadingExternal, setLoadingExternal] = useState(Boolean(uid));
-    const [monteCarlo, setMonteCarlo] = useState(null);
 
     useEffect(() => {
         if (!uid) {
@@ -573,19 +573,10 @@ export default function RetirementSummaryView({
         return () => { cancelled = true; };
     }, [uid, activeProfileId]);
 
-    // Compute fast deterministic Monte Carlo success rate asynchronously so tab renders immediately
-    useEffect(() => {
-        if (!inputs) return;
-        let cancelled = false;
-        const timer = setTimeout(() => {
-            const mc = computeMonteCarloSuccessSummary(inputs);
-            if (!cancelled) setMonteCarlo(mc);
-        }, 20);
-        return () => {
-            cancelled = true;
-            clearTimeout(timer);
-        };
-    }, [inputs]);
+    // Heavy analyses (crash sweep, one-more-year, Monte Carlo) run in a worker so the tab renders immediately
+    const summaryAnalytics = useSummaryAnalytics(inputs, results);
+    const { monteCarlo, oneMoreYear } = summaryAnalytics;
+    const analyticsPending = summaryAnalytics.isLoading && !summaryAnalytics.hasData;
 
     const fmt = (v) => formatCurrency(Math.round(v || 0), language);
     const fmtShort = (v) => formatShortCurrency(v, language, false);
@@ -696,6 +687,8 @@ export default function RetirementSummaryView({
         };
         const capitalReturnRate = parseFloat(inputs?.pensionCapitalReturnRate ?? inputs?.annualReturnRate) || 4;
         const summaryObj = calculateRetirementIncomeSummary({
+            capitalIncludesProjectedLumpSums: Boolean(inputs?.includePensionInProjection),
+            currentAge: parseFloat(inputs?.currentAge),
             incomeSources: rawSources,
             retirementStartAge: retStartAge,
             retirementEndAge: retEndAge,
@@ -735,22 +728,13 @@ export default function RetirementSummaryView({
             commutationAmount: f161?.enabled ? Math.round(f161.commutationAmount || 0) : 0,
             form161dEnabled: Boolean(f161?.enabled),
         };
-    }, [inputs?.pensionIncomeSources, inputs?.pensionForm161d, inputs?.pensionCapitalReturnRate, inputs?.annualReturnRate, retStartAge, retEndAge, officialAge, endBalance, desiredMonthly, fiscalParameters, familyStatus, pensionInterestRate]);
+    }, [inputs?.pensionIncomeSources, inputs?.pensionForm161d, inputs?.pensionCapitalReturnRate, inputs?.annualReturnRate, retStartAge, retEndAge, officialAge, endBalance, desiredMonthly, fiscalParameters, familyStatus, pensionInterestRate, inputs?.includePensionInProjection, inputs?.currentAge]);
 
-    // Crash resilience summary (4 historical crashes)
-    const crashSummary = useMemo(
-        () => computeCrashResilienceSummary(inputs),
-        [inputs]
-    );
+    // Crash resilience summary (4 historical crashes) — computed in the worker
+    const crashSummary = summaryAnalytics.crashSummary || EMPTY_CRASH_SUMMARY;
     const maxCrashEnd = useMemo(
         () => Math.max(1, endBalance, ...crashSummary.crashes.map((c) => Math.max(0, c.endBalance))),
         [crashSummary, endBalance]
-    );
-
-    // One More Year Syndrome analysis
-    const oneMoreYear = useMemo(
-        () => computeOneMoreYearAnalysis(inputs, results, crashSummary),
-        [inputs, results, crashSummary]
     );
 
     // FIRE, 4% Rule SWR, real purchasing power & Margin of Safety
@@ -760,9 +744,10 @@ export default function RetirementSummaryView({
     );
 
     // Safe / Surplus bucket allocation & health verdict
+    // Wait for the crash sweep: without it the verdict would assume every crash is survived
     const bucketHealth = useMemo(
-        () => computeBucketHealthSummary(inputs, results, crashSummary),
-        [inputs, results, crashSummary]
+        () => (summaryAnalytics.crashSummary ? computeBucketHealthSummary(inputs, results, summaryAnalytics.crashSummary) : null),
+        [inputs, results, summaryAnalytics.crashSummary]
     );
 
     // Life events summary (total expenses, total income, net impact)
@@ -1451,7 +1436,12 @@ export default function RetirementSummaryView({
                         )}
                     </div>
 
-                    {oneMoreYear ? (
+                    {analyticsPending ? (
+                        <div className={`flex-1 flex items-center gap-2 text-xs ${textMuted}`}>
+                            <Loader2 size={14} className="animate-spin" />
+                            {isHe ? 'מחשב…' : 'Calculating…'}
+                        </div>
+                    ) : oneMoreYear ? (
                         <div className="flex-1 flex flex-col justify-center gap-2">
                             <div className="grid grid-cols-2 gap-2">
                                 <div className={`${subCardCls} rounded-lg px-2.5 py-1.5`}>
@@ -1579,7 +1569,9 @@ export default function RetirementSummaryView({
                 <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2.5`}>
                     <div className="flex items-center justify-between gap-1.5">
                         <div className="flex items-center gap-1.5 min-w-0">
-                            {crashSummary.survivedCount === crashSummary.totalCount ? (
+                            {analyticsPending ? (
+                                <Loader2 size={15} className={`shrink-0 animate-spin ${textMuted}`} />
+                            ) : crashSummary.survivedCount === crashSummary.totalCount ? (
                                 <ShieldCheck size={15} className={`shrink-0 ${isLight ? 'text-emerald-600' : 'text-emerald-400'}`} />
                             ) : (
                                 <ShieldAlert size={15} className={`shrink-0 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />
@@ -1595,7 +1587,7 @@ export default function RetirementSummaryView({
                                     ? (isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300')
                                     : (isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/20 text-amber-300')
                             }`}>
-                                {crashSummary.survivedCount}/{crashSummary.totalCount}
+                                {analyticsPending ? '…' : `${crashSummary.survivedCount}/${crashSummary.totalCount}`}
                             </span>
                         </div>
                         <div className="print:hidden">

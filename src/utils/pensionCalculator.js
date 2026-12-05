@@ -190,6 +190,36 @@ function getClampedForm161dCommutation(parameters) {
 }
 
 /**
+ * A Form 161d commutation from a provident fund ('provident' source) does not bring new money:
+ * it withdraws money already in the fund, tax-exempt via the exemption basket. When such a fund
+ * is listed as a capital source (Masleka import creates one for every provident / study fund),
+ * that source already carries the money and the commutation must not be added on top of it.
+ * Only when no capital source is listed is the commutation amount the sole representation.
+ */
+export function isCommutationCoveredByCapitalSources(form161d, incomeSources = []) {
+    if (form161d?.commutationSource === 'pension') return false;
+    return (Array.isArray(incomeSources) ? incomeSources : []).some(s => s && s.enabled !== false && (
+        s.isLumpSum || s.type === 'capital' ||
+        s.currentAsset?.kind === 'provident' || s.currentAsset?.kind === 'severance'
+    ));
+}
+
+/**
+ * Annuity coefficient used to convert a 161d commutation taken from the pension fund into a
+ * monthly annuity reduction: explicit form161d.pensionCoefficient, else the coefficient of the
+ * qualifying pension source (manual or auto-calculated from the current asset), else 200.
+ */
+function getCommutationCoefficient(parameters, qualifiedSources = []) {
+    const explicit = parseFloat(parameters?.form161d?.pensionCoefficient);
+    if (Number.isFinite(explicit) && explicit >= 100) return explicit;
+    for (const s of qualifiedSources) {
+        const c = parseFloat(s.appliedCoefficient ?? s.currentAsset?.coefficient);
+        if (Number.isFinite(c) && c >= 100) return c;
+    }
+    return 200;
+}
+
+/**
  * Calculate tax on pension income using Israeli tax brackets and Pshur exemption
  * @param {number} qualifiedPension - Portion of income eligible for Pshur exemption (pension annuity)
  * @param {number} otherTaxableIncome - Other taxable income (rent, work, etc.)
@@ -209,7 +239,8 @@ export function calculatePensionTax(qualifiedPension, otherTaxableIncome = 0, pa
         // Apply Israeli Form 161d (קיבוע זכויות) exempt capital basket if configured
         const totalBasket = exemptionRules.maxMonthly * 180;
         const pastSev = Math.max(0, parseFloat(parameters?.form161d?.pastExemptSeverance) || 0);
-        const commutation = Math.max(0, parseFloat(parameters?.form161d?.commutationAmount) || 0);
+        // Same clamped amount as the annuity reduction / lump sum (cannot exceed the remaining basket)
+        const commutation = getClampedForm161dCommutation(parameters);
         const remainingBasket = Math.max(0, totalBasket - pastSev * 1.35 - commutation);
         const effectiveMaxMonthly = Math.min(exemptionRules.maxMonthly, remainingBasket / 180);
         // Section 9A: monthly exempt ceiling (57.5% × qualifying pension ceiling) applies up to actual pension
@@ -477,9 +508,8 @@ export function calculateIncomeAtAge(incomeSources, age, parameters = null) {
 
     // Differentiate components for tax calculation
     // 1. Qualified Pension: Eligible for Pshur (57.5%)
-    const qualifiedPension = activeIncome
-        .filter(s => s.type === 'pension' && s.isTaxable !== false)
-        .reduce((sum, source) => sum + source.amount, 0);
+    const qualifiedSources = activeIncome.filter(s => s.type === 'pension' && s.isTaxable !== false);
+    const qualifiedPension = qualifiedSources.reduce((sum, source) => sum + source.amount, 0);
 
     // 2. Other Taxable Income: Taxed normally without Pshur (rent, other taxable)
     const otherTaxableIncome = activeIncome
@@ -497,7 +527,7 @@ export function calculateIncomeAtAge(incomeSources, age, parameters = null) {
         ? getClampedForm161dCommutation(parameters)
         : 0;
     const pensionAnnuityReduction = pensionCommutation > 0
-        ? Math.min(qualifiedPension, pensionCommutation / 200)
+        ? Math.min(qualifiedPension, pensionCommutation / getCommutationCoefficient(parameters, qualifiedSources))
         : 0;
     const effectiveQualifiedPension = Math.max(0, qualifiedPension - pensionAnnuityReduction);
     const effectiveTotalGross = Math.max(0, totalGross - pensionAnnuityReduction);
@@ -544,7 +574,13 @@ export function calculateRetirementIncomeSummary({
     capital,
     monthlyExpenses,
     capitalReturnRate = 4,
-    parameters = null
+    parameters = null,
+    // true when `capital` comes from a main projection that included pension sources
+    // (includePensionInProjection): lump sums / 161d commutation up to retirementEndAge are then
+    // already inside it and must not be added again.
+    capitalIncludesProjectedLumpSums = false,
+    // Optional: lump sums dated before the current age are treated as already received
+    currentAge = null
 }) {
     // Find all unique milestone ages from income sources only
     // Collect start ages from all enabled income sources
@@ -582,22 +618,32 @@ export function calculateRetirementIncomeSummary({
     const lumpSumItemsByAge = {};
     incomeSources.forEach(source => {
         if (source.isLumpSum && source.enabled !== false) {
-            const age = parseFloat(source.startAge);
-            const amount = parseFloat(source.amount) || 0;
-            if (!isNaN(age) && amount > 0) {
-                lumpSumsByAge[age] = (lumpSumsByAge[age] || 0) + amount;
-                if (!lumpSumItemsByAge[age]) lumpSumItemsByAge[age] = [];
-                lumpSumItemsByAge[age].push({
-                    id: source.id,
-                    name: source.name,
-                    nameEn: source.nameEn || source.name,
-                    amount,
-                    startAge: age
-                });
-            }
+            const sourceAge = parseFloat(source.startAge);
+            const rawAmount = parseFloat(source.amount) || 0;
+            if (capitalIncludesProjectedLumpSums && !isNaN(sourceAge) && sourceAge <= retirementEndAge) return;
+            if (isNaN(sourceAge) || rawAmount <= 0) return;
+            const parsedCurrentAge = parseFloat(currentAge);
+            if (Number.isFinite(parsedCurrentAge) && sourceAge < parsedCurrentAge) return;
+            // Pension capital is separate from the main portfolio. A lump sum received before
+            // retirementEndAge is not in `capital`, so carry it (with growth) to the summary baseline.
+            const age = Math.max(sourceAge, retirementEndAge);
+            const monthsToBaseline = Math.max(0, Math.round((age - sourceAge) * 12));
+            const monthlyGrowth = Math.pow(1 + Math.max(-99.99, capitalReturnRate) / 100, 1 / 12);
+            const amount = rawAmount * Math.pow(monthlyGrowth, monthsToBaseline);
+            lumpSumsByAge[age] = (lumpSumsByAge[age] || 0) + amount;
+            if (!lumpSumItemsByAge[age]) lumpSumItemsByAge[age] = [];
+            lumpSumItemsByAge[age].push({
+                id: source.id,
+                name: source.name,
+                nameEn: source.nameEn || source.name,
+                amount,
+                startAge: sourceAge
+            });
         }
     });
-    if (form161dCommutation > 0) {
+    const commutationInCapital = capitalIncludesProjectedLumpSums && form161dAge <= retirementEndAge;
+    const commutationInCapitalSources = isCommutationCoveredByCapitalSources(parameters?.form161d, incomeSources);
+    if (form161dCommutation > 0 && !commutationInCapital && !commutationInCapitalSources) {
         const effective161dAge = Math.max(form161dAge, retirementEndAge);
         lumpSumsByAge[effective161dAge] = (lumpSumsByAge[effective161dAge] || 0) + form161dCommutation;
         if (!lumpSumItemsByAge[effective161dAge]) lumpSumItemsByAge[effective161dAge] = [];
@@ -832,17 +878,11 @@ export function createDefaultIncomeSources(inputs) {
 }
 
 /**
- * Build both month-indexed and calendarYear-averaged net pension + National Insurance income maps
- * for integrating pension sources into the main decumulation projection.
- * Applies Fisher inflation deflation to currentAsset pension returns when inflationRate > 0,
- * fixes NI deferral bonus to claim startAge, and evaluates exact mid-year eligibility.
+ * Projects enabled pension sources (current assets grown at real rates) the same way for
+ * every consumer of the main projection: the monthly annuity schedule and the lump sums.
  */
-export function buildProjectedPensionSchedule(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement) {
-    if (!inputs?.includePensionInProjection || !Array.isArray(inputs.pensionIncomeSources) || inputs.pensionIncomeSources.length === 0) {
-        return { byMonth: [], byYear: {} };
-    }
+function projectPensionSourcesForProjection(inputs) {
     const currentAge = parseFloat(inputs.currentAge) || 30;
-    const retirementStartAge = parseFloat(inputs.retirementStartAge) || 67;
     const officialAge = parseFloat(inputs.pensionOfficialRetirementAge) || 67;
     const inflationRate = parseFloat(inputs.inflationRate) || 0;
     const toRealRate = (nominal) => (
@@ -852,7 +892,6 @@ export function buildProjectedPensionSchedule(inputs, startYear, startMonth, sta
     );
     const nominalPensionRate = parseFloat(inputs.pensionInterestRate ?? inputs.annualReturnRate) || 0;
     const realPensionReturnRate = toRealRate(nominalPensionRate);
-    const contribYears = parseFloat(inputs.contributionYears) || 35;
     const familyStatus = inputs.familyStatus || 'single';
     const ignoreIncomeTest = Boolean(inputs.fiscalParameters?.ignoreIncomeTest);
     const form161d = inputs.pensionForm161d || null;
@@ -877,6 +916,61 @@ export function buildProjectedPensionSchedule(inputs, startYear, startMonth, sta
             }
             return projectCurrentPensionSource(s, currentAge, officialAge, realPensionReturnRate);
         });
+
+    return { projected, baseParams, officialAge, familyStatus };
+}
+
+const hasPensionSourcesInProjection = (inputs) => Boolean(inputs?.includePensionInProjection) &&
+    Array.isArray(inputs.pensionIncomeSources) && inputs.pensionIncomeSources.length > 0;
+
+/**
+ * Lump sums that enter the main portfolio when pension sources are included in the projection:
+ *  - capital sources (lump-sum entries, provident / study funds projected to their start age);
+ *  - the Form 161d commutation when it is taken out of the pension fund itself
+ *    ('pension' source — the annuity is reduced accordingly in calculateIncomeAtAge).
+ *    With the 'provident' source the money comes from a provident fund that is already
+ *    listed as a capital source, so it is not added a second time.
+ * Amounts are in today's money (real), like the rest of the projection.
+ * @returns {Array<{id: string, age: number, amount: number, label: string}>}
+ */
+export function buildProjectedPensionLumpSums(inputs) {
+    if (!hasPensionSourcesInProjection(inputs)) return [];
+    const { projected, baseParams, officialAge } = projectPensionSourcesForProjection(inputs);
+    const lumpSums = [];
+
+    projected.forEach((s) => {
+        if (!s || s.enabled === false || !s.isLumpSum) return;
+        const amount = parseFloat(s.amount) || 0;
+        const parsedAge = parseFloat(s.startAge);
+        const age = Number.isFinite(parsedAge) ? parsedAge : officialAge;
+        if (amount > 0) {
+            lumpSums.push({ id: String(s.id ?? `lump_${lumpSums.length}`), age, amount, label: s.name || s.nameEn || '' });
+        }
+    });
+
+    if (baseParams.form161d?.commutationSource === 'pension') {
+        const commutation = getClampedForm161dCommutation(baseParams);
+        if (commutation > 0) {
+            lumpSums.push({ id: 'form161d_commutation', age: officialAge, amount: commutation, label: 'היוון 161ד' });
+        }
+    }
+
+    return lumpSums;
+}
+
+/**
+ * Build both month-indexed and calendarYear-averaged net pension + National Insurance income maps
+ * for integrating pension sources into the main decumulation projection.
+ * Applies Fisher inflation deflation to currentAsset pension returns when inflationRate > 0,
+ * fixes NI deferral bonus to claim startAge, and evaluates exact mid-year eligibility.
+ */
+export function buildProjectedPensionSchedule(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement) {
+    if (!hasPensionSourcesInProjection(inputs)) {
+        return { byMonth: [], byYear: {} };
+    }
+    const retirementStartAge = parseFloat(inputs.retirementStartAge) || 67;
+    const contribYears = parseFloat(inputs.contributionYears) || 35;
+    const { projected, baseParams, familyStatus } = projectPensionSourcesForProjection(inputs);
 
     const annuitySources = getIncomeSourcesWithProvidentAnnuities(projected);
     const nonNISources = annuitySources.filter(s => s.type !== 'nationalInsurance');

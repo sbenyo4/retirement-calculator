@@ -66,7 +66,41 @@ export function validateInputs(inputs, t = null) {
         ? parseFloat(inputs.inflationRate)
         : 0;
     if (isNaN(inflationRate) || inflationRate <= -100 || inflationRate > 100) {
-        errors.push(getText('validationInflationRateBetween', 'Inflation rate must be between -99% and 100%'));
+        errors.push(getText('validationInflationRateBetween', 'Inflation rate must be greater than -100% and at most 100%'));
+    }
+
+    if (inputs.contributionYears !== undefined && inputs.contributionYears !== null && inputs.contributionYears !== '') {
+        const contributionYears = parseFloat(inputs.contributionYears);
+        if (!Number.isFinite(contributionYears) || contributionYears < 0 || contributionYears > 100) {
+            errors.push(getText('validationContributionYearsBetween', 'National Insurance contribution years must be between 0 and 100'));
+        }
+    }
+
+    // Strategy-specific validations
+    // (a missing value falls back to the engine default of 4%)
+    if (inputs.withdrawalStrategy === 'percentage'
+        && inputs.withdrawalPercentage !== undefined && inputs.withdrawalPercentage !== null) {
+        const withdrawalPercentage = parseFloat(inputs.withdrawalPercentage);
+        if (!Number.isFinite(withdrawalPercentage) || withdrawalPercentage <= 0 || withdrawalPercentage > 100) {
+            errors.push(getText('validationWithdrawalPercentageBetween', 'Withdrawal percentage must be greater than 0% and at most 100%'));
+        }
+    }
+
+    // Bucket validations (only when buckets are active)
+    if (inputs.enableBuckets) {
+        const isBlank = (v) => v === undefined || v === null || v === '';
+        const safeRate = isBlank(inputs.bucketSafeRate) ? 0 : parseFloat(inputs.bucketSafeRate);
+        const surplusRate = isBlank(inputs.bucketSurplusRate) ? 0 : parseFloat(inputs.bucketSurplusRate);
+        if (!Number.isFinite(safeRate) || safeRate < -100 || safeRate > 100
+            || !Number.isFinite(surplusRate) || surplusRate < -100 || surplusRate > 100) {
+            errors.push(getText('validationBucketRatesBetween', 'Bucket return rates must be between -100% and 100%'));
+        }
+        if (!isBlank(inputs.bucketSafeAmount)) {
+            const safeAmount = parseFloat(inputs.bucketSafeAmount);
+            if (!Number.isFinite(safeAmount) || safeAmount < 0) {
+                errors.push(getText('validationBucketSafeAmountNonNegative', 'Safe bucket amount cannot be negative'));
+            }
+        }
     }
 
     return errors;

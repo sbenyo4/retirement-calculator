@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { computeCrashResilienceSummary } from '../utils/retirementSummary';
+import { computeSummaryAnalytics } from '../utils/retirementSummary';
 import RetirementSummaryView from './RetirementSummaryView';
 
 vi.mock('../contexts/ThemeContext', () => ({ useTheme: () => ({ theme: 'light' }) }));
@@ -12,9 +12,13 @@ vi.mock('../utils/db', () => ({
 }));
 vi.mock('../utils/retirementSummary', async (importOriginal) => ({
     ...(await importOriginal()),
-    computeCrashResilienceSummary: vi.fn(),
-    computeMonteCarloSuccessSummary: vi.fn(() => null),
+    // Heavy analyses run asynchronously (worker; sync fallback in jsdom) via computeSummaryAnalytics
+    computeSummaryAnalytics: vi.fn(),
 }));
+
+const mockCrashSummary = (crashSummary) => computeSummaryAnalytics.mockReturnValue({
+    crashSummary, oneMoreYear: null, monteCarlo: null,
+});
 
 const inputs = {
     currentAge: 60,
@@ -33,8 +37,8 @@ describe('retirement summary header', () => {
         { survived: 5, missed: 0, score: 90, color: 'border-emerald-200' },
         { survived: 2, missed: 4, score: 60, color: 'border-amber-200' },
         { survived: 0, missed: 12, score: 0, color: 'border-rose-200' },
-    ])('shows the crash, income and AI statuses together for $survived/5 successful crashes', ({ survived, missed, score, color }) => {
-        computeCrashResilienceSummary.mockReturnValue({ survivedCount: survived, totalCount: 5, crashes: [] });
+    ])('shows the crash, income and AI statuses together for $survived/5 successful crashes', async ({ survived, missed, score, color }) => {
+        mockCrashSummary({ survivedCount: survived, totalCount: 5, crashes: [] });
         render(
             <RetirementSummaryView
                 inputs={inputs}
@@ -52,14 +56,15 @@ describe('retirement summary header', () => {
         } else {
             expect(screen.getByText('המשיכות לפי האסטרטגיה מכוסות')).toHaveClass('border-emerald-200');
         }
-        expect(screen.getByText('עמידה במשברים').parentElement).toHaveClass(color);
+        // Crash badge appears once the async analyses finish
+        expect((await screen.findByText('עמידה במשברים')).parentElement).toHaveClass(color);
         expect(screen.getByText(/יעד ההכנסה (מכוסה|אינו מכוסה)/)).toHaveClass(color);
         expect(screen.getByText('ציון AI:').parentElement).toHaveClass(color);
         expect(screen.getByText(`${score}/100`)).toBeInTheDocument();
     });
 
     it('leaves unavailable statuses out of the header', () => {
-        computeCrashResilienceSummary.mockReturnValue({ survivedCount: 0, totalCount: 0, crashes: [] });
+        mockCrashSummary({ survivedCount: 0, totalCount: 0, crashes: [] });
         render(<RetirementSummaryView inputs={inputs} results={results} />);
 
         expect(screen.queryByText('עמידה במשברים')).not.toBeInTheDocument();
@@ -69,7 +74,7 @@ describe('retirement summary header', () => {
     });
 
     it('shows the Rule of 300 on the existing FIRE capital row', () => {
-        computeCrashResilienceSummary.mockReturnValue({ survivedCount: 5, totalCount: 5, crashes: [] });
+        mockCrashSummary({ survivedCount: 5, totalCount: 5, crashes: [] });
         render(<RetirementSummaryView inputs={inputs} results={results} />);
         const capitalTarget = screen.getByText('יעד הון לפי כלל ה־300:');
         expect(capitalTarget).toHaveTextContent('300,000');
@@ -80,7 +85,7 @@ describe('retirement summary header', () => {
         { averageGrossWithdrawal: 40, rate: '4.00%', color: 'border-emerald-200' },
         { averageGrossWithdrawal: 50, rate: '5.00%', color: 'border-amber-200' },
     ])('uses the same average rate of $rate in the header and the detailed card', ({ averageGrossWithdrawal, rate, color }) => {
-        computeCrashResilienceSummary.mockReturnValue({ survivedCount: 5, totalCount: 5, crashes: [] });
+        mockCrashSummary({ survivedCount: 5, totalCount: 5, crashes: [] });
         render(<RetirementSummaryView inputs={inputs} results={{ ...results, averageGrossWithdrawal, initialGrossWithdrawal: 100 }} />);
         const badge = screen.getByText('משיכה ממוצעת מול 4%').parentElement;
         expect(badge).toHaveClass(color);

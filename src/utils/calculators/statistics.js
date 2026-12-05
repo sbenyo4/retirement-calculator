@@ -59,6 +59,9 @@ export function calculateStatistics({
         const fvContributions = monthlyContribution * monthsToRetirement;
         pvOfCapitalPreservation = requiredCapitalForPerpetuity - fvContributions;
     }
+    // Contributions alone already cover the target → nothing extra is needed today (never negative).
+    // Infinity (perpetuity unreachable) is preserved.
+    if (pvOfCapitalPreservation < 0) pvOfCapitalPreservation = 0;
 
     // 4. Averages
     const averageGrossWithdrawal = monthsInRetirement > 0 ? accumulatedWithdrawals / monthsInRetirement : 0;

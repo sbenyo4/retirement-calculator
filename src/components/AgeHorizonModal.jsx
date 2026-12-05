@@ -166,7 +166,12 @@ export default function AgeHorizonModal({ inputs, onClose, t, language }) {
         const lastBridgeYear = lastHistRow?.calendarYear ?? Math.round(nowYear + (lastBridgeAge - currentAge));
         const officialAgeInt = Math.round(parseFloat(inputs?.pensionOfficialRetirementAge) || 67);
         const commutationLumpSum = Math.max(0, parseFloat(inputs?.pensionForm161d?.commutationAmount) || 0);
-        let commutationInjected = false;
+        // When pension sources are included in the main projection and the commutation happens within
+        // its horizon, the money is already in the projected balance ('pension' source: injected as a
+        // lump sum; 'provident' source: part of the provident capital source) — don't add it again.
+        const commutationAlreadyInProjection = Boolean(inputs?.includePensionInProjection) &&
+            (parseFloat(inputs?.pensionOfficialRetirementAge) || 67) <= (parseFloat(inputs?.retirementEndAge) || 0);
+        let commutationInjected = commutationAlreadyInProjection;
 
         const injectCommutationIfDue = (age) => {
             if (commutationLumpSum > 0 && !commutationInjected && age >= officialAgeInt) {

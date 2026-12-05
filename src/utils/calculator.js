@@ -5,10 +5,25 @@ import { calculateAccumulation } from './calculators/accumulation.js';
 import { calculateDecumulation } from './calculators/decumulation.js';
 import { calculateStatistics } from './calculators/statistics.js';
 import { getCalendarYearForMonth, isLifeEventPast } from './calculators/helpers.js';
-import { calculateIncomeAtAge, calculateNationalInsurance } from './pensionCalculator.js';
+import { buildProjectedPensionLumpSums, calculateIncomeAtAge, calculateNationalInsurance } from './pensionCalculator.js';
+import { EVENT_TYPES } from '../constants.js';
 import { mergeScenarioIntoRates } from './scenarioUtils.js';
 import { translations } from './translations.js';
 import { getMonthsBetweenAges } from './dateUtils.js';
+
+/**
+ * Input keys that must never be coerced to numbers (strings, flags, structured data,
+ * or values where '' / null carry meaning such as targetEndBalance and bucketSafeTaxRate).
+ */
+const PASSTHROUGH_INPUT_KEYS = new Set([
+    'variableRates', 'variableRatesEnabled', 'lifeEvents', 'enableBuckets', 'bucketSafeAmount',
+    'bucketSafeTaxRate', 'bucketSafeTaxMode', 'bucketSafeDrawMode', 'bucketSafeWeakOrder',
+    'bucketSafeRefill', 'bucketSafeRefillTaxable', 'withdrawalStrategy', 'safeVariableRates',
+    'surplusVariableRates', 'targetEndBalance', 'fourPercentMode', 'autoDisablePastEvents', 'language',
+    'additionalYearlyIncome', 'yearlyIncomeOverrides', 'capeRatio', 'scenarioEnabled', 'scenario',
+    'pensionIncomeSources', 'includePensionInProjection', 'familyStatus', 'pensionInterestRate',
+    'pensionOfficialRetirementAge', 'pensionForm161d', 'manualAge', 'birthdate', 'fiscalParameters',
+]);
 
 /**
  * Calculates the future value and required capital for retirement.
@@ -33,10 +48,12 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         }
     }
 
-    // Parse Inputs safely
+    // Parse Inputs safely: numeric fields are coerced to numbers; structured values
+    // (objects, arrays, booleans, null) and known string/flag fields pass through untouched.
     const parsedInputs = Object.fromEntries(
         Object.entries(inputs).map(([k, v]) => {
-            if (k === 'variableRates' || k === 'variableRatesEnabled' || k === 'lifeEvents' || k === 'enableBuckets' || k === 'bucketSafeAmount' || k === 'bucketSafeTaxRate' || k === 'bucketSafeTaxMode' || k === 'bucketSafeDrawMode' || k === 'bucketSafeWeakOrder' || k === 'bucketSafeRefill' || k === 'bucketSafeRefillTaxable' || k === 'withdrawalStrategy' || k === 'safeVariableRates' || k === 'surplusVariableRates' || k === 'targetEndBalance' || k === 'fourPercentMode' || k === 'autoDisablePastEvents' || k === 'language' || k === 'additionalYearlyIncome' || k === 'yearlyIncomeOverrides' || k === 'capeRatio' || k === 'scenarioEnabled' || k === 'scenario' || k === 'pensionIncomeSources' || k === 'includePensionInProjection' || k === 'familyStatus' || k === 'pensionInterestRate' || k === 'pensionOfficialRetirementAge' || k === 'pensionForm161d' || k === 'manualAge' || k === 'birthdate' || k === 'fiscalParameters') return [k, v];
+            if (PASSTHROUGH_INPUT_KEYS.has(k)) return [k, v];
+            if (v === null || typeof v === 'object' || typeof v === 'boolean') return [k, v];
             return [k, parseFloat(v) || 0];
         })
     );
@@ -47,6 +64,29 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         if (autoDisablePastEvents && isLifeEventPast(event)) return false;
         return true;
     });
+
+    // Pension lump sums (capital / provident / study funds, Form 161d commutation from the pension fund)
+    // enter the portfolio as one-time income when pension sources are included in the projection.
+    // The monthly annuities are handled separately in decumulation (buildProjectedPensionSchedule).
+    if (parsedInputs.includePensionInProjection) {
+        const lumpSumNow = new Date();
+        const currentAgeForLumpSums = parseFloat(parsedInputs.currentAge) || 0;
+        buildProjectedPensionLumpSums(parsedInputs).forEach((lump) => {
+            const monthsFromNow = getMonthsBetweenAges(currentAgeForLumpSums, lump.age);
+            // Lump sums dated in the past are assumed to be part of current savings already
+            if (monthsFromNow === null || monthsFromNow < 0) return;
+            const date = new Date(lumpSumNow.getFullYear(), lumpSumNow.getMonth() + monthsFromNow, 1);
+            parsedInputs.lifeEvents.push({
+                id: `pension_lump_${lump.id}`,
+                type: EVENT_TYPES.ONE_TIME_INCOME,
+                amount: lump.amount,
+                startDate: { year: date.getFullYear(), month: date.getMonth() + 1 },
+                enabled: true,
+                isPensionLumpSum: true,
+                description: lump.label,
+            });
+        });
+    }
 
     const {
         currentAge,
