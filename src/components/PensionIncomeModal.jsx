@@ -56,7 +56,8 @@ import {
     calculateRetirementIncomeSummary,
     createDefaultIncomeSources,
     projectCurrentPensionSource,
-    PENSION_TAX_BRACKETS
+    PENSION_TAX_BRACKETS,
+    resolveContributionYears,
 } from '../utils/pensionCalculator';
 import { FiscalUpdateModal } from './FiscalUpdateModal';
 import { CustomSelect } from './common/CustomSelect';
@@ -1626,7 +1627,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
     const calculateEffectiveNI = useCallback((sources, currentRetirementStartAge, extraDeferralYears = 0) => {
         // ALWAYS pass 0 as otherIncome to bypass the income test logic as per user request
         // This ensures the displayed start age is 67, not 70
-        const contributionYears = inputs.contributionYears || 35;
+        const contributionYears = resolveContributionYears(inputs.contributionYears);
         const niCalc = calculateNationalInsurance(67, contributionYears, fiscalParameters, familyStatus, 0);
 
         // If fail income test at 67, effective start age is 70 (when test no longer applies)
@@ -2304,7 +2305,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
     // NI calculation for summary display (at official retirement age, using inputs.contributionYears)
     const niCalc = useMemo(() => {
         const officialAge = parseFloat(pensionOfficialRetirementAge) || 67;
-        const contribYears = inputs.contributionYears || 35;
+        const contribYears = resolveContributionYears(inputs.contributionYears);
         return calculateNationalInsurance(officialAge, contribYears, { ...(fiscalParameters || {}), officialRetirementAge: officialAge }, familyStatus, 0);
     }, [fiscalParameters, familyStatus, inputs.contributionYears, pensionOfficialRetirementAge]);
 
@@ -4171,7 +4172,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                                         : (niCalc.age >= 70 ? 'Total (from age 70):' : 'Total (from age 67):')}
                                                 </span>
                                                 <span>
-                                                    {formatCurrency(niCalc.totalMonthly || calculateNationalInsurance(70, inputs.contributionYears || 35, fiscalParameters, familyStatus).totalMonthly)}
+                                                    {formatCurrency(niCalc.totalMonthly || calculateNationalInsurance(70, resolveContributionYears(inputs.contributionYears), fiscalParameters, familyStatus).totalMonthly)}
                                                 </span>
                                             </div>
 

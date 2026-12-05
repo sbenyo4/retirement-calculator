@@ -9,7 +9,8 @@ import {
     projectCurrentPensionSource,
     getIncomeSourcesWithProvidentAnnuities,
     calculateIncomeAtAge,
-    calculateNationalInsurance
+    calculateNationalInsurance,
+    resolveContributionYears,
 } from '../utils/pensionCalculator';
 import { formatCurrency as formatCurrencyUtil } from '../utils/formatters';
 
@@ -64,7 +65,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language }) {
         );
         const nominalPensionRate = parseFloat(inputs.pensionInterestRate ?? inputs.annualReturnRate) || 0;
         const realPensionRate = toRealRate(nominalPensionRate);
-        const contribYears = parseFloat(inputs.contributionYears) || 35;
+        const contribYears = resolveContributionYears(inputs.contributionYears);
         const familyStatus = inputs.familyStatus || 'single';
         const ignoreIncomeTest = Boolean(inputs.fiscalParameters?.ignoreIncomeTest);
         const form161d = inputs.pensionForm161d || null;
@@ -300,7 +301,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language }) {
                 if (niSource.autoCalculated) {
                     const niRes = calculateNationalInsurance(
                         Math.floor(age),
-                        niSource.details?.contributionYears || contribYears,
+                        resolveContributionYears(niSource.details?.contributionYears, contribYears),
                         niParams,
                         familyStatus,
                         incomeExclNI.workIncome

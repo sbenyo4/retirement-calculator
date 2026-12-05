@@ -33,6 +33,19 @@ const CAPITAL_TAX_RATES = {
 };
 
 /**
+ * National Insurance contribution years with a default only for missing / invalid input.
+ * A real 0 stays 0 (it must not silently become the 35-year default).
+ * @param {*} value
+ * @param {number} fallback
+ * @returns {number}
+ */
+export function resolveContributionYears(value, fallback = 35) {
+    if (value === undefined || value === null || value === '') return fallback;
+    const n = parseFloat(value);
+    return Number.isFinite(n) ? Math.max(0, n) : fallback;
+}
+
+/**
  * Calculate estimated National Insurance pension based on age and contribution years
  * @param {number} age - Age at which pension starts
  * @param {number} contributionYears - Years of contributions to National Insurance
@@ -687,7 +700,7 @@ export function calculateRetirementIncomeSummary({
     if (niSourceIsActiveAtAge(retirementStartAge)) {
         niDetailsInitial = calculateNationalInsurance(
             retirementStartAge,
-            niBaseSource.details?.contributionYears || 35,
+            resolveContributionYears(niBaseSource.details?.contributionYears),
             parameters,
             parameters?.familyStatus || 'single',
             incomeExcludingNIInitial.workIncome
@@ -725,7 +738,7 @@ export function calculateRetirementIncomeSummary({
             const niParams = !isNaN(niClaimAge) ? { ...(parameters || {}), niStartAge: niClaimAge } : parameters;
             niDetails = calculateNationalInsurance(
                 age,
-                niBaseSource.details?.contributionYears || 35,
+                resolveContributionYears(niBaseSource.details?.contributionYears),
                 niParams,
                 parameters?.familyStatus || 'single',
                 incomeExcludingNI.workIncome // Per Israeli law, income test only applies to work income
@@ -969,7 +982,7 @@ export function buildProjectedPensionSchedule(inputs, startYear, startMonth, sta
         return { byMonth: [], byYear: {} };
     }
     const retirementStartAge = parseFloat(inputs.retirementStartAge) || 67;
-    const contribYears = parseFloat(inputs.contributionYears) || 35;
+    const contribYears = resolveContributionYears(inputs.contributionYears);
     const { projected, baseParams, familyStatus } = projectPensionSourcesForProjection(inputs);
 
     const annuitySources = getIncomeSourcesWithProvidentAnnuities(projected);

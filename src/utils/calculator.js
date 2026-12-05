@@ -5,7 +5,7 @@ import { calculateAccumulation } from './calculators/accumulation.js';
 import { calculateDecumulation } from './calculators/decumulation.js';
 import { calculateStatistics } from './calculators/statistics.js';
 import { getCalendarYearForMonth, isLifeEventPast } from './calculators/helpers.js';
-import { buildProjectedPensionLumpSums, calculateIncomeAtAge, calculateNationalInsurance } from './pensionCalculator.js';
+import { buildProjectedPensionLumpSums, calculateIncomeAtAge, calculateNationalInsurance, resolveContributionYears } from './pensionCalculator.js';
 import { EVENT_TYPES } from '../constants.js';
 import { mergeScenarioIntoRates } from './scenarioUtils.js';
 import { translations } from './translations.js';
@@ -304,7 +304,7 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
     if (!options?.skipNI) {
         const pensionSources = inputs.pensionIncomeSources || [];
         const officialAge = parseFloat(inputs.pensionOfficialRetirementAge) || 67;
-        const contribYears = parseFloat(inputs.contributionYears) || 35;
+        const contribYears = resolveContributionYears(inputs.contributionYears);
         incomeAtNIStart = calculateIncomeAtAge(pensionSources, officialAge, inputs.fiscalParameters ? { ...inputs.fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus: inputs.familyStatus } : { familyStatus: inputs.familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge });
         const niDetails = calculateNationalInsurance(officialAge, contribYears, inputs.fiscalParameters ? { ...inputs.fiscalParameters, officialRetirementAge: officialAge } : { officialRetirementAge: officialAge }, inputs.familyStatus);
         niThreshold = niDetails.incomeTest.threshold;

@@ -76,3 +76,16 @@ describe('bucket required capital', () => {
         expect(reduction).toBeLessThan(300000);
     });
 });
+
+describe('National Insurance contribution years', () => {
+    it('0 years stays 0 instead of falling back to the 35-year default', async () => {
+        const { resolveContributionYears, calculateNationalInsurance } = await import('../pensionCalculator');
+        expect(resolveContributionYears(0)).toBe(0);
+        expect(resolveContributionYears('')).toBe(35);
+        expect(resolveContributionYears(undefined)).toBe(35);
+        expect(resolveContributionYears('20')).toBe(20);
+        const zero = calculateNationalInsurance(70, resolveContributionYears(0));
+        const full = calculateNationalInsurance(70, resolveContributionYears(35));
+        expect(zero.totalMonthly).toBeLessThan(full.totalMonthly);
+    });
+});
