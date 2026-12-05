@@ -415,7 +415,7 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
         expect(res.taxExemptRatio).toBeCloseTo(0.5, 2);
     });
 
-    it('goalSeek returns null instead of 10,000,000 when yearlyIncomeOverrides covers all retirement years', () => {
+    it('goalSeek can find a target even when yearlyIncomeOverrides covers all retirement years', () => {
         const nowYear = new Date().getFullYear();
         const overrides = {};
         for (let y = nowYear; y <= nowYear + 20; y++) overrides[y] = 5_000;
@@ -431,7 +431,7 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
             inflationRate: 0,
             yearlyIncomeOverrides: overrides,
         }, 1_000_000);
-        expect(result).toBeNull();
+        expect(result).toBeGreaterThan(5000);
     });
 
     it('VPW strategy depletes cleanly to end age without falsely tripping ranOutAtAge (non-bucket & bucket)', () => {

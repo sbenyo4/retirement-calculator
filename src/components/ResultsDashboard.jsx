@@ -13,6 +13,7 @@ import { SensitivityRangeChart, SensitivityRangeButton, SensitivityRangeModal } 
 import { SensitivityHeatmapButton, SensitivityHeatmapModal } from './SensitivityHeatmap';
 import { InflationButton, InflationModal } from './InflationRealityCheck';
 import { PensionIncomeButton } from './PensionIncomeButton';
+import { MonthlyBreakEven } from './MonthlyBreakEven';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
 import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange, ClipboardList } from 'lucide-react';
 import { useDraggable } from '../hooks/useDraggable';
@@ -915,7 +916,13 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     } = activeResults;
 
     // Use the exact PMT-based value already computed by statistics.js
-    const maxSustainableNetWithdrawal = activeResults.maxSustainableNetWithdrawal || 0;
+    const zeroTarget = activeResults.withdrawalAtZero;
+    const withdrawalTarget = zeroTarget?.averageNetWithdrawal;
+    const withdrawalTargetHint = zeroTarget
+        ? (language === 'he'
+            ? `משיכה חודשית ממוצעת מהחיסכון לפי יעד אפס. יתרה צפויה בסוף התקופה: ${formatCurrency(zeroTarget.balanceAtEnd)}`
+            : `Average monthly portfolio withdrawal for a zero target. Projected end balance: ${formatCurrency(zeroTarget.balanceAtEnd)}`)
+        : (language === 'he' ? 'אין יעד חודשי שמאזן את התוכנית בהגדרות הנוכחיות' : 'No monthly target balances the plan with the current settings');
 
     const startYear = getProjectedYear(inputs.retirementStartAge, inputs.currentAge, inputs.birthdate, inputs.manualAge);
     const endYear = getProjectedYear(inputs.retirementEndAge, inputs.currentAge, inputs.birthdate, inputs.manualAge);
@@ -1545,13 +1552,30 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                             <SummaryCard
                                 label={surplus >= 0 ? t('surplus') : t('deficit')}
                                 value={formatCurrency(Math.abs(surplus))}
-                                subtext={surplus >= 0 ? t('onTrack') : t('capitalNeeded')}
+                                subtext={surplus < 0 ? t('capitalNeeded') : null}
                                 color={surplus >= 0 ? "text-green-400" : "text-red-400"}
-                                extraContent={surplus < 0 && (
-                                    <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
-                                        <span className={`text-xs font-medium block ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>{t('neededToday')}:</span>
-                                        <span className={`text-lg font-bold ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>{formatCurrency(pvOfDeficit)}</span>
-                                    </div>
+                                extraContent={(surplus < 0 || activeResults.monthlyBreakEven) && (
+                                    <>
+                                        {surplus < 0 && !activeResults.monthlyBreakEven && (
+                                            <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+                                                <span className={`text-xs font-medium block ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>{t('neededToday')}:</span>
+                                                <div className="flex flex-wrap items-baseline gap-x-1">
+                                                    <bdi className={`text-base font-bold tabular-nums ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>
+                                                        {formatCurrency(pvOfDeficit)}
+                                                    </bdi>
+                                                    <span className={`text-xs ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
+                                                        ({language === 'he' ? 'סה״כ היום' : 'Total today'}: <bdi>{formatCurrency((parseFloat(inputs.currentSavings) || 0) + pvOfDeficit)}</bdi>)
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        )}
+                                        <MonthlyBreakEven
+                                            amounts={activeResults.monthlyBreakEven}
+                                            isHe={language === 'he'}
+                                            isLight={isLight}
+                                            formatCurrency={formatCurrency}
+                                        />
+                                    </>
                                 )}
                             />
                             <SummaryCard
@@ -1584,14 +1608,16 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                             <span className={`text-xs font-medium ${isLight ? 'text-emerald-700' : 'text-green-300'}`}>
                                                 {t('netWithdrawal')} {language === 'he' ? '(ממוצע)' : '(Avg)'}:
                                             </span>
-                                            <span className={`text-sm font-bold ${isLight ? 'text-emerald-700' : 'text-green-300'}`}>{formatCurrency(averageNetWithdrawal || initialNetWithdrawal || 0)}</span>
+                                            <span className={`text-sm font-bold ${isLight ? 'text-emerald-700' : 'text-green-300'}`}>{formatCurrency(averageNetWithdrawal ?? initialNetWithdrawal ?? 0)}</span>
                                         </div>
-                                        <div className="flex items-baseline gap-1 flex-wrap">
-                                            <span className={`text-xs font-medium ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`}>
-                                                {t('maxSustainableWithdrawal')}:
-                                            </span>
-                                            <span className={`text-sm font-bold ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`}>{formatCurrency(maxSustainableNetWithdrawal || 0)}</span>
-                                        </div>
+                                        {zeroTarget !== undefined && (
+                                            <div className={`flex items-baseline gap-1 flex-wrap ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`} title={withdrawalTargetHint}>
+                                                <span className="text-xs font-medium">{t('maxSustainableWithdrawal')}:</span>
+                                                <span className="text-sm font-bold">
+                                                    {withdrawalTarget == null ? (language === 'he' ? 'לא זמין' : 'Unavailable') : formatCurrency(withdrawalTarget)}
+                                                </span>
+                                            </div>
+                                        )}
                                     </div>
                                 }
                             />

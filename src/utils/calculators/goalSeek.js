@@ -1,155 +1,91 @@
 import { calculateRetirementProjection } from '../calculator';
 import { WITHDRAWAL_STRATEGIES } from '../../constants';
 import { getMonthsBetweenAges } from '../dateUtils';
+import { calculateMonthlyBreakEven, findFirstMatchingAmount } from './monthlyBreakEven.js';
 
-const GOAL_SEEK_MAX_WITHDRAWAL = 10_000_000;
-const GOAL_SEEK_ITERATIONS = 28;
-const GOAL_SEEK_MIN_WITHDRAWAL = 1;
-
-const getEndBalanceForWithdrawal = (inputs, monthlyWithdrawal, probeOptions = null) => {
-    return calculateRetirementProjection({
+function withFixedWithdrawalTarget(inputs) {
+    return {
         ...inputs,
-        monthlyNetIncomeDesired: monthlyWithdrawal,
+        withdrawalStrategy: WITHDRAWAL_STRATEGIES.FIXED,
+        yearlyIncomeOverrides: {},
         targetEndBalance: '',
-    }, null, probeOptions).balanceAtEnd;
-};
+    };
+}
 
-const pickBestWholeCurrencyWithdrawal = (inputs, exactWithdrawal, targetEnd, probeOptions = null) => {
-    const rounded = Math.max(GOAL_SEEK_MIN_WITHDRAWAL, Math.round(exactWithdrawal));
-    const candidates = new Set([
-        Math.max(GOAL_SEEK_MIN_WITHDRAWAL, Math.floor(exactWithdrawal)),
-        rounded,
-        Math.max(GOAL_SEEK_MIN_WITHDRAWAL, Math.ceil(exactWithdrawal)),
-    ]);
-
-    let best = rounded;
-    let bestDiff = Infinity;
-
-    candidates.forEach(candidate => {
-        const endBalance = getEndBalanceForWithdrawal(inputs, candidate, probeOptions);
-        const diff = Math.abs(endBalance - targetEnd);
-        if (diff < bestDiff || (diff === bestDiff && candidate > best)) {
-            best = candidate;
-            bestDiff = diff;
-        }
-    });
-
-    return best;
-};
+function isFunded(projection) {
+    return Number.isFinite(projection.balanceAtEnd) && !projection.hasRetirementFundingShortfall;
+}
 
 /**
- * Finds the fixed monthly net withdrawal that leaves `targetEndBalance`.
- *
- * The UI displays and accepts whole currency units, so the returned value is the
- * integer that reproduces the target most closely when entered back as income.
+ * Find a whole-currency monthly spending target using one target for all retirement months.
+ * External income and life events still affect what the portfolio actually pays each month.
  */
 export function findMonthlyWithdrawalForTargetEndBalance(inputs, targetEndBalance) {
     const targetEnd = parseFloat(targetEndBalance);
-    const retirementStart = parseFloat(inputs.retirementStartAge);
-    const retirementEnd = parseFloat(inputs.retirementEndAge);
-    const retirementMonths = getMonthsBetweenAges(retirementStart, retirementEnd);
+    if (!Number.isFinite(targetEnd) || targetEnd < 0 ||
+        getMonthsBetweenAges(inputs.retirementStartAge, inputs.retirementEndAge) <= 0) return null;
 
-    if (isNaN(targetEnd) || targetEnd < 0 || retirementMonths <= 0) return null;
+    const fixedInputs = withFixedWithdrawalTarget(inputs);
+    const initial = calculateRetirementProjection({ ...fixedInputs, monthlyNetIncomeDesired: 1 }, null, { skipNI: true });
+    const probeOptions = { precomputedAccum: initial._accumResult, skipValidation: true, skipNI: true };
+    const project = monthlyNetIncomeDesired => calculateRetirementProjection(
+        { ...fixedInputs, monthlyNetIncomeDesired }, null, probeOptions
+    );
+    const firstTooHigh = findFirstMatchingAmount(amount => {
+        const result = project(amount);
+        return !isFunded(result) || result.balanceAtEnd < targetEnd;
+    }, parseFloat(inputs.monthlyNetIncomeDesired) || 0);
 
-    // Run first probe normally to validate inputs and capture invariant accumulation phase
-    const firstProbe = calculateRetirementProjection({
-        ...inputs,
-        monthlyNetIncomeDesired: GOAL_SEEK_MIN_WITHDRAWAL,
-        targetEndBalance: '',
-    }, null, { skipNI: true });
-    const minWithdrawalEnd = firstProbe.balanceAtEnd;
-    if (minWithdrawalEnd <= targetEnd) return GOAL_SEEK_MIN_WITHDRAWAL;
+    if (firstTooHigh === null) return null;
+    const lowerAmount = Math.max(0, firstTooHigh - 1);
+    const lower = project(lowerAmount);
+    if (!isFunded(lower)) return null;
 
-    const probeOptions = {
-        precomputedAccum: firstProbe._accumResult,
-        skipValidation: true,
-        skipNI: true,
-    };
-
-    let lo = GOAL_SEEK_MIN_WITHDRAWAL;
-    let hi = Math.max(1, parseFloat(inputs.monthlyNetIncomeDesired) || 0);
-
-    while (hi < GOAL_SEEK_MAX_WITHDRAWAL && getEndBalanceForWithdrawal(inputs, hi, probeOptions) > targetEnd) {
-        hi *= 2;
+    // For a positive target, the next whole amount can be closer if it's still fully funded.
+    if (targetEnd > 0 && firstTooHigh > 0) {
+        const higher = project(firstTooHigh);
+        if (isFunded(higher) && Math.abs(higher.balanceAtEnd - targetEnd) < Math.abs(lower.balanceAtEnd - targetEnd)) {
+            return firstTooHigh;
+        }
     }
-
-    hi = Math.min(hi, GOAL_SEEK_MAX_WITHDRAWAL);
-    // Invariance guard: if yearlyIncomeOverrides covers all retirement years, varying
-    // monthlyNetIncomeDesired has zero effect on balanceAtEnd — abort instead of returning 10M.
-    const hiEnd = getEndBalanceForWithdrawal(inputs, hi, probeOptions);
-    if (hi >= GOAL_SEEK_MAX_WITHDRAWAL && hiEnd > targetEnd && Math.abs(hiEnd - minWithdrawalEnd) < 1) {
-        return null;
-    }
-
-    for (let iter = 0; iter < GOAL_SEEK_ITERATIONS; iter++) {
-        if (hi - lo < 0.25) break;
-        const mid = (lo + hi) / 2;
-        if (getEndBalanceForWithdrawal(inputs, mid, probeOptions) > targetEnd) lo = mid;
-        else hi = mid;
-    }
-
-    return pickBestWholeCurrencyWithdrawal(inputs, (lo + hi) / 2, targetEnd, probeOptions);
+    return lowerAmount;
 }
 
 export function findGoalSeekResultForTargetEndBalance(inputs, targetEndBalance) {
     const baseWithdrawal = findMonthlyWithdrawalForTargetEndBalance(inputs, targetEndBalance);
     if (baseWithdrawal === null) return null;
 
-    const projection = calculateRetirementProjection({
-        ...inputs,
-        monthlyNetIncomeDesired: baseWithdrawal,
-        targetEndBalance: '',
-    });
-
+    const effectiveInputs = { ...withFixedWithdrawalTarget(inputs), monthlyNetIncomeDesired: baseWithdrawal };
+    const projection = calculateRetirementProjection(effectiveInputs, null, { skipValidation: baseWithdrawal === 0 });
     return {
         baseWithdrawal,
-        effectiveWithdrawal: Math.round(projection.averageNetWithdrawal ?? baseWithdrawal),
+        effectiveWithdrawal: Math.round(projection.averageNetWithdrawal),
+        effectiveInputs,
         projection,
     };
 }
 
-/**
- * Runs a full projection with an optional goal-seek pass for targetEndBalance.
- *
- * Goal-seek finds the monthly withdrawal that leaves `targetEndBalance`
- * at the end of retirement as closely as possible after whole-currency rounding.
- *
- * Edge cases:
- * - Skipped when balanceAtRetirement === 0 (nothing to withdraw).
- * - Skipped for non-FIXED withdrawal strategies (goal-seek is only meaningful
- *   for fixed withdrawals; dynamic/percentage strategies self-adjust already).
- *
- * @param {Object} inputs - Full retirement inputs passed to calculateRetirementProjection
- * @returns {{ projection: Object, goalSeekWithdrawal: number|null }}
- */
-export function runProjectionWithGoalSeek(inputs) {
-    let projection = calculateRetirementProjection(inputs);
-    let goalSeekWithdrawal = null;
-
+export function runProjectionWithGoalSeek(inputs, { includeMonthlyBreakEven = false } = {}) {
     const targetEnd = parseFloat(inputs.targetEndBalance);
-    const retirementStart = parseFloat(inputs.retirementStartAge);
-    const retirementEnd = parseFloat(inputs.retirementEndAge);
-    const isFixedStrategy = !inputs.withdrawalStrategy ||
-        inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FIXED;
+    const seekResult = Number.isFinite(targetEnd) && targetEnd >= 0
+        ? findGoalSeekResultForTargetEndBalance(inputs, targetEnd)
+        : null;
+    const projection = seekResult?.projection ?? calculateRetirementProjection(inputs);
+    const goalSeekWithdrawal = seekResult?.baseWithdrawal ?? null;
 
-    const retirementMonths = getMonthsBetweenAges(retirementStart, retirementEnd);
+    if (seekResult) {
+        projection.goalSeekBaseWithdrawal = seekResult.baseWithdrawal;
+        projection.goalSeekEffectiveWithdrawal = seekResult.effectiveWithdrawal;
+        projection.goalSeekTargetEndBalance = targetEnd;
+    }
 
-    const shouldGoalSeek =
-        isFixedStrategy &&
-        !isNaN(targetEnd) &&
-        targetEnd >= 0 &&
-        inputs.targetEndBalance !== '' &&
-        projection.balanceAtRetirement > 0 &&
-        retirementMonths > 0;
-
-    if (shouldGoalSeek) {
-        const seekResult = findGoalSeekResultForTargetEndBalance(inputs, targetEnd);
-        goalSeekWithdrawal = seekResult?.baseWithdrawal ?? null;
-        projection = {
-            ...(seekResult?.projection ?? projection),
-            goalSeekBaseWithdrawal: seekResult?.baseWithdrawal ?? null,
-            goalSeekEffectiveWithdrawal: seekResult?.effectiveWithdrawal ?? null,
-        };
+    if (includeMonthlyBreakEven) {
+        projection.monthlyBreakEven = calculateMonthlyBreakEven(seekResult?.effectiveInputs ?? inputs, projection);
+        const zeroTargetResult = targetEnd === 0 ? seekResult : findGoalSeekResultForTargetEndBalance(inputs, 0);
+        projection.withdrawalAtZero = zeroTargetResult ? {
+            averageNetWithdrawal: zeroTargetResult.effectiveWithdrawal,
+            balanceAtEnd: zeroTargetResult.projection.balanceAtEnd,
+        } : null;
     }
 
     return { projection, goalSeekWithdrawal };

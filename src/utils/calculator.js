@@ -278,6 +278,7 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         _accumResult: accumResult,
         accumulationYearlyBreakdown: accumResult.yearlyBreakdown || [],
         balanceAtEnd: decumResult.balanceAtEnd,
+        hasRetirementFundingShortfall: decumResult.hasFundingShortfall,
         ranOutAtAge: decumResult.ranOutAtAge,
         requiredCapitalAtRetirement: decumResult.requiredCapitalPV,
         requiredCapitalForPerpetuity: statsResult.requiredCapitalForPerpetuity,

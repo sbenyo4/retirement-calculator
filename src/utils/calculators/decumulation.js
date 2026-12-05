@@ -101,6 +101,7 @@ export function calculateDecumulation({
     const principalAtRetirement = totalPrincipal;
 
     let ranOutAtAge = null;
+    let hasFundingShortfall = false;
     let initialGrossWithdrawal = 0;
     let initialNetWithdrawal = 0;
     let accumulatedWithdrawals = 0;
@@ -306,6 +307,7 @@ export function calculateDecumulation({
                         break;
                     case EVENT_TYPES.ONE_TIME_EXPENSE: {
                         const expenseAmount = Math.min(evtAmt, Math.max(0, retirementBalance));
+                        if (evtAmt - expenseAmount > 1e-7) hasFundingShortfall = true;
                         retirementBalance = Math.max(0, retirementBalance - expenseAmount);
                         // Reduce principal proportionally to the fraction of balance spent
                         if (retirementBalance + expenseAmount > 0) {
@@ -680,14 +682,15 @@ export function calculateDecumulation({
 
         // Check availability
         if (preWithdrawalBalance < grossWithdrawal) {
+            if (grossWithdrawal - preWithdrawalBalance > 1e-7) {
+                hasFundingShortfall = true;
+                ranOutAtAge ??= retirementStartAge + (i / 12);
+            }
             const availableFraction = grossWithdrawal > 0
                 ? Math.max(0, preWithdrawalBalance) / grossWithdrawal
                 : 0;
             netWithdrawal = netWithdrawal * availableFraction;
             grossWithdrawal = Math.max(0, preWithdrawalBalance);
-            if (ranOutAtAge === null) {
-                ranOutAtAge = retirementStartAge + (i / 12);
-            }
         }
 
         retirementBalance = preWithdrawalBalance - grossWithdrawal;
@@ -989,6 +992,7 @@ export function calculateDecumulation({
         history,
         balanceAtRetirement: balanceAtRetirement, // From start
         balanceAtEnd: Math.max(0, retirementBalance),
+        hasFundingShortfall,
         ranOutAtAge,
         initialGrossWithdrawal,
         initialNetWithdrawal,

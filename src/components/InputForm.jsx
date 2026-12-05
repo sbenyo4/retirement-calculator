@@ -795,7 +795,9 @@ export default function InputForm({
 
                         <div className="grid grid-cols-[1.3fr_0.7fr] gap-3">
                             <InputGroup language={language}
-                                label={t('monthlyNetIncomeDesired')}
+                                label={goalSeekWithdrawal != null
+                                    ? (language === 'he' ? 'משיכה נטו ממוצעת לפי היעד' : 'Average net withdrawal for target')
+                                    : t('monthlyNetIncomeDesired')}
                                 name="monthlyNetIncomeDesired"
                                 endAction={
                                     <div className="flex h-full">
@@ -846,30 +848,11 @@ export default function InputForm({
                                         inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.VPW ||
                                         inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.CAPE))
                                 }
-                                richContent={goalSeekWithdrawal != null ? (() => {
-                                    const desired = parseFloat(inputs.monthlyNetIncomeDesired) || 0;
-                                    const effectiveGoalSeekWithdrawal = hasIncomeOverrides
-                                        ? Math.round(results?.goalSeekEffectiveWithdrawal ?? results?.averageNetWithdrawal ?? goalSeekWithdrawal)
-                                        : goalSeekWithdrawal;
-                                    const baseGoalSeekWithdrawal = Math.round(results?.goalSeekBaseWithdrawal ?? goalSeekWithdrawal);
-                                    const diff = effectiveGoalSeekWithdrawal - desired;
-                                    const isPositive = diff >= 0;
-                                    return (
-                                        <div className="flex items-center gap-1 w-full text-xs truncate" style={{ direction: language === 'he' ? 'rtl' : 'ltr' }}>
-                                            <span className={isLight ? 'text-gray-900' : 'text-white'}>{formatCurrency(effectiveGoalSeekWithdrawal)}</span>
-                                            <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>{language === 'he' ? '←' : '→'}</span>
-                                            <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>{formatCurrency(desired)}</span>
-                                            <span className={`font-medium ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
-                                                ({isPositive ? '+' : ''}{formatCurrency(diff)})
-                                            </span>
-                                            {hasIncomeOverrides && baseGoalSeekWithdrawal !== effectiveGoalSeekWithdrawal && (
-                                                <span className={isLight ? 'text-gray-500' : 'text-gray-400'}>
-                                                    · {language === 'he' ? 'בסיס' : 'base'} {formatCurrency(baseGoalSeekWithdrawal)}
-                                                </span>
-                                            )}
-                                        </div>
-                                    );
-                                })() : (hasIncomeOverrides && averageYearlyIncomeOverride != null ? (() => {
+                                richContent={goalSeekWithdrawal != null ? (
+                                    <bdi className={`text-xs font-medium ${isLight ? 'text-gray-900' : 'text-white'}`}>
+                                        {formatCurrency(results?.goalSeekEffectiveWithdrawal ?? goalSeekWithdrawal)}
+                                    </bdi>
+                                ) : (hasIncomeOverrides && averageYearlyIncomeOverride != null ? (() => {
                                     const desired = parseFloat(inputs.monthlyNetIncomeDesired) || 0;
                                     const diff = averageYearlyIncomeOverride - desired;
                                     const isPositive = diff >= 0;

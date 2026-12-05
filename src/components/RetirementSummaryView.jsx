@@ -28,6 +28,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { getBudgetItems, getChecklistState, getProfileHistory } from '../utils/db';
 import { formatCurrency } from '../utils/formatters';
+import { MonthlyBreakEven } from './MonthlyBreakEven';
 import { getProjectedYear } from '../utils/dateUtils';
 import {
     calculateIncomeAtAge,
@@ -418,7 +419,7 @@ function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtS
 /**
  * Compact year-by-year paired bar chart comparing Budget vs Variable Target across retirement years.
  */
-function BudgetVsTargetBars({ yearlyComparison, isLight, isHe, fmt }) {
+function BudgetVsTargetBars({ yearlyComparison, isLight, isHe, fmt, compact }) {
     if (!Array.isArray(yearlyComparison) || yearlyComparison.length === 0) return null;
     // Cap displayed bars to 14 evenly spaced if long retirement
     const rows = yearlyComparison.length <= 14
@@ -429,7 +430,7 @@ function BudgetVsTargetBars({ yearlyComparison, isLight, isHe, fmt }) {
 
     return (
         <div className="space-y-1">
-            <div className="flex items-end gap-1.5 h-[70px] pt-1" dir="ltr">
+            <div className={`flex items-end gap-1.5 pt-1 ${compact ? 'h-[54px]' : 'h-[70px]'}`} dir="ltr">
                 {rows.map((r) => {
                     const bH = Math.max(6, Math.round((r.budgetMonthly / maxVal) * 100));
                     const tH = Math.max(6, Math.round((r.targetMonthly / maxVal) * 100));
@@ -604,9 +605,15 @@ export default function RetirementSummaryView({
     const endBalance = results?.balanceAtEnd ?? 0;
     const balanceAtRetirement = results?.balanceAtRetirement ?? 0;
     const hasSurplus = !results?.ranOutAtAge && endBalance >= 0;
-    const avgNetWithdrawal = Math.round(results?.averageNetWithdrawal || results?.initialNetWithdrawal || desiredMonthly || 0);
+    const avgNetWithdrawal = Math.round(results?.averageNetWithdrawal ?? results?.initialNetWithdrawal ?? desiredMonthly ?? 0);
     const avgGrossWithdrawal = Math.round(results?.averageGrossWithdrawal || results?.initialGrossWithdrawal || 0);
-    const maxSustainableMonthly = Math.round(results?.maxSustainableNetWithdrawal || 0);
+    const withdrawalTarget = results?.withdrawalAtZero?.averageNetWithdrawal;
+    const breakEvenBudgetLabel = withdrawalTarget == null ? null : (
+        <span className={`shrink-0 whitespace-nowrap font-semibold ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`}
+            title={isHe ? 'משיכה חודשית נטו ממוצעת מהחיסכון לפי יעד יתרה של ₪0' : 'Average monthly net portfolio withdrawal with a zero ending balance target'}>
+            {isHe ? 'ממוצע לאיזון' : 'Break-even avg.'} <bdi className="tabular-nums">{fmt(withdrawalTarget)}</bdi>
+        </span>
+    );
 
     // Decumulation withdrawals, required capital, tax & bucket breakdown
     const bridgeStats = useMemo(() => {
@@ -868,7 +875,7 @@ export default function RetirementSummaryView({
                         <CalendarRange size={15} className={isLight ? 'text-blue-500' : 'text-blue-400'} />
                     </div>
                     <div className={`text-2xl font-extrabold tabular-nums mt-0.5 ${hasSurplus ? textPrimary : (isLight ? 'text-rose-600' : 'text-rose-400')}`}>
-                        {fmtShort(endBalance)}
+                        {fmt(endBalance)}
                     </div>
                     {(() => {
                         const gap = bridgeStats.fundingGap;
@@ -914,6 +921,7 @@ export default function RetirementSummaryView({
                             </div>
                         );
                     })()}
+                    <MonthlyBreakEven amounts={results?.monthlyBreakEven} isHe={isHe} isLight={isLight} formatCurrency={fmt} />
                 </div>
 
                 {/* KPI 2: Average Monthly Withdrawal */}
@@ -933,18 +941,18 @@ export default function RetirementSummaryView({
                             <>
                                 {isHe ? 'ברוטו: ' : 'Gross: '}
                                 <span className={`font-semibold ${textSecondary}`}>{fmt(avgGrossWithdrawal)}</span>
-                                {maxSustainableMonthly > 0 && (
+                                {withdrawalTarget != null && (
                                     <>
                                         <span className="mx-1">·</span>
-                                        {isHe ? 'מקס׳: ' : 'Max: '}
-                                        <span className={textSecondary}>{fmt(maxSustainableMonthly)}</span>
+                                        {isHe ? 'ממוצע לאיזון: ' : 'Break-even average: '}
+                                        <span className={textSecondary}>{fmt(withdrawalTarget)}</span>
                                     </>
                                 )}
                             </>
-                        ) : maxSustainableMonthly > 0 ? (
+                        ) : withdrawalTarget != null ? (
                             <>
-                                {isHe ? 'משיכה מקס׳ אפשרית: ' : 'Max sustainable: '}
-                                <span className={`font-semibold ${textSecondary}`}>{fmt(maxSustainableMonthly)}</span>
+                                {isHe ? 'משיכה נטו לאיזון (ממוצע): ' : 'Average net withdrawal at break-even: '}
+                                <span className={`font-semibold ${textSecondary}`}>{fmt(withdrawalTarget)}</span>
                             </>
                         ) : (
                             <span>{isHe ? 'נטו ממוצע בתקופת הפרישה' : 'Average net in retirement'}</span>
@@ -1340,34 +1348,38 @@ export default function RetirementSummaryView({
 
                     <div className="flex-1 flex flex-col justify-center">
                         {loadingExternal ? (
-                            <div className={`text-xs ${textMuted} py-6 text-center`}>{isHe ? 'טוען נתוני תקציב...' : 'Loading budget...'}</div>
+                            <div className={`text-xs ${textMuted} ${breakEvenBudgetLabel ? 'py-4' : 'py-6'} text-center`}>{isHe ? 'טוען נתוני תקציב...' : 'Loading budget...'}</div>
                         ) : budgetSummary.hasData ? (
                             <BudgetVsTargetBars
                                 yearlyComparison={budgetSummary.yearlyComparison}
                                 isLight={isLight}
                                 isHe={isHe}
                                 fmt={fmt}
+                                compact={breakEvenBudgetLabel !== null}
                             />
                         ) : (
-                            <div className={`text-xs ${textMuted} py-6 text-center`}>
+                            <div className={`text-xs ${textMuted} ${breakEvenBudgetLabel ? 'py-4' : 'py-6'} text-center`}>
                                 {isHe ? 'לא הוזנו סעיפי תקציב — לחץ "תקציב" להוספה' : 'No budget items yet'}
                             </div>
                         )}
                     </div>
 
-                    <div className={`mt-auto flex flex-wrap items-center justify-between gap-1 text-[11px] pt-1 border-t ${isLight ? 'border-slate-100 text-slate-600' : 'border-white/10 text-slate-300'}`}>
-                        <span>
-                            {budgetSummary.hasVariableIncome
-                                ? (isHe ? `יעד משתנה: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}` : `Target: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}`)
-                                : (isHe ? `יעד קבוע: ${fmt(desiredMonthly)}` : `Target: ${fmt(desiredMonthly)}`)}
-                        </span>
-                        {budgetSummary.hasData && (
-                            <span className={budgetSummary.deficitYearsCount > 0 ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold') : (isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold')}>
-                                {budgetSummary.deficitYearsCount > 0
-                                    ? (isHe ? `חריגה ב-${budgetSummary.deficitYearsCount} ש׳` : `${budgetSummary.deficitYearsCount}y deficit`)
-                                    : (isHe ? `מכוסה בכל ${budgetSummary.yearsCount} השנים` : `Covered all ${budgetSummary.yearsCount}y`)}
+                    <div className={`mt-auto text-[11px] pt-1 border-t ${isLight ? 'border-slate-100 text-slate-600' : 'border-white/10 text-slate-300'}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                            <span>
+                                {budgetSummary.hasVariableIncome
+                                    ? (isHe ? `יעד משתנה: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}` : `Target: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}`)
+                                    : (isHe ? `יעד קבוע: ${fmt(desiredMonthly)}` : `Target: ${fmt(desiredMonthly)}`)}
                             </span>
-                        )}
+                            {budgetSummary.hasData && (
+                                <span className={budgetSummary.deficitYearsCount > 0 ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold') : (isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold')}>
+                                    {budgetSummary.deficitYearsCount > 0
+                                        ? (isHe ? `חריגה ב-${budgetSummary.deficitYearsCount} ש׳` : `${budgetSummary.deficitYearsCount}y deficit`)
+                                        : (isHe ? `מכוסה בכל ${budgetSummary.yearsCount} השנים` : `Covered all ${budgetSummary.yearsCount}y`)}
+                                </span>
+                            )}
+                        </div>
+                        {breakEvenBudgetLabel && <div className="leading-4">{breakEvenBudgetLabel}</div>}
                     </div>
                 </div>
 

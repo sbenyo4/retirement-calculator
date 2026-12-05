@@ -7,7 +7,7 @@ self.onmessage = function (e) {
     try {
         let result;
         if (type === 'projection') {
-            result = runProjectionWithGoalSeek(inputs);
+            result = runProjectionWithGoalSeek(inputs, { includeMonthlyBreakEven: true });
         } else if (type === 'safeBucketMC') {
             result = runSafeBucketMonteCarlo(payload);
         } else {

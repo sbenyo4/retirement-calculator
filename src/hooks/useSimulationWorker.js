@@ -145,7 +145,7 @@ export function useSimulationWorker() {
             }
         } else {
             try {
-                const result = runProjectionWithGoalSeek(calcInputs);
+                const result = runProjectionWithGoalSeek(calcInputs, { includeMonthlyBreakEven: true });
                 onResult(result);
             } catch (err) {
                 onError(err?.message || 'Projection failed');

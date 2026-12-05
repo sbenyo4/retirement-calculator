@@ -64,8 +64,8 @@ export function calculateStatistics({
     const averageGrossWithdrawal = monthsInRetirement > 0 ? accumulatedWithdrawals / monthsInRetirement : 0;
     const averageNetWithdrawal = monthsInRetirement > 0 ? totalNetWithdrawal / monthsInRetirement : 0;
 
-    // 5. Max sustainable net withdrawal (depletes balance to exactly 0 under deferred CGT,
-    // accounting for unrealized gains already embedded at retirement).
+    // 5. Analytical withdrawal estimate at a constant rate under deferred CGT.
+    // The full-plan break-even target is calculated separately using the projection.
     let maxSustainableNetWithdrawal = 0;
     if (monthsInRetirement > 0 && balanceAtRetirement > 0) {
         if (taxRateDecimal > 0 && totalPrincipal !== null && Number.isFinite(totalPrincipal)) {
