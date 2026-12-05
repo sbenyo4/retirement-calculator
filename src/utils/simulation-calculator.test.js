@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { calculateSimulation, SIMULATION_TYPES } from './simulation-calculator';
+import { runProjectionWithGoalSeek } from './calculators/goalSeek.js';
+import { calculateRetirementProjection } from './calculator.js';
 
 describe('SIMULATION_TYPES', () => {
     it('should have all expected simulation types', () => {
@@ -21,12 +23,113 @@ describe('calculateSimulation', () => {
         taxRate: 25
     };
 
-    describe('conservative simulation', () => {
-        it('should reduce return rate by 2%', () => {
-            const result = calculateSimulation(baseInputs, SIMULATION_TYPES.CONSERVATIVE);
+    it('stress-tests the same zero-target withdrawal instead of solving again under each return', () => {
+        const year = new Date().getFullYear();
+        const inputs = {
+            ...baseInputs,
+            retirementStartAge: 30,
+            retirementEndAge: 31,
+            currentSavings: 12000,
+            monthlyContribution: 0,
+            annualReturnRate: 0,
+            taxRate: 0,
+            targetEndBalance: '0',
+            monthlyNetIncomeDesired: 100,
+            yearlyIncomeOverrides: { [year]: 200, [year + 1]: 200 },
+            withdrawalStrategy: 'dynamic',
+        };
+        const { projection } = runProjectionWithGoalSeek(inputs);
+        expect(projection.averageNetWithdrawal).toBe(1000);
 
-            expect(result).toBeDefined();
+        const optimistic = calculateSimulation(inputs, SIMULATION_TYPES.OPTIMISTIC);
+        expect(optimistic.averageNetWithdrawal).toBe(1000);
+        expect(optimistic.balanceAtEnd).toBeGreaterThan(0);
+
+        const conservative = calculateSimulation({ ...inputs, annualReturnRate: 6 }, SIMULATION_TYPES.CONSERVATIVE);
+        const withGrowth = runProjectionWithGoalSeek({ ...inputs, annualReturnRate: 6 }).projection;
+        expect(conservative.initialNetWithdrawal).toBe(withGrowth.initialNetWithdrawal);
+        expect(conservative.hasRetirementFundingShortfall).toBe(true);
+    });
+
+    it('can simulate a target that requires no withdrawals', () => {
+        const inputs = {
+            ...baseInputs,
+            retirementStartAge: 30,
+            retirementEndAge: 31,
+            currentSavings: 12000,
+            monthlyContribution: 0,
+            annualReturnRate: 0,
+            taxRate: 0,
+            targetEndBalance: '12000',
+        };
+        const optimistic = calculateSimulation(inputs, SIMULATION_TYPES.OPTIMISTIC);
+        expect(optimistic.averageNetWithdrawal).toBe(0);
+        expect(optimistic.balanceAtEnd).toBeCloseTo(12180, 6);
+    });
+
+    it('reports separate Monte Carlo rates for funded withdrawals and income coverage', () => {
+        const result = calculateSimulation({
+            ...baseInputs,
+            retirementStartAge: 30,
+            retirementEndAge: 31,
+            currentSavings: 12000,
+            monthlyContribution: 0,
+            monthlyNetIncomeDesired: 1000,
+            annualReturnRate: 0,
+            taxRate: 0,
+            withdrawalStrategy: 'interestOnly',
+        }, SIMULATION_TYPES.MONTE_CARLO);
+        expect(result.simulationFundingRatePct).toBe(100);
+        expect(result.simulationIncomeTargetCoverageRatePct).toBe(0);
+    });
+
+    describe('conservative simulation', () => {
+        it.each([[5, 3], [0, -2], [-5, -7], [-99, -100]])('shifts %s%% to %s%%', (annualReturnRate, reducedRate) => {
+            const inputs = {
+                ...baseInputs,
+                retirementStartAge: 31,
+                retirementEndAge: 32,
+                monthlyContribution: 0,
+                annualReturnRate,
+            };
+            const result = calculateSimulation(inputs, SIMULATION_TYPES.CONSERVATIVE);
+            const replay = calculateRetirementProjection({ ...inputs, annualReturnRate: reducedRate });
+            expect(result.balanceAtRetirement).toBeCloseTo(replay.balanceAtRetirement, 6);
+            expect(result.balanceAtEnd).toBeCloseTo(replay.balanceAtEnd, 6);
+            expect(result.balanceAtRetirement).toBeLessThan(calculateRetirementProjection(inputs).balanceAtRetirement);
             expect(result.source).toBe('simulation');
+        });
+
+        it('reduces both the default and year-specific rates for the portfolio and each bucket', () => {
+            const now = new Date();
+            const startYear = new Date(now.getFullYear(), now.getMonth() + 1, 1).getFullYear();
+            const retirementYear = new Date(now.getFullYear(), now.getMonth() + 13, 1).getFullYear();
+            const inputs = {
+                ...baseInputs,
+                retirementStartAge: 31,
+                retirementEndAge: 33,
+                monthlyContribution: 0,
+                annualReturnRate: -5,
+                enableBuckets: true,
+                bucketSafeAmount: 20000,
+                bucketSafeRate: -1,
+                bucketSurplusRate: -2,
+                variableRatesEnabled: true,
+                variableRates: { [startYear]: -4 },
+                safeVariableRates: { [retirementYear]: -3 },
+                surplusVariableRates: { [retirementYear]: -6 },
+            };
+            const expected = calculateRetirementProjection({
+                ...inputs,
+                annualReturnRate: -7,
+                bucketSafeRate: -3,
+                bucketSurplusRate: -4,
+                variableRates: { [startYear]: -6 },
+                safeVariableRates: { [retirementYear]: -5 },
+                surplusVariableRates: { [retirementYear]: -8 },
+            });
+            const result = calculateSimulation(inputs, SIMULATION_TYPES.CONSERVATIVE);
+            expect(result.history).toEqual(expected.history);
         });
 
         it('should return lower balance than base calculation', () => {

@@ -31,7 +31,7 @@ describe('monthly break-even alternatives', () => {
         expect(projection.monthlyBreakEven).toMatchObject({
             additionalMonthlyIncome: 700,
         });
-        expect(projection.withdrawalAtZero).toEqual({ averageNetWithdrawal: 200, balanceAtEnd: 0 });
+        expect(projection.withdrawalAtZero).toEqual({ monthlySpendingTarget: 300, averageNetWithdrawal: 200, balanceAtEnd: 0 });
         const replay = calculateRetirementProjection({ ...inputs, monthlyNetIncomeDesired: 300 });
         expect(replay.hasRetirementFundingShortfall).toBe(false);
         expect(replay.balanceAtEnd).toBe(0);
@@ -44,27 +44,27 @@ describe('monthly break-even alternatives', () => {
         expect(projection.balanceAtEnd).toBe(0);
         expect(projection.hasRetirementFundingShortfall).toBe(false);
         expect(projection.monthlyBreakEven).toMatchObject({ additionalMonthlyIncome: 0, savingsTopUp: 0 });
-        expect(projection.withdrawalAtZero).toEqual({ averageNetWithdrawal: 900, balanceAtEnd: 0 });
+        expect(projection.withdrawalAtZero).toEqual({ monthlySpendingTarget: 1000, averageNetWithdrawal: 900, balanceAtEnd: 0 });
     });
 
     it('shows how much the withdrawal target can increase when the end balance is positive', () => {
         const projection = run({ monthlyContribution: 1200 });
         expect(projection.balanceAtEnd).toBeGreaterThan(0);
         expect(projection.monthlyBreakEven).toMatchObject({ additionalMonthlyIncome: 0, savingsTopUp: 0 });
-        expect(projection.withdrawalAtZero).toEqual({ averageNetWithdrawal: 1200, balanceAtEnd: 0 });
+        expect(projection.withdrawalAtZero).toEqual({ monthlySpendingTarget: 1300, averageNetWithdrawal: 1200, balanceAtEnd: 0 });
         expect(run({ monthlyContribution: 1200, monthlyNetIncomeDesired: 1300 }).balanceAtEnd).toBe(0);
     });
 
     it('finds both alternatives when retirement starts immediately', () => {
         const projection = run({ currentAge: 65 });
         expect(projection.monthlyBreakEven.additionalMonthlyIncome).toBe(900);
-        expect(projection.withdrawalAtZero).toEqual({ averageNetWithdrawal: 0, balanceAtEnd: 0 });
+        expect(projection.withdrawalAtZero).toEqual({ monthlySpendingTarget: 100, averageNetWithdrawal: 0, balanceAtEnd: 0 });
     });
 
     it('rounds each alternative toward a funded plan', () => {
         const projection = run({ monthlyContribution: 200.5 });
         expect(projection.monthlyBreakEven.additionalMonthlyIncome).toBe(700);
-        expect(projection.withdrawalAtZero).toEqual({ averageNetWithdrawal: 200, balanceAtEnd: 6 });
+        expect(projection.withdrawalAtZero).toEqual({ monthlySpendingTarget: 300, averageNetWithdrawal: 200, balanceAtEnd: 6 });
     });
 
     it('keeps income available when a yearly schedule sets all withdrawal targets', () => {
@@ -73,7 +73,7 @@ describe('monthly break-even alternatives', () => {
             yearlyIncomeOverrides: { [year + 1]: 1000, [year + 2]: 1000 },
         });
         expect(projection.monthlyBreakEven.additionalMonthlyIncome).toBe(700);
-        expect(projection.withdrawalAtZero).toEqual({ averageNetWithdrawal: 200, balanceAtEnd: 0 });
+        expect(projection.withdrawalAtZero).toEqual({ monthlySpendingTarget: 300, averageNetWithdrawal: 200, balanceAtEnd: 0 });
     });
 
     it('finds the minimum one-time addition to existing savings independently of monthly income', () => {
@@ -86,6 +86,46 @@ describe('monthly break-even alternatives', () => {
         expect(balanced.balanceAtEnd).toBe(0);
         expect(balanced.hasRetirementFundingShortfall).toBe(false);
         expect(calculateRetirementProjection({ ...inputs, currentSavings: totalSavingsAfterTopUp - 1 }).hasRetirementFundingShortfall).toBe(true);
+    });
+
+    it('requires a savings top-up when a later inflow hides a pre-retirement shortfall', () => {
+        const now = new Date();
+        const date = (months) => {
+            const eventDate = new Date(now.getFullYear(), now.getMonth() + months, 1);
+            return { year: eventDate.getFullYear(), month: eventDate.getMonth() + 1 };
+        };
+        const overrides = {
+            currentSavings: 1200,
+            monthlyContribution: 0,
+            monthlyNetIncomeDesired: 200,
+            targetEndBalance: '0',
+            lifeEvents: [
+                { enabled: true, type: 'oneTimeExpense', amount: 5000, startDate: date(1) },
+                { enabled: true, type: 'oneTimeIncome', amount: 1200, startDate: date(2) },
+            ],
+        };
+        const projection = run(overrides);
+        expect(projection.balanceAtEnd).toBe(0);
+        expect(projection.ranOutAtAge).toBeCloseTo(64 + 1 / 12);
+        expect(projection.unfundedAccumulationExpenses).toBe(3800);
+        expect(projection.withdrawalAtZero).toBeNull();
+        expect(projection.monthlyBreakEven).toEqual({
+            additionalMonthlyIncome: null,
+            savingsTopUp: 3800,
+            totalSavingsAfterTopUp: 5000,
+        });
+        expect(run({ ...overrides, currentSavings: 5000 }).ranOutAtAge).toBeNull();
+    });
+
+    it('records a monthly pre-retirement expense that exceeds the available cash', () => {
+        const now = new Date();
+        const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+        const nextMonth = { year: next.getFullYear(), month: next.getMonth() + 1 };
+        const projection = run({
+            lifeEvents: [{ enabled: true, type: 'expenseChange', monthlyChange: 300, startDate: nextMonth, endDate: nextMonth }],
+        });
+        expect(projection.unfundedAccumulationExpenses).toBe(100);
+        expect(projection.ranOutAtAge).toBeCloseTo(64 + 1 / 12);
     });
 });
 
@@ -218,7 +258,7 @@ describe('goal seek target end balance', () => {
         expect(projection.goalSeekTargetEndBalance).toBe(0);
         expect(projection.goalSeekEffectiveWithdrawal).toBe(100);
         expect(projection.averageNetWithdrawal).toBe(100);
-        expect(projection.withdrawalAtZero).toEqual({ averageNetWithdrawal: 100, balanceAtEnd: 0 });
+        expect(projection.withdrawalAtZero).toEqual({ monthlySpendingTarget: 140, averageNetWithdrawal: 100, balanceAtEnd: 0 });
         expect(projection.hasRetirementFundingShortfall).toBe(false);
         expect(projection.balanceAtEnd).toBe(0);
     });
@@ -246,7 +286,7 @@ describe('goal seek target end balance', () => {
         expect(noTarget.projection.balanceAtEnd).toBeGreaterThan(0);
         expect(noTarget.projection.balanceAtEnd).toBe(calculateRetirementProjection(inputs).balanceAtEnd);
         expect(noTarget.projection.averageNetWithdrawal).toBeLessThan(100);
-        expect(noTarget.projection.withdrawalAtZero).toEqual({ averageNetWithdrawal: 100, balanceAtEnd: 0 });
+        expect(noTarget.projection.withdrawalAtZero).toEqual({ monthlySpendingTarget: 110, averageNetWithdrawal: 100, balanceAtEnd: 0 });
         expect(noTarget.projection.withdrawalAtZero).toEqual(zeroTarget.projection.withdrawalAtZero);
         expect(noTarget.projection.withdrawalAtZero.averageNetWithdrawal).toBe(zeroTarget.projection.averageNetWithdrawal);
     });

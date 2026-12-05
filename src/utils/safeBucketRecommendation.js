@@ -1,7 +1,7 @@
 import { calculateRetirementProjection } from './calculator';
 import { HISTORICAL_CRASH_PRESETS } from './scenarioUtils';
 import { getMonthsBetweenAges } from './dateUtils';
-import { getCalendarYearForMonth } from './calculators/helpers';
+import { getCalendarYearForMonth, isPlanFunded } from './calculators/helpers';
 
 export const RISK_PROFILES = {
     conservative: { id: 'conservative', normalWeight: 0.25, stressWeight: 0.75, safetyTieBias: 0.004 },
@@ -292,8 +292,8 @@ export function evaluateResilienceMatrix({
                 savedVsZero: endBalance - zeroEndBalance,
                 ranOutAtAge,
                 zeroRanOutAtAge,
-                survived: ranOutAtAge === null,
-                savedFromDepletion: zeroRanOutAtAge !== null && ranOutAtAge === null,
+                survived: isPlanFunded(curProj),
+                savedFromDepletion: !isPlanFunded(zeroProj) && isPlanFunded(curProj),
             };
         } catch {
             return {
@@ -365,7 +365,7 @@ export function computeOptimalSafeBucketPerCrash({
 
                 const endBalance = proj?.balanceAtEnd || 0;
                 const ranOutAtAge = proj?.ranOutAtAge ?? null;
-                const survived = ranOutAtAge === null;
+                const survived = isPlanFunded(proj);
                 if (yrs === 0) zeroEndBalance = endBalance;
 
                 const candidate = {
@@ -629,7 +629,7 @@ export function runSafeBucketMonteCarlo({
                     bucketSafeRefillTaxable: refillTaxable,
                 }, null, mcProbeOptions);
                 ends.push(proj?.balanceAtEnd || 0);
-                if (proj?.ranOutAtAge === null) survivedCount++;
+                if (isPlanFunded(proj)) survivedCount++;
                 totalForcedLoss += proj?.forcedLossSales || 0;
             } catch {
                 ends.push(0);

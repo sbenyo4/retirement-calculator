@@ -1,6 +1,6 @@
 
 import { WITHDRAWAL_STRATEGIES, EVENT_TYPES } from '../../constants.js';
-import { getCalendarYearForMonth, getMonthFromDate, getMonthlyAmount, getMonthlyRateForMonth } from './helpers.js';
+import { FUNDING_SHORTFALL_TOLERANCE, getCalendarYearForMonth, getMonthFromDate, getMonthlyAmount, getMonthlyRateForMonth } from './helpers.js';
 import { calculatePrePassRequiredCapital } from './buckets.js';
 import { buildProjectedPensionSchedule } from '../pensionCalculator.js';
 
@@ -102,6 +102,8 @@ export function calculateDecumulation({
 
     let ranOutAtAge = null;
     let hasFundingShortfall = false;
+    let incomeShortfallMonths = 0;
+    let incomeShortfallTotal = 0;
     let initialGrossWithdrawal = 0;
     let initialNetWithdrawal = 0;
     let accumulatedWithdrawals = 0;
@@ -307,7 +309,10 @@ export function calculateDecumulation({
                         break;
                     case EVENT_TYPES.ONE_TIME_EXPENSE: {
                         const expenseAmount = Math.min(evtAmt, Math.max(0, retirementBalance));
-                        if (evtAmt - expenseAmount > 1e-7) hasFundingShortfall = true;
+                        if (evtAmt - expenseAmount > FUNDING_SHORTFALL_TOLERANCE) {
+                            hasFundingShortfall = true;
+                            ranOutAtAge ??= retirementStartAge + i / 12;
+                        }
                         retirementBalance = Math.max(0, retirementBalance - expenseAmount);
                         // Reduce principal proportionally to the fraction of balance spent
                         if (retirementBalance + expenseAmount > 0) {
@@ -682,7 +687,7 @@ export function calculateDecumulation({
 
         // Check availability
         if (preWithdrawalBalance < grossWithdrawal) {
-            if (grossWithdrawal - preWithdrawalBalance > 1e-7) {
+            if (grossWithdrawal - preWithdrawalBalance > FUNDING_SHORTFALL_TOLERANCE) {
                 hasFundingShortfall = true;
                 ranOutAtAge ??= retirementStartAge + (i / 12);
             }
@@ -775,6 +780,14 @@ export function calculateDecumulation({
 
         accumulatedWithdrawals += grossWithdrawal;
         totalNetWithdrawal += netWithdrawal;
+        // The withdrawal strategy can pay less than the desired spending even
+        // when every scheduled portfolio withdrawal was funded.
+        const monthlyIncomeGap = targetMonthlyIncome + activeExpenseAdjustment
+            - activeIncomeAdjustment - monthAdditionalIncome - netWithdrawal;
+        if (monthlyIncomeGap > FUNDING_SHORTFALL_TOLERANCE) {
+            incomeShortfallMonths++;
+            incomeShortfallTotal += monthlyIncomeGap;
+        }
         const monthTaxPaid = Math.max(0, grossWithdrawal - netWithdrawal);
         totalTaxPaid += monthTaxPaid;
         yearlyGrossWithdrawal += grossWithdrawal;
@@ -993,6 +1006,11 @@ export function calculateDecumulation({
         balanceAtRetirement: balanceAtRetirement, // From start
         balanceAtEnd: Math.max(0, retirementBalance),
         hasFundingShortfall,
+        retirementIncomeCoverage: monthsInRetirement > 0 ? {
+            totalMonths: monthsInRetirement,
+            shortfallMonths: incomeShortfallMonths,
+            totalShortfall: incomeShortfallTotal,
+        } : null,
         ranOutAtAge,
         initialGrossWithdrawal,
         initialNetWithdrawal,

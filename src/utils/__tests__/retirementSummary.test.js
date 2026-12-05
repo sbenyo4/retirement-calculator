@@ -11,6 +11,7 @@ import {
     summarizePlanVsActual,
 } from '../retirementSummary';
 import { calculateRetirementProjection } from '../calculator';
+import { applyResolvedWithdrawalTarget, runProjectionWithGoalSeek } from '../calculators/goalSeek.js';
 import { DEFAULT_INPUTS } from '../../constants';
 
 describe('retirementSummary utilities', () => {
@@ -38,6 +39,78 @@ describe('retirementSummary utilities', () => {
         for (const c of summary.crashes) {
             expect(Number.isFinite(c.worstStartYear)).toBe(true);
         }
+    });
+
+    it('counts a fully paid plan ending at zero as funded, but rejects a missed one-time expense', () => {
+        const now = new Date();
+        const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+        const inputs = {
+            ...sampleInputs,
+            currentAge: 60,
+            retirementStartAge: 60,
+            retirementEndAge: 61,
+            currentSavings: 0,
+            monthlyContribution: 0,
+            monthlyNetIncomeDesired: 100,
+            annualReturnRate: 0,
+            inflationRate: 0,
+            taxRate: 0,
+            additionalYearlyIncome: [{ startYear: now.getFullYear(), endYear: now.getFullYear() + 2, monthlyAmount: 100 }],
+        };
+        const funded = calculateRetirementProjection(inputs);
+        expect(funded.balanceAtEnd).toBe(0);
+        expect(funded.ranOutAtAge).toBeNull();
+        expect(computeCrashResilienceSummary(inputs).survivedCount).toBe(5);
+        expect(computeMonteCarloSuccessSummary(inputs, 12).successCount).toBe(12);
+
+        const withExpense = {
+            ...inputs,
+            currentSavings: 1200,
+            lifeEvents: [{ enabled: true, type: 'oneTimeExpense', amount: 5000, startDate: { year: next.getFullYear(), month: next.getMonth() + 1 } }],
+        };
+        const missed = calculateRetirementProjection(withExpense);
+        expect(missed.hasRetirementFundingShortfall).toBe(true);
+        expect(missed.ranOutAtAge).toBeCloseTo(60 + 1 / 12);
+        expect(computeCrashResilienceSummary(withExpense).survivedCount).toBe(0);
+        expect(computeMonteCarloSuccessSummary(withExpense, 12).successCount).toBe(0);
+        expect(computeFireAndSafetyMetrics(withExpense, missed).isCoastFire).toBe(false);
+    });
+
+    it('distinguishes funding the chosen strategy from covering the desired monthly income', () => {
+        const year = new Date().getFullYear();
+        const inputs = {
+            ...sampleInputs,
+            currentAge: 60,
+            retirementStartAge: 60,
+            retirementEndAge: 61,
+            currentSavings: 12000,
+            monthlyContribution: 0,
+            monthlyNetIncomeDesired: 1000,
+            annualReturnRate: 0,
+            inflationRate: 0,
+            taxRate: 0,
+            withdrawalStrategy: 'interestOnly',
+            additionalYearlyIncome: [{ startYear: year, endYear: year + 1, monthlyAmount: 300 }],
+        };
+        const projection = calculateRetirementProjection(inputs);
+        expect(projection.hasRetirementFundingShortfall).toBe(false);
+        expect(projection.averageNetWithdrawal).toBe(0);
+        expect(projection.retirementIncomeCoverage).toEqual({
+            totalMonths: 12,
+            shortfallMonths: 12,
+            totalShortfall: 8400,
+        });
+        const withdrawalRates = computeFireAndSafetyMetrics(inputs, projection);
+        expect(withdrawalRates.swrGrossPct).toBe(0);
+        expect(withdrawalRates.swrNetPct).toBe(0);
+        expect(computeMonteCarloSuccessSummary(inputs, 12)).toMatchObject({
+            successRatePct: 100,
+            incomeTargetCoverageRatePct: 0,
+        });
+
+        const fixed = calculateRetirementProjection({ ...inputs, withdrawalStrategy: 'fixed' });
+        expect(fixed.averageNetWithdrawal).toBe(700);
+        expect(fixed.retirementIncomeCoverage.shortfallMonths).toBe(0);
     });
 
     it('ranks sensitivity drivers descending by impact spread', () => {
@@ -98,6 +171,43 @@ describe('retirementSummary utilities', () => {
         expect(fourPctMetrics.maxSustainableMonthly).toBeLessThan(200000);
     });
 
+    it.each([
+        { otherIncome: 0, spendingTarget: 180 },
+        { otherIncome: 75, spendingTarget: 255 },
+    ])('uses the exact zero-balance spending cap with $otherIncome of other monthly income', ({ otherIncome, spendingTarget }) => {
+        const year = new Date().getFullYear();
+        const inputs = {
+            ...sampleInputs,
+            currentAge: 60,
+            retirementStartAge: 60,
+            retirementEndAge: 61,
+            currentSavings: 2160,
+            monthlyContribution: 0,
+            monthlyNetIncomeDesired: 100,
+            annualReturnRate: 0,
+            inflationRate: 0,
+            taxRate: 0,
+            additionalYearlyIncome: [{ startYear: year, endYear: year + 1, monthlyAmount: otherIncome }],
+        };
+        const { projection } = runProjectionWithGoalSeek(inputs, { includeMonthlyBreakEven: true });
+        const metrics = computeFireAndSafetyMetrics(inputs, projection);
+        expect(projection.withdrawalAtZero).toEqual({
+            monthlySpendingTarget: spendingTarget,
+            averageNetWithdrawal: 180,
+            balanceAtEnd: 0,
+        });
+        expect(metrics.maxSustainableMonthly).toBe(spendingTarget);
+        expect(metrics.spendingHeadroom).toBe(spendingTarget - 100);
+        expect(computeFireAndSafetyMetrics(inputs, calculateRetirementProjection(inputs)).maxSustainableMonthly).toBe(spendingTarget);
+
+        const replay = calculateRetirementProjection({ ...inputs, monthlyNetIncomeDesired: spendingTarget });
+        expect(replay.balanceAtEnd).toBe(0);
+        expect(replay.hasRetirementFundingShortfall).toBe(false);
+        expect(calculateRetirementProjection({
+            ...inputs, monthlyNetIncomeDesired: spendingTarget + 1,
+        }).hasRetirementFundingShortfall).toBe(true);
+    });
+
     it('summarizes active budget items vs desired monthly target', () => {
         const summary = summarizeBudgetData({
             items: [
@@ -114,6 +224,32 @@ describe('retirementSummary utilities', () => {
         expect(summary.variableMonthly).toBe(5000);
         expect(summary.diffVsTarget).toBe(4000);
         expect(summary.pctOfTarget).toBe(73);
+    });
+
+    it('compares each budget year with the resolved spending target, including external income', () => {
+        const year = new Date().getFullYear();
+        const inputs = {
+            ...sampleInputs,
+            currentAge: 60,
+            retirementStartAge: 60,
+            retirementEndAge: 61,
+            currentSavings: 12000,
+            monthlyContribution: 0,
+            monthlyNetIncomeDesired: 100,
+            annualReturnRate: 0,
+            inflationRate: 0,
+            taxRate: 0,
+            targetEndBalance: '0',
+            yearlyIncomeOverrides: { [year]: 200, [year + 1]: 200 },
+            additionalYearlyIncome: [{ startYear: year, endYear: year + 1, monthlyAmount: 250 }],
+        };
+        const { projection } = runProjectionWithGoalSeek(inputs);
+        const effective = applyResolvedWithdrawalTarget(inputs, projection.goalSeekBaseWithdrawal);
+        const budget = summarizeBudgetData({}, effective);
+        expect(projection.averageNetWithdrawal).toBe(1000);
+        expect(budget.targetAvg).toBe(1250);
+        expect(budget.hasVariableIncome).toBe(false);
+        expect(inputs.yearlyIncomeOverrides).toEqual({ [year]: 200, [year + 1]: 200 });
     });
 
     it('tracks multi-year budget changes (loan payoffs, yearAmounts) vs yearlyIncomeOverrides', () => {
@@ -147,7 +283,8 @@ describe('retirementSummary utilities', () => {
                     [endYear]: 17000,
                 },
             },
-            baseYear
+            baseYear,
+            6
         );
 
         expect(summary.startYear).toBe(startYear);
@@ -155,6 +292,10 @@ describe('retirementSummary utilities', () => {
         expect(summary.hasVariableIncome).toBe(true);
         expect(summary.overrideYearsCount).toBe(2);
         expect(summary.budgetVaries).toBe(true);
+        expect(summary.monthsCount).toBe(36);
+        expect(summary.yearlyComparison.map(row => row.months)).toEqual([6, 12, 12, 6]);
+        expect(summary.targetAvg).toBe(19833);
+        expect(summary.budgetAvg).toBe(21000);
         // startYear: living=18000 + mortgage=6000 = 24000 vs target 22000 -> deficit -2000
         // startYear+1: living carries forward (18000) + mortgage=6000 = 24000 vs target 20000 -> deficit -4000 (worst)
         expect(summary.firstYear.budgetMonthly).toBe(24000);
@@ -165,6 +306,21 @@ describe('retirementSummary utilities', () => {
         // endYear: mortgage ended -> living=18000 (dropped by 6000) vs target 17000
         expect(summary.lastYear.budgetMonthly).toBe(18000);
         expect(summary.lastYear.targetMonthly).toBe(17000);
+    });
+
+    it('excludes a year with no retirement month when the first withdrawal is in January', () => {
+        const budget = summarizeBudgetData({}, {
+            currentAge: 60,
+            retirementStartAge: 60,
+            retirementEndAge: 60 + 1 / 12,
+            monthlyNetIncomeDesired: 100,
+            yearlyIncomeOverrides: { 2026: 100, 2027: 900 },
+        }, 2026, 12);
+
+        expect(budget.yearlyComparison).toHaveLength(1);
+        expect(budget.firstYear).toMatchObject({ year: 2027, months: 1, targetMonthly: 900 });
+        expect(budget.monthsCount).toBe(1);
+        expect(budget.targetAvg).toBe(900);
     });
 
     it('summarizes checklist progress and prioritizes urgent open items', () => {

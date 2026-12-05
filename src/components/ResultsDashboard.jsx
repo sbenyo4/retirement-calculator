@@ -4,7 +4,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { applyChartScenarioInput } from '../utils/chartScenarioInputs';
 import { getProjectedYear, getMonthsBetweenAges } from '../utils/dateUtils';
-import { getCalendarYearForMonth } from '../utils/calculators/helpers';
+import { getCalendarYearForMonth, isPlanFunded } from '../utils/calculators/helpers';
 import { rebalanceRatesToTarget } from '../utils/variableRatesUtils';
 import { computeSafeBucketEndBalanceRange } from '../utils/safeBucketRecommendation';
 import { mergeGlobalPensionFields } from '../utils/pensionFields';
@@ -14,6 +14,7 @@ import { SensitivityHeatmapButton, SensitivityHeatmapModal } from './Sensitivity
 import { InflationButton, InflationModal } from './InflationRealityCheck';
 import { PensionIncomeButton } from './PensionIncomeButton';
 import { MonthlyBreakEven } from './MonthlyBreakEven';
+import { RetirementIncomeCoverageStatus } from './RetirementIncomeCoverageStatus';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
 import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange, ClipboardList } from 'lucide-react';
 import { useDraggable } from '../hooks/useDraggable';
@@ -229,7 +230,8 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     let isMathMode = calculationMode === 'mathematical';
 
     // Dynamic strategy in math mode should use simulation results
-    const isDynamicInMathMode = isMathMode && inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.DYNAMIC;
+    const isDynamicInMathMode = isMathMode && results?.goalSeekBaseWithdrawal == null &&
+        inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.DYNAMIC;
     if (isDynamicInMathMode && simulationResults) {
         isSimMode = true;  // Treat as simulation mode for display
     }
@@ -915,7 +917,8 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
         simulationRange, // Only present in Monte Carlo
     } = activeResults;
 
-    // Use the exact PMT-based value already computed by statistics.js
+    const grossMonthlyWithdrawal = averageGrossWithdrawal ?? initialGrossWithdrawal ?? 0;
+    const planFunded = isPlanFunded(activeResults);
     const zeroTarget = activeResults.withdrawalAtZero;
     const withdrawalTarget = zeroTarget?.averageNetWithdrawal;
     const withdrawalTargetHint = zeroTarget
@@ -1067,19 +1070,29 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 </Suspense>
             ) : (
                 <div className="space-y-3">
-                    {/* Status Message - Hero Card - Fixed height for consistent UI */}
+                    {/* Funding and income coverage */}
                     {!isCompareMode && (
-                        <div className={`mx-1 md:mx-0 px-3 md:px-4 py-3 rounded-xl border shadow-lg min-h-[72px] flex items-center ${ranOutAtAge ? 'bg-red-500/20 border-red-500/50' : 'bg-green-500/20 border-green-500/50'}`}>
+                        <div className={`mx-1 md:mx-0 px-3 md:px-4 py-3 rounded-xl border shadow-lg min-h-[72px] flex items-center ${planFunded ? 'bg-green-500/20 border-green-500/50' : 'bg-red-500/20 border-red-500/50'}`}>
                             <div className="flex justify-between items-center w-full gap-4">
-                                <div className="flex items-center gap-2">
-                                    <span className={`text-sm md:text-lg font-bold ${ranOutAtAge ? (isLight ? 'text-red-700' : 'text-red-200') : (isLight ? 'text-green-700' : 'text-green-200')}`}>
-                                        {ranOutAtAge ? `⚠️ ${t('warningRunOut')} ${ranOutAtAge.toFixed(1)}` : `✓ ${t('onTrack')}`}
-                                    </span>
-                                    {(isAiMode || isSimMode) && (
-                                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full border ${isAiMode ? 'bg-purple-500/20 border-purple-500/50 text-purple-200' : 'bg-pink-500/20 border-pink-500/50 text-pink-200'}`}>
-                                            {isAiMode ? 'AI' : 'SIM'}
+                                <div className="flex flex-col gap-1">
+                                    <div className="flex items-center gap-2">
+                                        <span className={`text-sm md:text-lg font-bold ${planFunded ? (isLight ? 'text-green-700' : 'text-green-200') : (isLight ? 'text-red-700' : 'text-red-200')}`}>
+                                            {planFunded
+                                                ? (language === 'he' ? '✓ המשיכות לפי האסטרטגיה מכוסות' : '✓ Strategy withdrawals are funded')
+                                                : `⚠️ ${t('warningFundingShortfall')}${ranOutAtAge == null ? '' : ` ${t('age')} ${ranOutAtAge.toFixed(1)}`}`}
                                         </span>
-                                    )}
+                                        {(isAiMode || isSimMode) && (
+                                            <span className={`text-[10px] px-1.5 py-0.5 rounded-full border ${isAiMode ? 'bg-purple-500/20 border-purple-500/50 text-purple-200' : 'bg-pink-500/20 border-pink-500/50 text-pink-200'}`}>
+                                                {isAiMode ? 'AI' : 'SIM'}
+                                            </span>
+                                        )}
+                                    </div>
+                                    <RetirementIncomeCoverageStatus
+                                        coverage={activeResults.retirementIncomeCoverage}
+                                        isHe={language === 'he'}
+                                        isLight={isLight}
+                                        formatCurrency={formatCurrency}
+                                    />
                                 </div>
                                 <div className={`relative px-4 py-2 rounded-lg border ${isLight ? 'bg-white/50 border-slate-200' : 'bg-black/20 border-white/10'}`}>
                                     {parseFloat(inputs.targetEndBalance) > 0 && (
@@ -1093,7 +1106,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                     )}
                                     <div className="flex items-baseline gap-2">
                                         <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('balanceAtEnd')}:</span>
-                                        <span className={`text-2xl font-bold ${ranOutAtAge ? (isLight ? 'text-red-600' : 'text-red-300') : (isLight ? 'text-slate-900' : 'text-white')}`}>
+                                        <span className={`text-2xl font-bold ${planFunded ? (isLight ? 'text-slate-900' : 'text-white') : (isLight ? 'text-red-600' : 'text-red-300')}`}>
                                             {formatCurrency(balanceAtEnd)}
                                         </span>
                                     </div>
@@ -1196,6 +1209,14 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                                 ? `${t('range')}: ${formatCurrency(simulationRange.p25Balance)} - ${formatCurrency(simulationRange.p75Balance)}`
                                                 : '\u00A0'
                                             }
+                                            {activeResults.simulationFundingRatePct != null && (
+                                                <div className={isLight ? 'text-slate-600' : 'text-slate-300'}>
+                                                    {language === 'he' ? 'מימון משיכות' : 'Withdrawals funded'} <bdi>{activeResults.simulationFundingRatePct}%</bdi>
+                                                    {activeResults.simulationIncomeTargetCoverageRatePct != null && (
+                                                        <> · {language === 'he' ? 'כיסוי יעד הכנסה' : 'Income target covered'} <bdi>{activeResults.simulationIncomeTargetCoverageRatePct}%</bdi></>
+                                                    )}
+                                                </div>
+                                            )}
                                         </div>
                                     )}
                                 </div>
@@ -1580,7 +1601,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                             />
                             <SummaryCard
                                 label={t('estGrossWithdrawal')}
-                                value={formatCurrency(averageGrossWithdrawal || initialGrossWithdrawal)}
+                                value={formatCurrency(grossMonthlyWithdrawal)}
                                 color="text-yellow-400"
                                 extraContent={
                                     <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
@@ -1591,7 +1612,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                                         {t('withdrawalRateFromPortfolio')}:
                                                     </span>
                                                     <span className={`text-sm font-bold ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
-                                                        {(((averageGrossWithdrawal || initialGrossWithdrawal) * 12 / balanceAtRetirement) * 100).toFixed(1)}%
+                                                        {((grossMonthlyWithdrawal * 12 / balanceAtRetirement) * 100).toFixed(1)}%
                                                     </span>
                                                 </div>
                                                 <button

@@ -1,6 +1,7 @@
 import { calculateRetirementProjection } from './calculator';
-import { getCalendarYearForMonth } from './calculators/helpers';
+import { coversRetirementIncomeTarget, getCalendarYearForMonth, isPlanFunded } from './calculators/helpers';
 import { getMonthsBetweenAges } from './dateUtils';
+import { applyResolvedWithdrawalTarget, findMonthlyWithdrawalForTargetEndBalance } from './calculators/goalSeek.js';
 
 export const SIMULATION_TYPES = {
     MONTE_CARLO: 'monte_carlo',
@@ -60,25 +61,31 @@ const shiftRatesMap = (rates, delta, floor = -Infinity, ceiling = Infinity) => {
 };
 
 export function calculateSimulation(inputs, type) {
+    // Resolve on the original assumptions once. Each path tests that same spending
+    // plan, so adverse returns can cause a shortfall rather than lower its target.
+    const withdrawalTarget = findMonthlyWithdrawalForTargetEndBalance(inputs, inputs.targetEndBalance);
     const baseInputs = {
-        ...inputs,
+        ...applyResolvedWithdrawalTarget(inputs, withdrawalTarget),
         annualReturnRate: parseFloat(inputs.annualReturnRate) || 0
     };
 
     if (type === SIMULATION_TYPES.CONSERVATIVE) {
+        const delta = -2;
+        const minimumRate = -100;
+        const lowerRate = (rate) => Math.max(minimumRate, (parseFloat(rate) || 0) + delta);
         const conservativeInputs = {
             ...baseInputs,
-            annualReturnRate: Math.max(0, baseInputs.annualReturnRate - 2),
+            annualReturnRate: lowerRate(baseInputs.annualReturnRate),
         };
         if (baseInputs.variableRatesEnabled) {
-            conservativeInputs.variableRates = shiftRatesMap(baseInputs.variableRates, -2, -99);
+            conservativeInputs.variableRates = shiftRatesMap(baseInputs.variableRates, delta, minimumRate);
         }
         if (baseInputs.enableBuckets) {
-            conservativeInputs.bucketSafeRate = Math.max(0, (parseFloat(baseInputs.bucketSafeRate) || 0) - 2);
-            conservativeInputs.bucketSurplusRate = Math.max(0, (parseFloat(baseInputs.bucketSurplusRate) || 0) - 2);
+            conservativeInputs.bucketSafeRate = lowerRate(baseInputs.bucketSafeRate);
+            conservativeInputs.bucketSurplusRate = lowerRate(baseInputs.bucketSurplusRate);
             if (baseInputs.variableRatesEnabled) {
-                conservativeInputs.safeVariableRates = shiftRatesMap(baseInputs.safeVariableRates, -2, -99);
-                conservativeInputs.surplusVariableRates = shiftRatesMap(baseInputs.surplusVariableRates, -2, -99);
+                conservativeInputs.safeVariableRates = shiftRatesMap(baseInputs.safeVariableRates, delta, minimumRate);
+                conservativeInputs.surplusVariableRates = shiftRatesMap(baseInputs.surplusVariableRates, delta, minimumRate);
             }
         }
         const result = calculateRetirementProjection(conservativeInputs);
@@ -215,6 +222,10 @@ export function calculateSimulation(inputs, type) {
                 minBalance: results[0].balanceAtEnd,
                 maxBalance: results[iterations - 1].balanceAtEnd
             },
+            simulationFundingRatePct: Math.round(results.filter(isPlanFunded).length / iterations * 100),
+            simulationIncomeTargetCoverageRatePct: baseResult.retirementIncomeCoverage
+                ? Math.round(results.filter(coversRetirementIncomeTarget).length / iterations * 100)
+                : null,
             isMonteCarlo: true,
             source: 'simulation'
         };

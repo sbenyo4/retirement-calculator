@@ -633,7 +633,7 @@ ${milestoneLines}
     Simulation Results (Base Case):
     - Projected Balance at Retirement: ${currency}${Math.round(results.balanceAtRetirement || 0).toLocaleString()}
     - Projected Balance at End of Retirement: ${currency}${Math.round(results.balanceAtEnd || 0).toLocaleString()}${readinessContext.endBalanceMonthsOfSpending !== null ? ` (safety buffer: ~${readinessContext.endBalanceMonthsOfSpending} months of desired spending)` : ''}
-    - Average Monthly Withdrawal: ${currency}${Math.round(results.averageNetWithdrawal || results.initialNetWithdrawal || monthlyDesired).toLocaleString()}/mo net (${currency}${Math.round(results.averageGrossWithdrawal || results.initialGrossWithdrawal || 0).toLocaleString()}/mo gross)
+    - Average Monthly Withdrawal: ${currency}${Math.round(results.averageNetWithdrawal ?? results.initialNetWithdrawal ?? 0).toLocaleString()}/mo net (${currency}${Math.round(results.averageGrossWithdrawal ?? results.initialGrossWithdrawal ?? 0).toLocaleString()}/mo gross)
     - Ran Out of Money At Age: ${results.ranOutAtAge ? Number(results.ranOutAtAge).toFixed(2) : 'Never (Base case funded)'}
     - Required Capital at Retirement: ${currency}${Math.round(results.requiredCapitalAtRetirement || 0).toLocaleString()} (Funding gap at retirement: ${readinessContext.fundingGap >= 0 ? '+' : ''}${currency}${Math.round(readinessContext.fundingGap).toLocaleString()})
     - Deficit (Needed Today): ${currency}${Math.round(results.pvOfDeficit || 0).toLocaleString()}${inputs.targetEndBalance ? `\n    - Target End Balance Goal: ${currency}${inputs.targetEndBalance}\n    - Gap to Target: ${currency}${Math.round(results.balanceAtEnd - parseFloat(inputs.targetEndBalance)).toLocaleString()} (${results.balanceAtEnd >= parseFloat(inputs.targetEndBalance) ? 'TARGET MET ✓' : 'SHORTFALL'})` : ''}
@@ -687,7 +687,7 @@ ${milestoneLines}
         }
         const bs = readinessContext.budgetSummary;
         if (bs?.hasData) {
-            lines.push(`- Detailed Budget vs Target (${bs.yearsCount} retirement yrs): Avg budget ${currency}${Math.round(bs.budgetAvg).toLocaleString()}/mo (${bs.pctOfTarget}% of target) | Deficit years: ${bs.deficitYearsCount}/${bs.yearsCount}${bs.worstYear && bs.deficitYearsCount > 0 ? ` (worst deficit ${currency}${Math.round(Math.abs(bs.worstYear.diff)).toLocaleString()}/mo in ${bs.worstYear.year})` : ''}`);
+            lines.push(`- Detailed Budget vs Target (${bs.monthsCount} retirement months): Avg budget ${currency}${Math.round(bs.budgetAvg).toLocaleString()}/mo (${bs.pctOfTarget}% of target) | Calendar years with a deficit: ${bs.deficitYearsCount}/${bs.yearsCount}${bs.worstYear && bs.deficitYearsCount > 0 ? ` (worst deficit ${currency}${Math.round(Math.abs(bs.worstYear.diff)).toLocaleString()}/mo in ${bs.worstYear.year})` : ''}`);
         }
         const omy = readinessContext.oneMoreYear;
         if (omy) {

@@ -671,14 +671,14 @@ function MainApp() {
     const desired = parseFloat(inp.monthlyNetIncomeDesired) || 0;
     const list = [];
 
-    // 1. Money runs out before end
-    if (results.ranOutAtAge && results.ranOutAtAge < endAge) {
+    // 1. A planned payment cannot be covered, including in the final month.
+    if (results.ranOutAtAge != null) {
       list.push({
         id: 'ran_out',
         severity: 'critical',
         text: isHe
-          ? `הכסף צפוי להיגמר בגיל ${+results.ranOutAtAge.toFixed(2)} — ${Math.round(endAge - results.ranOutAtAge)} שנים לפני סוף התקופה`
-          : `Funds run out at age ${+results.ranOutAtAge.toFixed(2)} — ${Math.round(endAge - results.ranOutAtAge)} yrs before end`,
+          ? `צפוי מחסור במימון בגיל ${+results.ranOutAtAge.toFixed(2)}`
+          : `Projected funding shortfall at age ${+results.ranOutAtAge.toFixed(2)}`,
       });
     }
 
@@ -1035,12 +1035,12 @@ function MainApp() {
               t={t}
               language={language}
               grossWithdrawal={
-                inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.DYNAMIC && simulationResults
+                goalSeekWithdrawal == null && inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.DYNAMIC && simulationResults
                   ? simulationResults.initialGrossWithdrawal
                   : results?.initialGrossWithdrawal
               }
               netWithdrawal={
-                inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.DYNAMIC && simulationResults
+                goalSeekWithdrawal == null && inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.DYNAMIC && simulationResults
                   ? simulationResults.initialNetWithdrawal
                   : (inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.VPW || inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.CAPE)
                     ? results?.averageNetWithdrawal

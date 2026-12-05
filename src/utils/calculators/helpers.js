@@ -1,6 +1,17 @@
 
 // --- Date & Event Helpers ---
 
+export const FUNDING_SHORTFALL_TOLERANCE = 1e-7;
+
+export const isPlanFunded = (projection) =>
+    Number.isFinite(projection?.balanceAtEnd) &&
+    projection.balanceAtEnd >= 0 &&
+    projection.ranOutAtAge == null &&
+    !projection.hasRetirementFundingShortfall;
+
+export const coversRetirementIncomeTarget = (projection) =>
+    projection?.retirementIncomeCoverage?.shortfallMonths === 0;
+
 /**
  * Converts an event date object {year, month} to a month index (from now).
  * @param {Object} date - {year, month}

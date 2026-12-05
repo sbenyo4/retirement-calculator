@@ -1,5 +1,5 @@
 import { EVENT_TYPES } from '../../constants.js';
-import { getMonthFromDate, getMonthlyAmount, getMonthlyRateForMonth, getCalendarYearForMonth } from './helpers.js';
+import { FUNDING_SHORTFALL_TOLERANCE, getMonthFromDate, getMonthlyAmount, getMonthlyRateForMonth, getCalendarYearForMonth } from './helpers.js';
 import { getMonthsBetweenAges } from '../dateUtils.js';
 
 /**
@@ -40,6 +40,14 @@ export function calculateAccumulation({
     let taxExemptBalance = Math.min(Math.max(0, currentSavings), Math.max(0, parseFloat(taxExemptSavings) || 0));
     let history = [];
     let currentMonth = 0;
+    let ranOutAtAge = null;
+    let unfundedExpenses = 0;
+
+    const recordShortfall = (amount) => {
+        if (!(amount > FUNDING_SHORTFALL_TOLERANCE)) return;
+        unfundedExpenses += amount;
+        ranOutAtAge ??= currentAge + currentMonth / 12;
+    };
 
     // Yearly breakdown buckets keyed by calendar year (preserves chronological order)
     const yearlyMap = new Map();
@@ -101,6 +109,7 @@ export function calculateAccumulation({
                 break;
             case EVENT_TYPES.ONE_TIME_EXPENSE: {
                 const expenseAmount = Math.min(oneTimeAmount, balance);
+                recordShortfall(oneTimeAmount - expenseAmount);
                 if (balance > 0) {
                     const expenseFraction = expenseAmount / balance;
                     totalPrincipal = Math.max(0, totalPrincipal - totalPrincipal * expenseFraction);
@@ -145,6 +154,7 @@ export function calculateAccumulation({
                 } else if (event.type === EVENT_TYPES.ONE_TIME_EXPENSE) {
                     // Reduce principal and tax-exempt balance proportionally to the fraction spent
                     const expenseAmount = Math.min(oneTimeAmount, balance);
+                    recordShortfall(oneTimeAmount - expenseAmount);
                     if (balance > 0) {
                         const expenseFraction = expenseAmount / balance;
                         totalPrincipal = Math.max(0, totalPrincipal - totalPrincipal * expenseFraction);
@@ -182,6 +192,7 @@ export function calculateAccumulation({
         // Clamp to 0: a large expense event can make activeMonthlyContribution negative,
         // but a portfolio balance cannot go below zero (bankruptcy).
         const balanceBeforeContrib = balance;
+        recordShortfall(-(balance + activeMonthlyContribution));
         balance = Math.max(0, balance + activeMonthlyContribution);
         const actualContrib = balance - balanceBeforeContrib;
         if (actualContrib >= 0) {
@@ -228,6 +239,8 @@ export function calculateAccumulation({
 
     return {
         balanceAtRetirement: balance,
+        ranOutAtAge,
+        unfundedExpenses,
         totalPrincipal,
         taxExemptBalanceAtRetirement: Math.min(balance, Math.max(0, taxExemptBalance)),
         history,

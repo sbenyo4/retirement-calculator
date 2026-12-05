@@ -29,6 +29,9 @@ import { useAuth } from '../contexts/AuthContext';
 import { getBudgetItems, getChecklistState, getProfileHistory } from '../utils/db';
 import { formatCurrency } from '../utils/formatters';
 import { MonthlyBreakEven } from './MonthlyBreakEven';
+import { RetirementIncomeCoverageStatus, RetirementStatusBadge } from './RetirementIncomeCoverageStatus';
+import { isPlanFunded } from '../utils/calculators/helpers.js';
+import { applyResolvedWithdrawalTarget } from '../utils/calculators/goalSeek.js';
 import { getProjectedYear } from '../utils/dateUtils';
 import {
     calculateIncomeAtAge,
@@ -436,8 +439,8 @@ function BudgetVsTargetBars({ yearlyComparison, isLight, isHe, fmt, compact }) {
                     const tH = Math.max(6, Math.round((r.targetMonthly / maxVal) * 100));
                     const isDeficit = r.diff < 0;
                     const tip = isHe
-                        ? `${r.year}: תקציב ${fmt(r.budgetMonthly)} מול יעד ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})`
-                        : `${r.year}: Budget ${fmt(r.budgetMonthly)} vs Target ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})`;
+                        ? `${r.year} · ${r.months === 1 ? 'חודש פרישה אחד' : `${r.months} חודשי פרישה`}: תקציב ${fmt(r.budgetMonthly)} מול יעד ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})`
+                        : `${r.year} · ${r.months} retirement ${r.months === 1 ? 'month' : 'months'}: Budget ${fmt(r.budgetMonthly)} vs Target ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})`;
                     return (
                         <div key={r.year} className="flex-1 flex flex-col items-center gap-1 h-full justify-end min-w-0" title={tip}>
                             <div className="w-full flex items-end justify-center gap-[2px] flex-1">
@@ -510,7 +513,7 @@ function ProgressRing({ pct, size = 56, stroke = 5, colorClass, trackClass, labe
 }
 
 export default function RetirementSummaryView({
-    inputs,
+    inputs: configuredInputs,
     results,
     language = 'he',
     aiInsightsData,
@@ -536,6 +539,11 @@ export default function RetirementSummaryView({
     const isLight = theme === 'light';
     const isHe = language === 'he';
     const uid = currentUser?.uid;
+    const withdrawalTarget = results?.goalSeekBaseWithdrawal;
+    const inputs = useMemo(
+        () => applyResolvedWithdrawalTarget(configuredInputs, withdrawalTarget),
+        [configuredInputs, withdrawalTarget]
+    );
 
     const [budgetRaw, setBudgetRaw] = useState(null);
     const [checklistRaw, setChecklistRaw] = useState(null);
@@ -589,7 +597,15 @@ export default function RetirementSummaryView({
     const retStartAge = parseFloat(inputs?.retirementStartAge) || 0;
     const retEndAge = parseFloat(inputs?.retirementEndAge) || 0;
     const officialAge = parseFloat(inputs?.pensionOfficialRetirementAge) || 67;
-    const retStartYear = getProjectedYear(retStartAge, currentAge, inputs?.birthdate, inputs?.manualAge);
+    const renderAgeAndYear = (age) => {
+        const year = getProjectedYear(age, currentAge, inputs?.birthdate, inputs?.manualAge);
+        return (
+            <span className="inline-flex items-baseline gap-1" dir={isHe ? 'rtl' : 'ltr'}>
+                <bdi dir="ltr">{age}</bdi>
+                {year != null && <bdi dir="ltr">({year})</bdi>}
+            </span>
+        );
+    };
     const desiredMonthly = parseFloat(inputs?.monthlyNetIncomeDesired) || 0;
     const strategyLabels = {
         fixed: isHe ? 'משיכה קבועה' : 'Fixed',
@@ -602,16 +618,28 @@ export default function RetirementSummaryView({
         cape: 'CAPE',
     };
     const withdrawalStrategyLabel = strategyLabels[inputs?.withdrawalStrategy] || strategyLabels.fixed;
+    const headerInflationRate = parseFloat(inputs?.inflationRate) || 0;
+    const zeroInflationNote = headerInflationRate === 0
+        ? (isHe ? 'התחזית מניחה שהמחירים לא יעלו לאורך התקופה' : 'The projection assumes prices do not rise over the period')
+        : undefined;
+    const headerParameters = [
+        [isHe ? 'גיל' : 'Age', currentAge.toFixed(1)],
+        [isHe ? 'פרישה בגיל' : 'Retire at', renderAgeAndYear(retStartAge)],
+        [isHe ? 'סיום גישור' : 'Bridge end', renderAgeAndYear(retEndAge)],
+        [isHe ? 'פרישה רשמית' : 'Official retirement', renderAgeAndYear(officialAge)],
+        [isHe ? 'אינפלציה' : 'Inflation', `${headerInflationRate}%`, zeroInflationNote],
+        [isHe ? 'אסטרטגיה' : 'Strategy', withdrawalStrategyLabel],
+    ];
     const endBalance = results?.balanceAtEnd ?? 0;
     const balanceAtRetirement = results?.balanceAtRetirement ?? 0;
-    const hasSurplus = !results?.ranOutAtAge && endBalance >= 0;
-    const avgNetWithdrawal = Math.round(results?.averageNetWithdrawal ?? results?.initialNetWithdrawal ?? desiredMonthly ?? 0);
-    const avgGrossWithdrawal = Math.round(results?.averageGrossWithdrawal || results?.initialGrossWithdrawal || 0);
-    const withdrawalTarget = results?.withdrawalAtZero?.averageNetWithdrawal;
-    const breakEvenBudgetLabel = withdrawalTarget == null ? null : (
+    const hasSurplus = isPlanFunded(results);
+    const avgNetWithdrawal = Math.round(results?.averageNetWithdrawal ?? results?.initialNetWithdrawal ?? 0);
+    const avgGrossWithdrawal = Math.round(results?.averageGrossWithdrawal ?? results?.initialGrossWithdrawal ?? 0);
+    const breakEvenWithdrawal = results?.withdrawalAtZero?.averageNetWithdrawal;
+    const breakEvenBudgetLabel = breakEvenWithdrawal == null ? null : (
         <span className={`shrink-0 whitespace-nowrap font-semibold ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`}
             title={isHe ? 'משיכה חודשית נטו ממוצעת מהחיסכון לפי יעד יתרה של ₪0' : 'Average monthly net portfolio withdrawal with a zero ending balance target'}>
-            {isHe ? 'ממוצע לאיזון' : 'Break-even avg.'} <bdi className="tabular-nums">{fmt(withdrawalTarget)}</bdi>
+            {isHe ? 'ממוצע לאיזון' : 'Break-even avg.'} <bdi className="tabular-nums">{fmt(breakEvenWithdrawal)}</bdi>
         </span>
     );
 
@@ -775,13 +803,10 @@ export default function RetirementSummaryView({
     const ArrowIcon = isHe ? ArrowUpLeft : ArrowUpRight;
 
     const aiScore = aiInsightsData?.readinessScore ?? null;
-    const aiScoreColor = aiScore == null
-        ? textMuted
-        : aiScore >= 75
-            ? (isLight ? 'text-emerald-600' : 'text-emerald-400')
-            : aiScore >= 50
-                ? (isLight ? 'text-amber-600' : 'text-amber-400')
-                : (isLight ? 'text-rose-600' : 'text-rose-400');
+    const aiScoreStatus = aiScore >= 75 ? 'pass' : aiScore >= 50 ? 'partial' : 'fail';
+    const crashStatus = crashSummary.survivedCount === crashSummary.totalCount
+        ? 'pass'
+        : crashSummary.survivedCount > 0 ? 'partial' : 'fail';
 
     const pensionBarMax = Math.max(
         1,
@@ -796,70 +821,77 @@ export default function RetirementSummaryView({
             dir={isHe ? 'rtl' : 'ltr'}
         >
             {/* Header Strip */}
-            <div className={`${cardCls} rounded-xl px-4 py-2 flex flex-wrap items-center justify-between gap-2`}>
-                <div className="flex items-center gap-3">
-                    <div className={`p-2 rounded-xl ${isLight ? 'bg-indigo-50 text-indigo-600' : 'bg-indigo-500/15 text-indigo-400'}`}>
-                        <Sparkles size={18} />
+            <div className={`${cardCls} rounded-xl px-4 py-2 flex items-start justify-between gap-2 sm:gap-4`}>
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                    <div className="flex items-start gap-3">
+                        <div className={`shrink-0 p-2 rounded-xl ${isLight ? 'bg-indigo-50 text-indigo-600' : 'bg-indigo-500/15 text-indigo-400'}`}>
+                            <Sparkles size={18} />
+                        </div>
+                        <div className="min-w-0">
+                            <h2 className={`text-[17px] font-bold leading-tight ${textPrimary}`}>
+                                {isHe ? 'סיכום מוכנות לפרישה — מבט על מלא' : 'Retirement Readiness — Full Executive Summary'}
+                            </h2>
+                            <p className={`mt-0.5 text-sm font-medium ${textSecondary}`}>
+                                {headerParameters.map(([label, value, note], index) => (
+                                    <React.Fragment key={label}>
+                                        {index > 0 && <span className="mx-1" aria-hidden="true">·</span>}
+                                        <span className="inline-block">
+                                            {label}{' '}
+                                            <bdi title={note} className={`font-semibold tabular-nums ${note
+                                                ? (isLight ? 'text-red-700' : 'text-red-300')
+                                                : (isLight ? 'text-cyan-800' : 'text-cyan-300')}`}>{value}</bdi>
+                                        </span>
+                                    </React.Fragment>
+                                ))}
+                            </p>
+                        </div>
                     </div>
-                    <div>
-                        <h2 className={`text-[17px] font-bold leading-tight ${textPrimary}`}>
-                            {isHe ? 'סיכום מוכנות לפרישה — מבט על מלא' : 'Retirement Readiness — Full Executive Summary'}
-                        </h2>
-                        <p className={`text-xs ${textMuted} mt-0.5`}>
-                            {isHe
-                                ? `גיל ${currentAge.toFixed(1)} ← פרישה בגיל ${retStartAge} (${retStartYear || '—'}) ← סיום גישור ${retEndAge} · פרישה רשמית ${officialAge} · אינפלציה ${inputs?.inflationRate ?? 0}% · אסטרטגיה: ${withdrawalStrategyLabel}`
-                                : `Age ${currentAge.toFixed(1)} → Retire ${retStartAge} (${retStartYear || '—'}) → Bridge end ${retEndAge} · Official ${officialAge} · Inflation ${inputs?.inflationRate ?? 0}% · Strategy: ${withdrawalStrategyLabel}`}
-                        </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {Number.isFinite(results?.balanceAtEnd) && (
+                            <RetirementStatusBadge status={hasSurplus ? 'pass' : 'fail'} isLight={isLight}>
+                                {hasSurplus
+                                    ? (isHe ? 'המשיכות לפי האסטרטגיה מכוסות' : 'Strategy withdrawals funded')
+                                    : (isHe ? `גירעון בגיל ${results?.ranOutAtAge != null ? Number(results.ranOutAtAge).toFixed(2) : retEndAge}` : `Shortfall at ${results?.ranOutAtAge != null ? Number(results.ranOutAtAge).toFixed(2) : retEndAge}`)}
+                            </RetirementStatusBadge>
+                        )}
+                        <RetirementIncomeCoverageStatus
+                            coverage={results?.retirementIncomeCoverage}
+                            isHe={isHe}
+                            isLight={isLight}
+                            formatCurrency={fmt}
+                            showBadge
+                        />
+                        {crashSummary.totalCount > 0 && (
+                            <RetirementStatusBadge status={crashStatus} isLight={isLight} icon={crashStatus === 'pass' ? ShieldCheck : ShieldAlert}>
+                                <span>{isHe ? 'עמידה במשברים' : 'Crashes survived'}</span>
+                                <bdi dir="ltr" className="tabular-nums">{crashSummary.survivedCount}/{crashSummary.totalCount}</bdi>
+                            </RetirementStatusBadge>
+                        )}
                     </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${
-                        hasSurplus
-                            ? (isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300')
-                            : (isLight ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-rose-500/15 border-rose-400/30 text-rose-300')
-                    }`}>
-                        {hasSurplus ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
-                        {hasSurplus
-                            ? (isHe ? 'תוכנית מאוזנת (עודף)' : 'On Track (Surplus)')
-                            : (isHe ? `גירעון בגיל ${results?.ranOutAtAge != null ? Number(results.ranOutAtAge).toFixed(2) : retEndAge}` : `Shortfall at ${results?.ranOutAtAge != null ? Number(results.ranOutAtAge).toFixed(2) : retEndAge}`)}
-                    </span>
-                    {aiScore != null ? (
-                        <span
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border tabular-nums ${
-                                aiScore >= 75
-                                    ? (isLight ? 'bg-purple-50 border-purple-200 text-purple-700' : 'bg-purple-500/15 border-purple-400/30 text-purple-200')
-                                    : aiScore >= 50
-                                        ? (isLight ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-amber-500/15 border-amber-400/30 text-amber-200')
-                                        : (isLight ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-rose-500/15 border-rose-400/30 text-rose-200')
-                            }`}
+                <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+                    {Number.isFinite(aiScore) && (
+                        <RetirementStatusBadge
+                            status={aiScoreStatus}
+                            isLight={isLight}
+                            icon={BrainCircuit}
                             title={isHe
-                                ? `ציון מוכנות AI · שורד ${crashSummary.survivedCount}/${crashSummary.totalCount} משברים${monteCarlo ? ` · מונטה קרלו ${monteCarlo.successRatePct}%` : ''}`
-                                : `AI Readiness Score · ${crashSummary.survivedCount}/${crashSummary.totalCount} crashes${monteCarlo ? ` · MC ${monteCarlo.successRatePct}%` : ''}`}
+                                ? `ציון מוכנות AI · שורד ${crashSummary.survivedCount}/${crashSummary.totalCount} משברים${monteCarlo ? ` · מימון משיכות במונטה קרלו ${monteCarlo.successRatePct}%` : ''}`
+                                : `AI Readiness Score · ${crashSummary.survivedCount}/${crashSummary.totalCount} crashes${monteCarlo ? ` · MC withdrawals funded ${monteCarlo.successRatePct}%` : ''}`}
                         >
-                            <BrainCircuit size={14} className={isLight ? 'text-purple-600' : 'text-purple-400'} />
                             <span>{isHe ? 'ציון AI:' : 'AI Score:'}</span>
-                            <strong dir="ltr" className={aiScoreColor}>{aiScore}/100</strong>
-                        </span>
-                    ) : (
-                        <span
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border tabular-nums ${
-                                crashSummary.survivedCount === crashSummary.totalCount
-                                    ? (isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300')
-                                    : (isLight ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-amber-500/15 border-amber-400/30 text-amber-300')
-                            }`}
-                        >
-                            <ShieldCheck size={14} />
-                            <span>{isHe ? `משברים: ${crashSummary.survivedCount}/${crashSummary.totalCount}` : `Crashes: ${crashSummary.survivedCount}/${crashSummary.totalCount}`}</span>
-                        </span>
+                            <strong dir="ltr" className="tabular-nums">{aiScore}/100</strong>
+                        </RetirementStatusBadge>
                     )}
                     <button
                         type="button"
                         onClick={() => window.print()}
                         className={`${shortcutBtnCls} print:hidden`}
                         title={isHe ? 'הדפס / שמור כ-PDF' : 'Print / Save as PDF'}
+                        aria-label={isHe ? 'הדפס / שמור כ-PDF' : 'Print / Save as PDF'}
                     >
                         <Printer size={13} />
-                        <span>{isHe ? 'הדפסה / PDF' : 'Print / PDF'}</span>
+                        <span className="hidden sm:inline">{isHe ? 'הדפסה / PDF' : 'Print / PDF'}</span>
                     </button>
                 </div>
             </div>
@@ -941,18 +973,18 @@ export default function RetirementSummaryView({
                             <>
                                 {isHe ? 'ברוטו: ' : 'Gross: '}
                                 <span className={`font-semibold ${textSecondary}`}>{fmt(avgGrossWithdrawal)}</span>
-                                {withdrawalTarget != null && (
+                                {breakEvenWithdrawal != null && (
                                     <>
                                         <span className="mx-1">·</span>
                                         {isHe ? 'ממוצע לאיזון: ' : 'Break-even average: '}
-                                        <span className={textSecondary}>{fmt(withdrawalTarget)}</span>
+                                        <span className={textSecondary}>{fmt(breakEvenWithdrawal)}</span>
                                     </>
                                 )}
                             </>
-                        ) : withdrawalTarget != null ? (
+                        ) : breakEvenWithdrawal != null ? (
                             <>
                                 {isHe ? 'משיכה נטו לאיזון (ממוצע): ' : 'Average net withdrawal at break-even: '}
-                                <span className={`font-semibold ${textSecondary}`}>{fmt(withdrawalTarget)}</span>
+                                <span className={`font-semibold ${textSecondary}`}>{fmt(breakEvenWithdrawal)}</span>
                             </>
                         ) : (
                             <span>{isHe ? 'נטו ממוצע בתקופת הפרישה' : 'Average net in retirement'}</span>
@@ -1241,7 +1273,9 @@ export default function RetirementSummaryView({
                         <div className={`mt-auto flex flex-wrap items-center justify-between gap-1 text-[11px] pt-1 border-t ${isLight ? 'border-slate-100 text-slate-600' : 'border-white/10 text-slate-300'}`}>
                             {fireMetrics.maxSustainableMonthly != null ? (
                                 <>
-                                    <span>
+                                    <span title={isHe
+                                        ? 'יעד ההוצאה החודשי שמודל יעד אפס מאפשר, במימון החיסכון וההכנסות הנוספות שבתוכנית'
+                                        : 'Monthly spending target under the zero-balance plan, funded by savings and other modeled income'}>
                                         {isHe ? `תקרת הוצאה מקס׳ עד ${retEndAge}: ` : `Max monthly to ${retEndAge}: `}
                                         <strong className={textPrimary}>{fmt(fireMetrics.maxSustainableMonthly)}</strong>
                                     </span>
@@ -1547,22 +1581,6 @@ export default function RetirementSummaryView({
                             }`}>
                                 {crashSummary.survivedCount}/{crashSummary.totalCount}
                             </span>
-                            {monteCarlo && (
-                                <span
-                                    title={isHe
-                                        ? `מונטה קרלו (${monteCarlo.iterations} סימולציות) · חציון: ${fmtShort(monteCarlo.medianBalance)} · אחוזון 10: ${fmtShort(monteCarlo.p10Balance)}`
-                                        : `Monte Carlo (${monteCarlo.iterations} runs) · Median: ${fmtShort(monteCarlo.medianBalance)} · P10: ${fmtShort(monteCarlo.p10Balance)}`}
-                                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${
-                                        monteCarlo.successRatePct >= 90
-                                            ? (isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/20 text-blue-300')
-                                            : monteCarlo.successRatePct >= 75
-                                                ? (isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300')
-                                                : (isLight ? 'bg-rose-100 text-rose-700' : 'bg-rose-500/20 text-rose-300')
-                                    }`}
-                                >
-                                    {`MC ${monteCarlo.successRatePct}%`}
-                                </span>
-                            )}
                         </div>
                         <div className="print:hidden">
                             {inputs?.enableBuckets ? (
@@ -1579,6 +1597,17 @@ export default function RetirementSummaryView({
                         </div>
                     </div>
 
+                    {monteCarlo && (
+                        <div className={`text-xs ${textSecondary}`}
+                            title={isHe
+                                ? `מונטה קרלו (${monteCarlo.iterations} סימולציות) · חציון: ${fmtShort(monteCarlo.medianBalance)} · אחוזון 10: ${fmtShort(monteCarlo.p10Balance)}`
+                                : `Monte Carlo (${monteCarlo.iterations} runs) · Median: ${fmtShort(monteCarlo.medianBalance)} · P10: ${fmtShort(monteCarlo.p10Balance)}`}>
+                            {isHe ? 'מונטה קרלו · מימון משיכות' : 'Monte Carlo · Withdrawals funded'} <bdi>{monteCarlo.successRatePct}%</bdi>
+                            {monteCarlo.incomeTargetCoverageRatePct != null && (
+                                <> · {isHe ? 'כיסוי יעד הכנסה' : 'Income target covered'} <bdi>{monteCarlo.incomeTargetCoverageRatePct}%</bdi></>
+                            )}
+                        </div>
+                    )}
                     <div className="space-y-2">
                         {crashSummary.crashes.map((c) => {
                             const barPct = c.survived ? Math.max(6, Math.round((Math.max(0, c.endBalance) / maxCrashEnd) * 100)) : 0;

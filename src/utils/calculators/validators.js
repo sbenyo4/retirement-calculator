@@ -51,8 +51,8 @@ export function validateInputs(inputs, t = null) {
     if (isNaN(monthlyContribution) || monthlyContribution < 0) {
         errors.push(getText('validationMonthlyContributionNonNegative', 'Monthly contribution cannot be negative'));
     }
-    if (isNaN(monthlyNetIncomeDesired) || monthlyNetIncomeDesired <= 0) {
-        errors.push(getText('validationMonthlyIncomePositive', 'Monthly net income desired must be positive'));
+    if (!Number.isFinite(monthlyNetIncomeDesired) || monthlyNetIncomeDesired < 0) {
+        errors.push(getText('validationMonthlyIncomeNonNegative', 'Desired monthly net income cannot be negative'));
     }
 
     // Rate validations

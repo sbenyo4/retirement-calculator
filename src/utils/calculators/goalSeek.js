@@ -2,18 +2,17 @@ import { calculateRetirementProjection } from '../calculator';
 import { WITHDRAWAL_STRATEGIES } from '../../constants';
 import { getMonthsBetweenAges } from '../dateUtils';
 import { calculateMonthlyBreakEven, findFirstMatchingAmount } from './monthlyBreakEven.js';
+import { isPlanFunded } from './helpers.js';
 
-function withFixedWithdrawalTarget(inputs) {
+export function applyResolvedWithdrawalTarget(inputs, monthlyNetIncomeDesired) {
+    if (!Number.isFinite(monthlyNetIncomeDesired)) return inputs;
     return {
         ...inputs,
+        monthlyNetIncomeDesired,
         withdrawalStrategy: WITHDRAWAL_STRATEGIES.FIXED,
         yearlyIncomeOverrides: {},
         targetEndBalance: '',
     };
-}
-
-function isFunded(projection) {
-    return Number.isFinite(projection.balanceAtEnd) && !projection.hasRetirementFundingShortfall;
 }
 
 /**
@@ -25,26 +24,27 @@ export function findMonthlyWithdrawalForTargetEndBalance(inputs, targetEndBalanc
     if (!Number.isFinite(targetEnd) || targetEnd < 0 ||
         getMonthsBetweenAges(inputs.retirementStartAge, inputs.retirementEndAge) <= 0) return null;
 
-    const fixedInputs = withFixedWithdrawalTarget(inputs);
-    const initial = calculateRetirementProjection({ ...fixedInputs, monthlyNetIncomeDesired: 1 }, null, { skipNI: true });
+    const fixedInputs = applyResolvedWithdrawalTarget(inputs, 1);
+    const initial = calculateRetirementProjection(fixedInputs, null, { skipNI: true });
+    if (initial._accumResult.ranOutAtAge != null) return null;
     const probeOptions = { precomputedAccum: initial._accumResult, skipValidation: true, skipNI: true };
     const project = monthlyNetIncomeDesired => calculateRetirementProjection(
         { ...fixedInputs, monthlyNetIncomeDesired }, null, probeOptions
     );
     const firstTooHigh = findFirstMatchingAmount(amount => {
         const result = project(amount);
-        return !isFunded(result) || result.balanceAtEnd < targetEnd;
+        return !isPlanFunded(result) || result.balanceAtEnd < targetEnd;
     }, parseFloat(inputs.monthlyNetIncomeDesired) || 0);
 
     if (firstTooHigh === null) return null;
     const lowerAmount = Math.max(0, firstTooHigh - 1);
     const lower = project(lowerAmount);
-    if (!isFunded(lower)) return null;
+    if (!isPlanFunded(lower)) return null;
 
     // For a positive target, the next whole amount can be closer if it's still fully funded.
     if (targetEnd > 0 && firstTooHigh > 0) {
         const higher = project(firstTooHigh);
-        if (isFunded(higher) && Math.abs(higher.balanceAtEnd - targetEnd) < Math.abs(lower.balanceAtEnd - targetEnd)) {
+        if (isPlanFunded(higher) && Math.abs(higher.balanceAtEnd - targetEnd) < Math.abs(lower.balanceAtEnd - targetEnd)) {
             return firstTooHigh;
         }
     }
@@ -55,8 +55,8 @@ export function findGoalSeekResultForTargetEndBalance(inputs, targetEndBalance) 
     const baseWithdrawal = findMonthlyWithdrawalForTargetEndBalance(inputs, targetEndBalance);
     if (baseWithdrawal === null) return null;
 
-    const effectiveInputs = { ...withFixedWithdrawalTarget(inputs), monthlyNetIncomeDesired: baseWithdrawal };
-    const projection = calculateRetirementProjection(effectiveInputs, null, { skipValidation: baseWithdrawal === 0 });
+    const effectiveInputs = applyResolvedWithdrawalTarget(inputs, baseWithdrawal);
+    const projection = calculateRetirementProjection(effectiveInputs);
     return {
         baseWithdrawal,
         effectiveWithdrawal: Math.round(projection.averageNetWithdrawal),
@@ -83,6 +83,7 @@ export function runProjectionWithGoalSeek(inputs, { includeMonthlyBreakEven = fa
         projection.monthlyBreakEven = calculateMonthlyBreakEven(seekResult?.effectiveInputs ?? inputs, projection);
         const zeroTargetResult = targetEnd === 0 ? seekResult : findGoalSeekResultForTargetEndBalance(inputs, 0);
         projection.withdrawalAtZero = zeroTargetResult ? {
+            monthlySpendingTarget: zeroTargetResult.baseWithdrawal,
             averageNetWithdrawal: zeroTargetResult.effectiveWithdrawal,
             balanceAtEnd: zeroTargetResult.projection.balanceAtEnd,
         } : null;

@@ -2,8 +2,10 @@ import { calculateRetirementProjection } from './calculator';
 import { HISTORICAL_CRASH_PRESETS } from './scenarioUtils';
 import { getRetirementStartYear, buildCrashScenario } from './safeBucketRecommendation';
 import { toMonthly, effectiveIsFixed, isBudgetItemPaused } from '../components/budget/budgetUtils';
-import { getProjectedYear } from './dateUtils';
+import { getMonthsBetweenAges, getProjectedYear } from './dateUtils';
 import { EVENT_TYPES } from '../constants';
+import { coversRetirementIncomeTarget, getCalendarYearForMonth, isPlanFunded } from './calculators/helpers.js';
+import { findMonthlyWithdrawalForTargetEndBalance } from './calculators/goalSeek.js';
 
 /**
  * Sweeps every possible crash start year (from current year through bridge end year)
@@ -32,7 +34,7 @@ export function computeCrashResilienceSummary(inputs) {
                 scenario,
             });
             const endBalance = res?.balanceAtEnd ?? 0;
-            const ranOut = Boolean(res?.ranOutAtAge) || endBalance <= 0;
+            const ranOut = !isPlanFunded(res);
             const ranOutAtAge = res?.ranOutAtAge ?? null;
 
             const isWorse =
@@ -73,7 +75,7 @@ export function computeCrashResilienceSummary(inputs) {
             scenarioEnabled: false,
         });
         const endBalance = tomorrowRes?.balanceAtEnd ?? 0;
-        const ranOut = Boolean(tomorrowRes?.ranOutAtAge) || endBalance <= 0;
+        const ranOut = !isPlanFunded(tomorrowRes);
         crashes.push({
             id: 'tomorrow30',
             he: 'מפולת מחר (-30%)',
@@ -204,7 +206,7 @@ export function computeTopSensitivityDrivers(inputs, baselineEndBalance) {
     }
 
     // 3. Retirement start age (+1 yr / One More Year, and -1 yr when room exists)
-    if (retStart + 1 <= retEnd) {
+    if (getMonthsBetweenAges(retStart + 1, retEnd) > 0) {
         const up = evalEnd({ retirementStartAge: retStart + 1 }) - baselineEndBalance;
         const earlierDelta = Math.min(1, Math.max(0, retStart - curAge));
         const hasEarlier = earlierDelta >= 0.25;
@@ -282,7 +284,7 @@ export function computeOneMoreYearAnalysis(inputs, baselineResults, baseCrashSum
     const delayedCrash = computeCrashResilienceSummary(delayedInputs);
     const worstCrashGain = (delayedCrash.worstCrash?.endBalance ?? 0) - (baseCrash.worstCrash?.endBalance ?? 0);
 
-    const baseRanOut = Boolean(baselineResults?.ranOutAtAge) || baseEnd <= 0;
+    const baseRanOut = !isPlanFunded(baselineResults);
     const allSurvivedBefore = baseCrash.totalCount > 0 && baseCrash.survivedCount === baseCrash.totalCount;
     const verdict = baseRanOut || delayedCrash.survivedCount > baseCrash.survivedCount
         ? 'protective'
@@ -326,8 +328,8 @@ export function computeFireAndSafetyMetrics(inputs, results, budgetSummary = nul
 
     const balanceAtRetirement = Math.max(0, results.balanceAtRetirement ?? 0);
     const endBalance = results.balanceAtEnd ?? 0;
-    const avgGrossMonthly = Math.max(0, results.averageGrossWithdrawal || results.initialGrossWithdrawal || 0);
-    const avgNetMonthly = Math.max(0, results.averageNetWithdrawal || results.initialNetWithdrawal || desiredMonthly);
+    const avgGrossMonthly = Math.max(0, results.averageGrossWithdrawal ?? results.initialGrossWithdrawal ?? 0);
+    const avgNetMonthly = Math.max(0, results.averageNetWithdrawal ?? results.initialNetWithdrawal ?? 0);
     const initialGrossMonthly = Math.max(0, results.initialGrossWithdrawal ?? avgGrossMonthly);
 
     const yearsToRetire = Math.max(0, retStartAge - currentAge);
@@ -374,9 +376,9 @@ export function computeFireAndSafetyMetrics(inputs, results, budgetSummary = nul
     let isCoastFire = false;
     if (yearsToRetire > 0.1) {
         const coastRes = calculateRetirementProjection({ ...inputs, monthlyContribution: 0 });
-        isCoastFire = !coastRes?.ranOutAtAge && (coastRes?.balanceAtEnd ?? 0) >= 0;
+        isCoastFire = isPlanFunded(coastRes);
     } else {
-        isCoastFire = !results.ranOutAtAge && endBalance >= 0;
+        isCoastFire = isPlanFunded(results);
     }
 
     const fireTier = firePctToday >= 100
@@ -401,7 +403,7 @@ export function computeFireAndSafetyMetrics(inputs, results, budgetSummary = nul
                 scenarioEnabled: false,
                 ...(inputs.enableBuckets ? { bucketSurplusRate: r, bucketSafeRate: safeR } : {}),
             });
-            return !res?.ranOutAtAge && (res?.balanceAtEnd ?? -1) >= 0;
+            return isPlanFunded(res);
         };
         let lo = -2;
         let hi = 15;
@@ -420,34 +422,11 @@ export function computeFireAndSafetyMetrics(inputs, results, budgetSummary = nul
         ? Math.round((annualReturnRate - breakEvenReturn) * 10) / 10
         : null;
 
-    // 5. Max sustainable monthly net spending until retEndAge (binary search)
-    let maxSustainableMonthly = null;
-    {
-        const evalAtSpending = (m) => {
-            try {
-                const res = calculateRetirementProjection({
-                    ...inputs,
-                    withdrawalStrategy: 'fixed',
-                    monthlyNetIncomeDesired: Math.max(100, m),
-                    yearlyIncomeOverrides: {},
-                });
-                return !res?.ranOutAtAge && (res?.balanceAtEnd ?? -1) >= 0;
-            } catch {
-                return false;
-            }
-        };
-        let lo = 100;
-        let hi = Math.max(desiredMonthly * 4, 100000);
-        while (evalAtSpending(hi) && hi < 500000) hi *= 1.5;
-        if (evalAtSpending(lo)) {
-            for (let i = 0; i < 12; i++) {
-                const mid = (lo + hi) / 2;
-                if (evalAtSpending(mid)) lo = mid;
-                else hi = mid;
-            }
-            maxSustainableMonthly = Math.round(lo / 100) * 100;
-        }
-    }
+    // Reuse the funded zero-balance spending target. The portfolio's average
+    // withdrawal can differ because it only covers spending after other income.
+    const maxSustainableMonthly = results.withdrawalAtZero === undefined
+        ? findMonthlyWithdrawalForTargetEndBalance(inputs, 0)
+        : results.withdrawalAtZero?.monthlySpendingTarget ?? null;
     const spendingHeadroom = maxSustainableMonthly !== null
         ? Math.round(maxSustainableMonthly - effectiveMonthlySpending)
         : null;
@@ -695,7 +674,7 @@ function sumResolvedMonthly(resolvedItems) {
  * accounting for per-year budget changes (loan payoffs, yearAmounts, continuous growth) AND
  * variable retirement income overrides (inputs.yearlyIncomeOverrides).
  */
-export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, baseYear = new Date().getFullYear()) {
+export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, baseYear = new Date().getFullYear(), baseMonth = new Date().getMonth() + 1) {
     const isInputsObj = desiredMonthlyOrInputs && typeof desiredMonthlyOrInputs === 'object';
     const inputs = isInputsObj ? desiredMonthlyOrInputs : null;
     const baseTarget = isInputsObj
@@ -710,15 +689,20 @@ export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, base
     const resolvedNow = resolveBudgetItemsForYear(items, yearAmounts, baseYear, baseYear);
     const nowSums = sumResolvedMonthly(resolvedNow);
 
-    // Retirement bridge year range (matches IncomeScheduleModal / BudgetPlanner)
-    const startYearRaw = inputs
-        ? getProjectedYear(inputs.retirementStartAge, inputs.currentAge, inputs.birthdate, inputs.manualAge)
-        : baseYear;
-    const startYear = Number.isFinite(startYearRaw) ? startYearRaw : baseYear;
-    const endYearRaw = inputs
-        ? getProjectedYear(inputs.retirementEndAge, inputs.currentAge, inputs.birthdate, inputs.manualAge)
-        : startYear;
-    const endYear = Number.isFinite(endYearRaw) && endYearRaw >= startYear ? endYearRaw : startYear;
+    // Use the same month indices as the retirement projection. A boundary
+    // calendar year can have only a few withdrawal months, or none at all.
+    const monthsToRetirement = getMonthsBetweenAges(inputs?.currentAge, inputs?.retirementStartAge);
+    const retirementMonths = getMonthsBetweenAges(inputs?.retirementStartAge, inputs?.retirementEndAge);
+    const monthsByYear = new Map();
+    if (monthsToRetirement === null || retirementMonths === null) {
+        // A call with only a spending number describes the current budget.
+        monthsByYear.set(baseYear, 12);
+    } else if (monthsToRetirement >= 0 && retirementMonths > 0 && monthsToRetirement + retirementMonths <= 120 * 12) {
+        for (let month = 1; month <= retirementMonths; month++) {
+            const year = getCalendarYearForMonth(monthsToRetirement + month, baseYear, baseMonth);
+            monthsByYear.set(year, (monthsByYear.get(year) || 0) + 1);
+        }
+    }
 
     const overrides = inputs?.yearlyIncomeOverrides && typeof inputs.yearlyIncomeOverrides === 'object'
         ? inputs.yearlyIncomeOverrides
@@ -726,15 +710,24 @@ export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, base
 
     const yearlyComparison = [];
     let overrideYearsCount = 0;
-    for (let y = startYear; y <= endYear; y++) {
+    let monthsCount = 0;
+    let targetTotal = 0;
+    let budgetTotal = 0;
+    for (const [y, months] of monthsByYear) {
         const ovVal = parseFloat(overrides[y]);
         const hasOverride = Number.isFinite(ovVal) && ovVal > 0 && Math.abs(ovVal - baseTarget) > 0.5;
         if (hasOverride) overrideYearsCount++;
-        const targetMonthly = Number.isFinite(ovVal) && ovVal > 0 ? Math.round(ovVal) : Math.round(baseTarget);
+        const targetAmount = Number.isFinite(ovVal) && ovVal > 0 ? ovVal : baseTarget;
         const resolvedY = active.length > 0 ? resolveBudgetItemsForYear(items, yearAmounts, y, baseYear) : [];
-        const budgetMonthly = Math.round(sumResolvedMonthly(resolvedY).total);
+        const budgetAmount = sumResolvedMonthly(resolvedY).total;
+        const targetMonthly = Math.round(targetAmount);
+        const budgetMonthly = Math.round(budgetAmount);
+        monthsCount += months;
+        targetTotal += targetAmount * months;
+        budgetTotal += budgetAmount * months;
         yearlyComparison.push({
             year: y,
+            months,
             budgetMonthly,
             targetMonthly,
             diff: targetMonthly - budgetMonthly,
@@ -744,13 +737,11 @@ export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, base
 
     const targets = yearlyComparison.map((r) => r.targetMonthly);
     const budgets = yearlyComparison.map((r) => r.budgetMonthly);
-    const n = yearlyComparison.length || 1;
-
-    const targetAvg = Math.round(targets.reduce((s, v) => s + v, 0) / n);
+    const targetAvg = Math.round(monthsCount > 0 ? targetTotal / monthsCount : baseTarget);
     const targetMin = targets.length ? Math.min(...targets) : Math.round(baseTarget);
     const targetMax = targets.length ? Math.max(...targets) : Math.round(baseTarget);
 
-    const budgetAvg = Math.round(budgets.reduce((s, v) => s + v, 0) / n);
+    const budgetAvg = Math.round(monthsCount > 0 ? budgetTotal / monthsCount : nowSums.total);
     const budgetMin = budgets.length ? Math.min(...budgets) : Math.round(nowSums.total);
     const budgetMax = budgets.length ? Math.max(...budgets) : Math.round(nowSums.total);
 
@@ -779,8 +770,9 @@ export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, base
         diffVsTarget: Math.round(baseTarget - nowSums.total),
         pctOfTarget,
         // Multi-year retirement projection fields
-        startYear,
-        endYear,
+        startYear: yearlyComparison[0]?.year ?? baseYear,
+        endYear: yearlyComparison.at(-1)?.year ?? baseYear,
+        monthsCount,
         yearsCount: yearlyComparison.length,
         yearlyComparison,
         budgetAvg,
@@ -892,6 +884,8 @@ export function computeMonteCarloSuccessSummary(inputs, iterations = 250) {
     };
 
     let successes = 0;
+    let incomeTargetSuccesses = 0;
+    let incomeTargetTrials = 0;
     const endBalances = [];
     for (let i = 0; i < iterations; i++) {
         const varRates = {};
@@ -912,7 +906,11 @@ export function computeMonteCarloSuccessSummary(inputs, iterations = 250) {
             scenarioEnabled: false,
         }, null, { skipNI: true });
         const endBal = res?.balanceAtEnd ?? 0;
-        if (!res?.ranOutAtAge && endBal >= 0) successes++;
+        if (isPlanFunded(res)) successes++;
+        if (res.retirementIncomeCoverage) {
+            incomeTargetTrials++;
+            if (coversRetirementIncomeTarget(res)) incomeTargetSuccesses++;
+        }
         endBalances.push(endBal);
     }
 
@@ -921,6 +919,9 @@ export function computeMonteCarloSuccessSummary(inputs, iterations = 250) {
         iterations,
         successCount: successes,
         successRatePct: Math.round((successes / iterations) * 100),
+        incomeTargetCoverageRatePct: incomeTargetTrials > 0
+            ? Math.round((incomeTargetSuccesses / incomeTargetTrials) * 100)
+            : null,
         p10Balance: Math.round(endBalances[Math.floor(iterations * 0.1)] || 0),
         medianBalance: Math.round(endBalances[Math.floor(iterations * 0.5)] || 0),
     };
