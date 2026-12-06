@@ -106,8 +106,32 @@ export function computeEndBalanceRange({ inputs, activeResults, mode }) {
         return rebalanceRatesToTarget(years, rawMap, weightedAvg, weights);
     };
 
-    // Build a realistic market-volatility ramp (±18% around target avg, clamped [-30%, +35%])
-    // rebalanced to the EXACT same time-weighted average (e.g., bad 6% vs ideal 6%).
+    // Shift every year's rate by the same amount so the COMPOUND (geometric, time-weighted) return
+    // equals targetAvg — the same growth as a steady targetAvg every year. With an equal compound return,
+    // good-years-first ends at or above the steady path and bad-years-first at or below it, so the
+    // main (steady-rate) end balance always falls inside the market range.
+    const matchCompoundReturn = (years, ratesMap, targetAvg, weights) => {
+        const totalMonths = weights.reduce((s, w) => s + w, 0);
+        if (totalMonths === 0) return ratesMap;
+        const targetLog = totalMonths * Math.log(1 + targetAvg / 100);
+        const logGrowth = (shift) => years.reduce((s, y, i) => (
+            s + weights[i] * Math.log(1 + Math.max(-99, (parseFloat(ratesMap[y]) || 0) + shift) / 100)
+        ), 0);
+        let lo = -50;
+        let hi = 50;
+        for (let k = 0; k < 80; k++) {
+            const mid = (lo + hi) / 2;
+            if (logGrowth(mid) < targetLog) lo = mid;
+            else hi = mid;
+        }
+        const shift = (lo + hi) / 2;
+        const out = {};
+        years.forEach((y) => { out[y] = Math.max(-99, (parseFloat(ratesMap[y]) || 0) + shift); });
+        return out;
+    };
+
+    // Build a realistic market-volatility ramp (±18% around target avg, clamped [-30%, +35%]),
+    // then match its compound return to a steady targetAvg (e.g., bad 6% vs ideal 6% compounded).
     const buildMarketRampMap = (yearCounts, targetAvg, isBest) => {
         if (yearCounts.size === 0) return null;
         const years = Array.from(yearCounts.keys());
@@ -120,7 +144,9 @@ export function computeEndBalanceRange({ inputs, activeResults, mode }) {
             const offset = isBest ? spread * (1 - 2 * tPos) : spread * (2 * tPos - 1);
             rawMap[y] = Math.max(-30, Math.min(35, targetAvg + offset));
         });
-        return rebalanceRatesToTarget(years, rawMap, targetAvg, weights);
+        const shaped = rebalanceRatesToTarget(years, rawMap, targetAvg, weights);
+        // weights are months per year; the compound match works per month of growth
+        return matchCompoundReturn(years, shaped, targetAvg, weights.map(w => w / 12));
     };
 
     try {
