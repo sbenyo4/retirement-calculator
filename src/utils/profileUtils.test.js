@@ -211,3 +211,11 @@ describe('normalizeInputs', () => {
         });
     });
 });
+
+describe('yearlyIncomeOverridesParked', () => {
+    it('is kept in the profile (switched-off per-year income can be restored after reload)', () => {
+        const out = normalizeInputs({ monthlyNetIncomeDesired: 14000, yearlyIncomeOverrides: {}, yearlyIncomeOverridesParked: { 2030: 12000, 2031: 'x', 2032: -5 } });
+        expect(out.yearlyIncomeOverridesParked).toEqual({ 2030: 12000 });
+        expect(normalizeInputs({}).yearlyIncomeOverridesParked).toEqual({});
+    });
+});

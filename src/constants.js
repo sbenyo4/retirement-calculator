@@ -41,6 +41,8 @@ export const DEFAULT_INPUTS = {
     withdrawalPercentage: 4,
     additionalYearlyIncome: [],
     yearlyIncomeOverrides: {},
+    // Per-year income switched off with the × in the income field (kept so it can be switched back on)
+    yearlyIncomeOverridesParked: {},
     scenarioEnabled: false,
     scenario: {
         type: 'crash',

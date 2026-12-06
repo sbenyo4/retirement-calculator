@@ -11,6 +11,7 @@ export function calculateStatistics({
 
     annualReturnRate,
     retirementAnnualReturnRate = null,
+    perpetuityNetMonthlyYield = null,
     taxRateDecimal,
     monthsToRetirement,
     monthsInRetirement,
@@ -25,9 +26,13 @@ export function calculateStatistics({
         ? rawPerpMonthlyRate * (1 - taxRateDecimal)
         : rawPerpMonthlyRate;
 
+    // An explicit net yield (buckets: weighted return of both buckets after each bucket's tax) overrides it.
+    const perpetuityYield = perpetuityNetMonthlyYield !== null && Number.isFinite(perpetuityNetMonthlyYield)
+        ? perpetuityNetMonthlyYield
+        : effectiveMonthlyRate;
     // At zero or negative real return, sustaining a perpetual withdrawal requires infinite capital.
-    const requiredCapitalForPerpetuity = effectiveMonthlyRate > 0
-        ? monthlyNetIncomeDesired / effectiveMonthlyRate
+    const requiredCapitalForPerpetuity = perpetuityYield > 0
+        ? monthlyNetIncomeDesired / perpetuityYield
         : Infinity;
 
     // Compound monthly accumulation rate (consistent with accumulation.js and decumulation.js)

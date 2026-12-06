@@ -102,7 +102,7 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                 overrides[year] = amount;
             }
         });
-        setInputs(prev => ({ ...prev, yearlyIncomeOverrides: overrides }));
+        setInputs(prev => ({ ...prev, yearlyIncomeOverrides: overrides, yearlyIncomeOverridesParked: {} }));
         onClose();
     };
 

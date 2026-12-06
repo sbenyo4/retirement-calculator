@@ -584,11 +584,12 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
                     </div>
                 )}
 
-                <div className="min-h-5 flex flex-col gap-1">
+                {/* Fixed-height slot: showing or hiding a message never shifts the layout */}
+                <div className="h-5 flex flex-col">
                     {saveMessage && (() => {
                         const isErr = /שגיאה|נכשל|failed|error/i.test(saveMessage);
                         return (
-                            <div className={`px-2 py-0.5 rounded text-xs text-center border animate-fade-in ${isErr
+                            <div className={`h-5 px-2 py-px leading-4 truncate rounded text-xs text-center border animate-fade-in ${isErr
                                 ? (isLight ? 'bg-red-50 border-red-300 text-red-700' : 'bg-red-600/20 border-red-500 text-red-300')
                                 : (isLight ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-green-600/20 border-green-500 text-green-300')}`}>
                                 {saveMessage}
@@ -597,7 +598,7 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
                     })()}
 
                     {!saveMessage && hasChanges && (
-                        <div className="bg-yellow-500/10 border border-yellow-500/50 text-yellow-500 px-2 py-0.5 rounded text-xs text-center flex items-center justify-center gap-2 animate-fade-in">
+                        <div className="h-5 bg-yellow-500/10 border border-yellow-500/50 text-yellow-500 px-2 rounded text-xs leading-4 text-center flex items-center justify-center gap-2 animate-fade-in">
                             <span className="w-1.5 h-1.5 rounded-full bg-yellow-500 animate-pulse" />
                             {language === 'he' ? 'שינויים לא שמורים' : 'Unsaved changes'}
                         </div>

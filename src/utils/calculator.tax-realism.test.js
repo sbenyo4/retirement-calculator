@@ -233,8 +233,10 @@ describe('Tax Calculation Realism', () => {
             bucketSafeRate: 4,
             bucketSafeTaxRate: 0,
             bucketSurplusRate: 7,
+            bucketSafeAmount: 1000000,
         });
-        const expectedPerp = 10000 / (Math.pow(1.04, 1 / 12) - 1);
-        expect(res.requiredCapitalForPerpetuity).toBeCloseTo(expectedPerp, 0);
+        // Weighted by bucket share (20% safe / 80% surplus); the safe share is untaxed (0%), surplus at 25%
+        const netYield = 0.2 * (Math.pow(1.04, 1 / 12) - 1) * 1 + 0.8 * (Math.pow(1.07, 1 / 12) - 1) * 0.75;
+        expect(res.requiredCapitalForPerpetuity).toBeCloseTo(10000 / netYield, 0);
     });
 });

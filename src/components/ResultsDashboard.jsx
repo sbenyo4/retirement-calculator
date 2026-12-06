@@ -520,7 +520,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     }, [activeResults?.history, isCompareMode, isAiMode, isSimMode, orderedColumns, sensitivityResults, t, isLight, language]);
 
     const STRATEGY_LINES = useMemo(() => [
-        { key: WITHDRAWAL_STRATEGIES.FIXED,         label: language === 'he' ? 'קבוע'        : 'Fixed',         color: '#60a5fa' },
+        { key: WITHDRAWAL_STRATEGIES.FIXED,         label: language === 'he' ? 'לפי היעד'    : 'Target',         color: '#60a5fa' },
         { key: WITHDRAWAL_STRATEGIES.FOUR_PERCENT,  label: language === 'he' ? 'כלל 4%'      : '4% Rule',       color: '#34d399' },
         { key: WITHDRAWAL_STRATEGIES.PERCENTAGE,    label: language === 'he' ? '% מהתיק'     : '% of Portfolio', color: '#a78bfa' },
         { key: WITHDRAWAL_STRATEGIES.DYNAMIC,       label: language === 'he' ? 'דינמי'       : 'Dynamic',       color: '#fb923c' },
@@ -1469,22 +1469,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                             <SummaryCard
                                 label={t('capitalPreservation')}
                                 value={formatCurrency(requiredCapitalForPerpetuity)}
-                                subtext={(() => {
-                                    const weighted = activeResults.requiredCapitalForPerpetuityWeighted;
-                                    if (weighted == null || !Number.isFinite(weighted)) return t('preservePrincipal');
-                                    return (
-                                        <span
-                                            title={language === 'he'
-                                                ? 'המספר הראשי: לפי ריבית הדלי הבטוח בלבד (שמרני). בסוגריים: לפי ריבית משוקללת של שני הדליים, כל דלי בחלקו בפרישה, בריבית הממוצעת שלו ובמס שלו'
-                                                : 'Main figure: Safe Bucket rate only (conservative). In brackets: weighted return of both buckets by their share at retirement, each at its own average rate and tax'}
-                                        >
-                                            {t('preservePrincipal')}
-                                            <span className={`block whitespace-normal ${isLight ? 'text-emerald-700' : 'text-emerald-300/80'}`}>
-                                                ({language === 'he' ? 'משוקלל' : 'weighted'}: {formatCurrency(weighted)})
-                                            </span>
-                                        </span>
-                                    );
-                                })()}
+                                subtext={t('preservePrincipal')}
                                 color="text-emerald-400"
                                 extraContent={
                                     <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>

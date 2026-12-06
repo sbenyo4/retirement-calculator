@@ -22,7 +22,7 @@ const PASSTHROUGH_INPUT_KEYS = new Set([
     'bucketSafeTaxRate', 'bucketSafeTaxMode', 'bucketSafeDrawMode', 'bucketSafeWeakOrder',
     'bucketSafeRefill', 'bucketSafeRefillTaxable', 'withdrawalStrategy', 'safeVariableRates',
     'surplusVariableRates', 'targetEndBalance', 'fourPercentMode', 'autoDisablePastEvents', 'language',
-    'additionalYearlyIncome', 'yearlyIncomeOverrides', 'capeRatio', 'scenarioEnabled', 'scenario',
+    'additionalYearlyIncome', 'yearlyIncomeOverrides', 'yearlyIncomeOverridesParked', 'capeRatio', 'scenarioEnabled', 'scenario',
     'pensionIncomeSources', 'includePensionInProjection', 'familyStatus', 'pensionInterestRate',
     'pensionOfficialRetirementAge', 'pensionForm161d', 'manualAge', 'birthdate', 'fiscalParameters',
 ]);
@@ -258,8 +258,8 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         if (exact !== null) requiredCapitalAtRetirement = exact;
     }
 
-    // Determine effective rate for post-retirement (Used for Perpetuity Calc)
-    // If buckets are enabled, the 'Safe Bucket Rate' is the assumption for living off interest (Perpetuity)
+    // Effective post-retirement rate (perpetuity without buckets; with buckets the perpetuity uses the
+    // weighted bucket yield computed below, and this rate only feeds the analytic withdrawal estimate)
     const retirementAnnualReturnRate = parsedInputs.enableBuckets
         ? realBucketSafeRate
         : realReturnRate;
@@ -288,7 +288,7 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
 
         effectiveAccumRate = averageMonthlyMappedRate(1, lastMonthIndex, realReturnRate);
 
-        // Don't override bucket perpetuity rate — that's governed by the safe-bucket rate
+        // With buckets the perpetuity uses the weighted bucket yield (below), not this rate
         if (!parsedInputs.enableBuckets) {
             effectiveRetirementRate = averageMonthlyMappedRate(
                 lastMonthIndex + 1,
@@ -298,9 +298,9 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         }
     }
 
-    // Interest-only capital at the WEIGHTED return of both buckets (shown alongside the conservative
-    // safe-rate figure): each bucket's share at retirement earns its own average rate, taxed at its own rate.
-    let requiredCapitalForPerpetuityWeighted = null;
+    // Interest-only capital with buckets: the WEIGHTED net return of both buckets — each bucket's share
+    // at retirement earns its own average rate over the retirement years, taxed at its own rate.
+    let bucketPerpetuityNetMonthlyYield = null;
     if (parsedInputs.enableBuckets && balanceAtRetirement > 0 && monthsInRetirement > 0) {
         const fromMonth = lastMonthIndex + 1;
         const toMonth = lastMonthIndex + Math.floor(monthsInRetirement);
@@ -320,12 +320,9 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
             return monthly > 0 ? monthly * (1 - taxDecimal) : monthly;
         };
         const safeShare = Math.max(0, Math.min(1, (decumResult.initialSafeBalance || 0) / balanceAtRetirement));
-        const weightedYield =
+        bucketPerpetuityNetMonthlyYield =
             safeShare * netMonthlyYield(avgRate(realBucketSafeRate, realSafeVariableRates), safeTaxRateDecimal)
             + (1 - safeShare) * netMonthlyYield(avgRate(realBucketSurplusRate, realSurplusVariableRates), effectiveTaxRateDecimal);
-        requiredCapitalForPerpetuityWeighted = weightedYield > 0
-            ? averageMonthlyNetIncomeDesired / weightedYield
-            : Infinity;
     }
 
     // 4. Statistics (Phase 3)
@@ -340,6 +337,7 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         monthlyContribution,
         annualReturnRate: effectiveAccumRate, // Accumulation Rate (for PV to today)
         retirementAnnualReturnRate: effectiveRetirementRate, // Decumulation Rate (for Perpetuity threshold)
+        perpetuityNetMonthlyYield: bucketPerpetuityNetMonthlyYield, // buckets: weighted net return of both buckets
         taxRateDecimal: statsTaxRateDecimal,
         monthsToRetirement,
         monthsInRetirement,
@@ -380,7 +378,6 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         ranOutAtAge: accumResult.ranOutAtAge ?? decumResult.ranOutAtAge,
         requiredCapitalAtRetirement,
         requiredCapitalForPerpetuity: statsResult.requiredCapitalForPerpetuity,
-        requiredCapitalForPerpetuityWeighted,
         safeBucketAutoRequired: decumResult.safeBucketAutoRequired,
         maxMarketDrawdownPct: decumResult.maxMarketDrawdownPct || 0,
         forcedLossSales: decumResult.forcedLossSales || 0,

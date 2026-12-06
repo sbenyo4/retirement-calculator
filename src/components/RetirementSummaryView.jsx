@@ -600,7 +600,7 @@ export default function RetirementSummaryView({
     };
     const desiredMonthly = parseFloat(inputs?.monthlyNetIncomeDesired) || 0;
     const strategyLabels = {
-        fixed: isHe ? 'משיכה קבועה' : 'Fixed',
+        fixed: isHe ? 'לפי היעד' : 'Target-based',
         fourPercent: isHe ? 'חוק ה-4%' : '4% Rule',
         percentage: isHe ? 'אחוז קבוע' : 'Fixed %',
         dynamic: isHe ? 'דינמית' : 'Dynamic',

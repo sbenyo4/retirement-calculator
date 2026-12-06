@@ -209,7 +209,68 @@ describe('screens render without errors', () => {
 
     it('InputForm', async () => {
         const { default: InputForm } = await import('../components/InputForm');
-        await renderSettled(<InputForm inputs={inputs} setInputs={noop} t={t} language={language} results={results} />);
+        await renderSettled(<InputForm inputs={inputs} setInputs={noop} t={t} language={language} results={results} activeView="parameters" setActiveView={noop} />);
+    });
+
+    it('InputForm: the × switches per-year income off and back on without losing it', async () => {
+        const { default: InputForm } = await import('../components/InputForm');
+        const seen = [];
+        const latest = () => seen[seen.length - 1];
+        const year = new Date().getFullYear() + 10;
+        const Harness = () => {
+            const [state, setState] = React.useState({ ...inputs, yearlyIncomeOverrides: { [year]: 9000 } });
+            React.useEffect(() => { seen.push(state); }, [state]);
+            return <InputForm inputs={state} setInputs={setState} t={t} language={language} results={results} activeView="parameters" setActiveView={noop} />;
+        };
+        await renderSettled(<Harness />);
+
+        const reset = screen.getByRole('button', { name: /חזרה להכנסה קבועה/ });
+        await act(async () => { reset.click(); });
+        expect(latest().yearlyIncomeOverrides).toEqual({});
+        expect(latest().yearlyIncomeOverridesParked).toEqual({ [year]: 9000 }); // kept, not deleted
+        expect(latest().monthlyNetIncomeDesired).toBe(inputs.monthlyNetIncomeDesired);
+        expect(screen.queryByRole('button', { name: /חזרה להכנסה קבועה/ })).toBeNull();
+
+        // Switch back: the same per-year income returns
+        await act(async () => { screen.getByRole('button', { name: 'החזרת ההכנסה המשתנה לפי שנה' }).click(); });
+        expect(latest().yearlyIncomeOverrides).toEqual({ [year]: 9000 });
+        expect(latest().yearlyIncomeOverridesParked).toEqual({});
+        expect(screen.queryByRole('button', { name: 'החזרת ההכנסה המשתנה לפי שנה' })).toBeNull();
+        expect(screen.getByRole('button', { name: /חזרה להכנסה קבועה/ })).toBeTruthy();
+    });
+
+    it('InputForm (life events view)', async () => {
+        const { default: InputForm } = await import('../components/InputForm');
+        await renderSettled(<InputForm inputs={inputs} setInputs={noop} t={t} language={language} results={results} activeView="events" setActiveView={noop} />);
+    });
+
+    it('InputForm: variable rates toggle is independent of the withdrawal strategy', async () => {
+        const { default: InputForm } = await import('../components/InputForm');
+        const seen = [];
+        const latest = () => seen[seen.length - 1];
+        const Harness = () => {
+            const [state, setState] = React.useState({ ...inputs, withdrawalStrategy: 'fixed', variableRatesEnabled: false });
+            React.useEffect(() => { seen.push(state); }, [state]);
+            return <InputForm inputs={state} setInputs={setState} t={t} language={language} results={results} activeView="parameters" setActiveView={noop} />;
+        };
+        await renderSettled(<Harness />);
+
+        const toggle = screen.getByRole('switch', { name: translations.he.variableRates });
+        expect(toggle.getAttribute('aria-checked')).toBe('false');
+
+        await act(async () => { toggle.click(); });
+        expect(latest().variableRatesEnabled).toBe(true);
+        expect(latest().withdrawalStrategy).toBe('fixed');
+
+        // Choosing another strategy keeps variable rates on
+        await act(async () => { screen.getByRole('button', { name: translations.he.withdrawalGuardrails }).click(); });
+        expect(latest().withdrawalStrategy).toBe('guardrails');
+        expect(latest().variableRatesEnabled).toBe(true);
+        expect(screen.getByRole('switch', { name: translations.he.variableRates }).getAttribute('aria-checked')).toBe('true');
+
+        await act(async () => { screen.getByRole('switch', { name: translations.he.variableRates }).click(); });
+        expect(latest().variableRatesEnabled).toBe(false);
+        expect(latest().withdrawalStrategy).toBe('guardrails');
     });
 
     it('PensionIncomeModal', async () => {

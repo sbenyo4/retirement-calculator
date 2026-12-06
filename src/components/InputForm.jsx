@@ -7,7 +7,7 @@ import { calculateAgeFromDate, getProjectedYear as getProjectedYearUtil } from '
 import { generateBalancedVariableRates, computeAverageRate } from '../utils/variableRatesUtils';
 import { SIMULATION_TYPES } from '../utils/simulation-calculator';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
-import { Calculator, Sparkles, Split, Dices, Cpu, Server, Bot, Eye, Settings, X, Check, Calendar, TrendingUp, TrendingDown, Coins, BarChart3, Landmark, PiggyBank, Wallet, Activity, Layers, ShieldCheck, Gem, Target, ClipboardList, PlusCircle, Clock, SlidersHorizontal } from 'lucide-react';
+import { Calculator, Sparkles, Split, Dices, Cpu, Server, Bot, Eye, Settings, X, Check, Calendar, TrendingUp, TrendingDown, Coins, BarChart3, Landmark, PiggyBank, Wallet, Activity, Layers, ShieldCheck, Gem, Target, ClipboardList, PlusCircle, Clock, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
 import { LocalizedDateInput } from './common/LocalizedDateInput';
 import LifeEventsManager from './LifeEventsManager';
@@ -256,6 +256,11 @@ export default function InputForm({
         typeof inputs.yearlyIncomeOverrides === 'object' &&
         Object.keys(inputs.yearlyIncomeOverrides).length > 0
     ), [inputs.yearlyIncomeOverrides]);
+    const hasParkedIncomeOverrides = Boolean(
+        inputs.yearlyIncomeOverridesParked &&
+        typeof inputs.yearlyIncomeOverridesParked === 'object' &&
+        Object.keys(inputs.yearlyIncomeOverridesParked).length > 0
+    );
     const averageYearlyIncomeOverride = useMemo(() => {
         if (!hasIncomeOverrides) return null;
         const from = Number.isFinite(startYear) ? startYear : currentYear;
@@ -844,27 +849,39 @@ export default function InputForm({
                                 value={
                                     goalSeekWithdrawal != null || (hasIncomeOverrides && averageYearlyIncomeOverride != null)
                                         ? ''
-                                        : (!inputs.variableRatesEnabled && (
-                                            inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FOUR_PERCENT ||
+                                        : (inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FOUR_PERCENT ||
                                             inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.PERCENTAGE ||
                                             inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY ||
                                             inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.VPW ||
-                                            inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.CAPE))
+                                            inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.CAPE)
                                             ? Math.round(netWithdrawal || 0)
                                             : inputs.monthlyNetIncomeDesired
                                 }
                                 onChange={handleChange}
                                 prefix={(goalSeekWithdrawal != null || (hasIncomeOverrides && averageYearlyIncomeOverride != null)) ? null : currency}
+                                prefixAction={!hasIncomeOverrides && goalSeekWithdrawal == null && hasParkedIncomeOverrides ? (() => {
+                                    const restoreLabel = language === 'he' ? 'החזרת ההכנסה המשתנה לפי שנה' : 'Restore the per-year income';
+                                    return (
+                                        <button
+                                            type="button"
+                                            onClick={() => setInputs(prev => ({ ...prev, yearlyIncomeOverrides: prev.yearlyIncomeOverridesParked || {}, yearlyIncomeOverridesParked: {} }))}
+                                            title={restoreLabel}
+                                            aria-label={restoreLabel}
+                                            className={`p-0.5 rounded transition-colors ${isLight ? 'text-blue-500 hover:text-blue-700 hover:bg-blue-50' : 'text-blue-400 hover:text-blue-200 hover:bg-white/10'}`}
+                                        >
+                                            <Undo2 size={12} />
+                                        </button>
+                                    );
+                                })() : null}
                                 icon={<Wallet size={14} className="text-green-400" />}
                                 extraLabel={grossWithdrawal ? `(${t('gross')}: ${formatCurrency(grossWithdrawal)})` : null}
                                 disabled={
                                     goalSeekWithdrawal != null ||
-                                    (!inputs.variableRatesEnabled && (
-                                        inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FOUR_PERCENT ||
-                                        inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.PERCENTAGE ||
-                                        inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY ||
-                                        inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.VPW ||
-                                        inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.CAPE))
+                                    inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FOUR_PERCENT ||
+                                    inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.PERCENTAGE ||
+                                    inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY ||
+                                    inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.VPW ||
+                                    inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.CAPE
                                 }
                                 richContent={goalSeekWithdrawal != null ? (
                                     <bdi className={`text-xs font-medium ${isLight ? 'text-gray-900' : 'text-white'}`}>
@@ -872,16 +889,24 @@ export default function InputForm({
                                     </bdi>
                                 ) : (hasIncomeOverrides && averageYearlyIncomeOverride != null ? (() => {
                                     const desired = parseFloat(inputs.monthlyNetIncomeDesired) || 0;
-                                    const diff = averageYearlyIncomeOverride - desired;
-                                    const isPositive = diff >= 0;
+                                    const resetLabel = language === 'he'
+                                        ? `חזרה להכנסה קבועה ${formatCurrency(desired)} (ההכנסה המשתנה נשמרת ואפשר להחזיר אותה)`
+                                        : `Back to a fixed income of ${formatCurrency(desired)} (the per-year income is kept and can be restored)`;
                                     return (
-                                        <div className="flex items-center gap-1 w-full text-xs truncate" style={{ direction: language === 'he' ? 'rtl' : 'ltr' }}>
-                                            <span className={isLight ? 'text-gray-900' : 'text-white'}>{formatCurrency(averageYearlyIncomeOverride)}</span>
+                                        <div className="flex items-center gap-1 w-full text-xs" style={{ direction: language === 'he' ? 'rtl' : 'ltr' }}>
+                                            <span className={`truncate ${isLight ? 'text-gray-900' : 'text-white'}`}>{formatCurrency(averageYearlyIncomeOverride)}</span>
                                             <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>{language === 'he' ? '←' : '→'}</span>
-                                            <span className={isLight ? 'text-gray-400' : 'text-gray-500'}>{formatCurrency(desired)}</span>
-                                            <span className={`font-medium ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
-                                                ({isPositive ? '+' : ''}{formatCurrency(diff)})
-                                            </span>
+                                            <span className={`truncate ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>{formatCurrency(desired)}</span>
+                                            {/* Clear the per-year income and return to the fixed desired income */}
+                                            <button
+                                                type="button"
+                                                onClick={() => setInputs(prev => ({ ...prev, yearlyIncomeOverridesParked: prev.yearlyIncomeOverrides || {}, yearlyIncomeOverrides: {} }))}
+                                                title={resetLabel}
+                                                aria-label={resetLabel}
+                                                className={`pointer-events-auto ms-auto shrink-0 -me-1 p-0.5 rounded transition-colors ${isLight ? 'text-gray-400 hover:text-red-600 hover:bg-red-50' : 'text-gray-500 hover:text-red-300 hover:bg-white/10'}`}
+                                            >
+                                                <X size={12} />
+                                            </button>
                                         </div>
                                     );
                                 })() : null)}
@@ -1094,6 +1119,23 @@ export default function InputForm({
                             <div className="flex items-center gap-1 mb-1">
                                 <PiggyBank size={14} className={isLight ? 'text-emerald-600' : 'text-emerald-400'} />
                                 <label className={`text-xs font-medium ${headerLabelClass}`}>{t('withdrawalStrategy')}</label>
+                                {/* Variable rates: independent of the withdrawal strategy (any strategy can run on per-year rates) */}
+                                <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={!!inputs.variableRatesEnabled}
+                                    onClick={() => setInputs(prev => ({ ...prev, variableRatesEnabled: !prev.variableRatesEnabled }))}
+                                    title={t('variableRatesDesc')}
+                                    className={`ms-auto inline-flex items-center gap-1.5 h-4 text-[10px] md:text-xs font-medium leading-none transition-colors ${inputs.variableRatesEnabled
+                                        ? (isLight ? 'text-blue-700' : 'text-blue-300')
+                                        : (isLight ? 'text-slate-500 hover:text-slate-700' : 'text-gray-400 hover:text-gray-200')
+                                        }`}
+                                >
+                                    {t ? t('variableRates') : 'Variable Rates'}
+                                    <span className={`relative inline-block w-6 h-3.5 rounded-full transition-colors ${inputs.variableRatesEnabled ? 'bg-blue-600' : (isLight ? 'bg-slate-300' : 'bg-white/15')}`}>
+                                        <span className={`absolute top-0.5 w-2.5 h-2.5 rounded-full bg-white shadow transition-all ${inputs.variableRatesEnabled ? 'start-3' : 'start-0.5'}`} />
+                                    </span>
+                                </button>
                             </div>
                             <div className="grid grid-cols-3 gap-1">
                                 {[
@@ -1113,8 +1155,8 @@ export default function InputForm({
                                     <button
                                         key={strategy.id}
                                         title={strategy.desc}
-                                        onClick={() => setInputs(prev => ({ ...prev, withdrawalStrategy: strategy.id, variableRatesEnabled: false }))}
-                                        className={`px-2 py-1.5 rounded-lg text-[10px] md:text-xs font-medium transition-all ${!inputs.variableRatesEnabled && (inputs.withdrawalStrategy || WITHDRAWAL_STRATEGIES.FIXED) === strategy.id
+                                        onClick={() => setInputs(prev => ({ ...prev, withdrawalStrategy: strategy.id }))}
+                                        className={`px-2 py-1.5 rounded-lg text-[10px] md:text-xs font-medium transition-all ${(inputs.withdrawalStrategy || WITHDRAWAL_STRATEGIES.FIXED) === strategy.id
                                             ? 'bg-emerald-600 text-white shadow-md'
                                             : (isLight ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-white/5 text-gray-400 hover:bg-white/10')
                                             }`}
@@ -1122,17 +1164,6 @@ export default function InputForm({
                                         {strategy.label}
                                     </button>
                                 ))}
-                                {/* Variable Rates Trigger (In Grid) */}
-                                <button
-                                    onClick={() => setInputs(prev => ({ ...prev, variableRatesEnabled: true, withdrawalStrategy: WITHDRAWAL_STRATEGIES.FIXED }))}
-                                    title={t('variableRatesDesc')}
-                                    className={`px-2 py-1.5 rounded-lg text-[10px] md:text-xs font-medium transition-all ${inputs.variableRatesEnabled
-                                        ? 'bg-blue-600 text-white shadow-md'
-                                        : (isLight ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-white/5 text-gray-400 hover:bg-white/10')
-                                        }`}
-                                >
-                                    {t ? t('variableRates') : 'Variable Rates'}
-                                </button>
                             </div>
                             <p className={`text-[10px] px-1 ${labelClass}`}>
                                 {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FOUR_PERCENT && t('withdrawalFourPercentDesc')}
@@ -1144,13 +1175,12 @@ export default function InputForm({
                                 {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.CAPE && (
                                     <>{t('withdrawalCapeDesc')}{capeRatio ? ` — CAPE: ${Number(capeRatio).toFixed(1)}${capeIsLive ? '' : ' (est.)'} → ${(Math.max(0.025, 0.5 / capeRatio + 0.015) * 100).toFixed(1)}%/yr` : ''}</>
                                 )}
-                                {inputs.variableRatesEnabled && t('variableRatesDesc')}
-                                {!inputs.variableRatesEnabled && (!inputs.withdrawalStrategy || inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FIXED) && t('withdrawalFixedDesc')}
+                                {(!inputs.withdrawalStrategy || inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.FIXED) && t('withdrawalFixedDesc')}
                             </p>
 
 
-                            {/* Percentage Rate Input (only for percentage strategy, hidden when variable rates active) */}
-                            {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.PERCENTAGE && !inputs.variableRatesEnabled && (
+                            {/* Percentage Rate Input (only for percentage strategy) */}
+                            {inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.PERCENTAGE && (
                                 <InputGroup language={language}
                                     label={t('withdrawalPercentageRate')}
                                     name="withdrawalPercentage"
@@ -1421,7 +1451,7 @@ export default function InputForm({
             );
 }
 
-            function InputGroup({label, name, value, onChange, icon, prefix, type = "text", extraLabel, extraContent, titleActions, disabled = false, error, disabledStyle = false, language, endAction, richContent}) {
+            function InputGroup({label, name, value, onChange, icon, prefix, prefixAction, type = "text", extraLabel, extraContent, titleActions, disabled = false, error, disabledStyle = false, language, endAction, richContent}) {
     const {theme} = useTheme();
             const isLight = theme === 'light';
 
@@ -1447,6 +1477,11 @@ export default function InputForm({
                         {prefix && (
                             <span className={`absolute left-2 top-1/2 -translate-y-1/2 text-xs ${disabled ? 'text-gray-500' : 'text-gray-400'}`}>
                                 {prefix}
+                            </span>
+                        )}
+                        {prefixAction && (
+                            <span className="absolute left-5 top-1/2 -translate-y-1/2 z-10 flex">
+                                {prefixAction}
                             </span>
                         )}
                         {type === 'date' ? (
@@ -1478,7 +1513,7 @@ export default function InputForm({
                             disabled={disabled}
                             autoComplete="off"
                             dir={language === 'he' ? 'rtl' : 'ltr'}
-                            className={`w-full rounded-lg py-1 px-2 text-xs transition-all ${prefix ? 'pl-5' : ''} ${extraContent ? (language === 'he' ? '' : 'pr-16') : ''} ${error
+                            className={`w-full rounded-lg py-1 px-2 text-xs transition-all ${prefixAction ? 'pl-10' : (prefix ? 'pl-5' : '')} ${extraContent ? (language === 'he' ? '' : 'pr-16') : ''} ${error
                                 ? 'border-red-500 focus:ring-red-500'
                                 : ''
                                 } ${disabled

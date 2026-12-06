@@ -184,6 +184,17 @@ export const normalizeInputs = (data) => {
         normalized.yearlyIncomeOverrides = {};
     }
 
+    // 9. Switched-off per-year income (restorable from the income field): keep positive per-year amounts.
+    const parked = {};
+    if (normalized.yearlyIncomeOverridesParked && typeof normalized.yearlyIncomeOverridesParked === 'object') {
+        Object.entries(normalized.yearlyIncomeOverridesParked).forEach(([year, amount]) => {
+            const parsedYear = parseInt(year);
+            const parsedAmount = parseFloat(amount);
+            if (parsedYear > 0 && !isNaN(parsedAmount) && parsedAmount > 0) parked[parsedYear] = parsedAmount;
+        });
+    }
+    normalized.yearlyIncomeOverridesParked = parked;
+
     return normalized;
 };
 

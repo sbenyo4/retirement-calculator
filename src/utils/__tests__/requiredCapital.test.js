@@ -99,9 +99,9 @@ describe('interest-only capital at the weighted bucket return', () => {
         const r = calculateRetirementProjection(inputs);
         const safeShare = 500000 / r.balanceAtRetirement;
         const expected = 14000 / (safeShare * netYield(3, 0.15) + (1 - safeShare) * netYield(6, 0.25));
-        expect(r.requiredCapitalForPerpetuityWeighted).toBeCloseTo(expected, 4);
-        // The conservative figure (safe rate only) is higher
-        expect(r.requiredCapitalForPerpetuity).toBeGreaterThan(r.requiredCapitalForPerpetuityWeighted);
+        expect(r.requiredCapitalForPerpetuity).toBeCloseTo(expected, 4);
+        // "Needed today" is derived from the same weighted figure (retiring today, so equal)
+        expect(r.pvOfCapitalPreservation).toBeCloseTo(r.requiredCapitalForPerpetuity, 4);
     });
 
     it('uses the average of per-year surplus rates over the retirement months', () => {
@@ -118,10 +118,10 @@ describe('interest-only capital at the weighted bucket return', () => {
             factor *= Math.pow(1 + surplusVariableRates[y] / 100, 1 / 12);
         }
         const avgAnnual = (Math.pow(factor, 12 / 144) - 1) * 100;
-        expect(r.requiredCapitalForPerpetuityWeighted).toBeCloseTo(14000 / netYield(avgAnnual, 0.25), 2);
+        expect(r.requiredCapitalForPerpetuity).toBeCloseTo(14000 / netYield(avgAnnual, 0.25), 2);
     });
 
-    it('is not provided without buckets', () => {
-        expect(calculateRetirementProjection(base).requiredCapitalForPerpetuityWeighted).toBeNull();
+    it('without buckets uses the portfolio rate', () => {
+        expect(calculateRetirementProjection(base).requiredCapitalForPerpetuity).toBeCloseTo(14000 / netYield(6, 0.25), 2);
     });
 });
