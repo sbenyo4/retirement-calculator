@@ -889,6 +889,72 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
         }
     }), [formatCurrency, isLight, language, retirementMarkerIndex, showStrategyComparison, inputs?.retirementStartAge, activeResults?.history, activeResults?.balanceAtRetirement]);
 
+    // Break-even fixes when the plan depletes / ends at 0:
+    // 1) Minimum monthly contribution to end with a positive balance
+    // 2) Maximum sustainable monthly withdrawal to end with a positive balance
+    const breakEvenFix = useMemo(() => {
+        if (!activeResults || isCompareMode) return null;
+        const depleted = !isPlanFunded(activeResults) || (activeResults.balanceAtEnd ?? 0) <= 0;
+        if (!depleted || !inputs) return null;
+
+        const isBalanced = (modInputs) => {
+            try {
+                const res = calculateRetirementProjection(modInputs);
+                return Boolean(res && !res.ranOutAtAge && (res.balanceAtEnd ?? 0) > 0);
+            } catch {
+                return false;
+            }
+        };
+
+        const currentAge = parseFloat(inputs.currentAge) || 0;
+        const retStartAge = parseFloat(inputs.retirementStartAge) || 0;
+        const currentContrib = Math.max(0, parseFloat(inputs.monthlyContribution) || 0);
+        const currentDesired = Math.max(0, parseFloat(inputs.monthlyNetIncomeDesired) || 0);
+
+        let minContribution = null;
+        if (retStartAge > currentAge + 0.05) {
+            let lo = currentContrib;
+            let hi = Math.max(currentContrib * 2, 10000);
+            while (!isBalanced({ ...inputs, monthlyContribution: hi }) && hi < 500000) {
+                hi *= 2;
+            }
+            if (isBalanced({ ...inputs, monthlyContribution: hi })) {
+                for (let i = 0; i < 16; i++) {
+                    const mid = (lo + hi) / 2;
+                    if (isBalanced({ ...inputs, monthlyContribution: mid })) hi = mid;
+                    else lo = mid;
+                }
+                minContribution = Math.ceil(hi / 50) * 50;
+            }
+        }
+
+        let balancedWithdrawal = null;
+        if (currentDesired > 0) {
+            const testWithdraw = (m) => isBalanced({
+                ...applyChartScenarioInput(inputs, 'monthlyNetIncomeDesired', m),
+                withdrawalStrategy: 'fixed',
+            });
+            if (testWithdraw(1)) {
+                let lo = 1;
+                let hi = currentDesired;
+                for (let i = 0; i < 16; i++) {
+                    const mid = (lo + hi) / 2;
+                    if (testWithdraw(mid)) lo = mid;
+                    else hi = mid;
+                }
+                balancedWithdrawal = Math.floor(lo / 50) * 50;
+            }
+        }
+
+        if (minContribution === null && balancedWithdrawal === null) return null;
+        return {
+            minContribution,
+            contribDelta: minContribution !== null ? Math.max(0, minContribution - currentContrib) : null,
+            balancedWithdrawal,
+            withdrawalDelta: balancedWithdrawal !== null ? Math.max(0, currentDesired - balancedWithdrawal) : null,
+        };
+    }, [activeResults, isCompareMode, inputs]);
+
     // NOW we can have early returns (after all hooks are called)
     // Loading State
     if (showAiLoadingSpinner) {
@@ -1586,7 +1652,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                 value={formatCurrency(Math.abs(surplus))}
                                 subtext={surplus < 0 ? t('capitalNeeded') : null}
                                 color={surplus >= 0 ? "text-green-400" : "text-red-400"}
-                                extraContent={(surplus < 0 || activeResults.monthlyBreakEven) && (
+                                extraContent={(surplus < 0 || activeResults.monthlyBreakEven || breakEvenFix) && (
                                     <>
                                         {surplus < 0 && !activeResults.monthlyBreakEven && (
                                             <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
@@ -1607,6 +1673,40 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                             isLight={isLight}
                                             formatCurrency={formatCurrency}
                                         />
+                                        {breakEvenFix && (
+                                            <div className={`mt-1.5 pt-1.5 border-t space-y-1 text-xs tabular-nums ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+                                                {breakEvenFix.minContribution !== null && (
+                                                    <div className="flex items-baseline justify-between gap-1.5 flex-wrap">
+                                                        <span className={`font-medium ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`}>
+                                                            {language === 'he' ? 'הפקדה מינ׳ לאיזון:' : 'Min contrib. to balance:'}
+                                                        </span>
+                                                        <span className={`font-bold ${isLight ? 'text-cyan-800' : 'text-cyan-200'}`}>
+                                                            <bdi>{formatCurrency(breakEvenFix.minContribution)}</bdi>
+                                                            {breakEvenFix.contribDelta > 0 && (
+                                                                <span className={`text-[10px] font-normal ms-1 ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                                                    (+<bdi>{formatCurrency(breakEvenFix.contribDelta)}</bdi>)
+                                                                </span>
+                                                            )}
+                                                        </span>
+                                                    </div>
+                                                )}
+                                                {breakEvenFix.balancedWithdrawal !== null && (
+                                                    <div className="flex items-baseline justify-between gap-1.5 flex-wrap">
+                                                        <span className={`font-medium ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
+                                                            {language === 'he' ? 'משיכה מקס׳ לאיזון:' : 'Max balanced draw:'}
+                                                        </span>
+                                                        <span className={`font-bold ${isLight ? 'text-amber-800' : 'text-amber-200'}`}>
+                                                            <bdi>{formatCurrency(breakEvenFix.balancedWithdrawal)}</bdi>
+                                                            {breakEvenFix.withdrawalDelta > 0 && (
+                                                                <span className={`text-[10px] font-normal ms-1 ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                                                    (-<bdi>{formatCurrency(breakEvenFix.withdrawalDelta)}</bdi>)
+                                                                </span>
+                                                            )}
+                                                        </span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
                                     </>
                                 )}
                             />
