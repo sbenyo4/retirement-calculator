@@ -215,24 +215,34 @@ export function computeTopSensitivityDrivers(inputs, baselineEndBalance) {
             ? evalEnd({ retirementStartAge: Math.round((retStart - earlierDelta) * 10) / 10 }) - baselineEndBalance
             : 0;
         const symmetric = Math.abs(earlierDelta - 1) < 0.05;
+        // Less than a year left: the "earlier" side is only the remaining months, so say so
+        const earlierMonths = Math.round(earlierDelta * 12);
         drivers.push({
             id: 'retAge',
-            he: symmetric ? 'גיל פרישה (±שנה)' : 'עוד שנת עבודה (+1 ש׳)',
-            en: symmetric ? 'Retirement age (±1 yr)' : 'One More Year (+1 yr)',
+            he: symmetric
+                ? 'גיל פרישה (±שנה)'
+                : hasEarlier ? `גיל פרישה (+שנה / −${earlierMonths} ח׳)` : 'עוד שנת עבודה (+1 ש׳)',
+            en: symmetric
+                ? 'Retirement age (±1 yr)'
+                : hasEarlier ? `Retirement age (+1 yr / −${earlierMonths} mo)` : 'One More Year (+1 yr)',
             upside: up,
             downside: down,
             spread: Math.abs(up) + Math.abs(down),
         });
     }
 
-    // 4. Inflation (±0.5%)
+    // 4. Inflation (±0.5%). Inflation is not lowered below 0, so at 0% (returns entered in real
+    // terms) only the +0.5% side exists — the label says so instead of showing a "+0" side.
     {
-        const up = evalEnd({ inflationRate: Math.max(0, infRate - 0.5) }) - baselineEndBalance;
+        const lower = Math.max(0, infRate - 0.5);
+        const lowerBy = Math.round((infRate - lower) * 100) / 100;
+        const up = lowerBy > 0 ? evalEnd({ inflationRate: lower }) - baselineEndBalance : 0;
         const down = evalEnd({ inflationRate: infRate + 0.5 }) - baselineEndBalance;
+        const sideLabel = lowerBy >= 0.5 ? '±0.5%' : lowerBy > 0 ? `+0.5% / −${lowerBy}%` : '+0.5%';
         drivers.push({
             id: 'inflation',
-            he: 'אינפלציה (±0.5%)',
-            en: 'Inflation (±0.5%)',
+            he: `אינפלציה (${sideLabel})`,
+            en: `Inflation (${sideLabel})`,
             upside: up,
             downside: down,
             spread: Math.abs(up) + Math.abs(down),
@@ -254,9 +264,12 @@ export function computeTopSensitivityDrivers(inputs, baselineEndBalance) {
         });
     }
 
+    // Most influential first: the largest single-direction change (what the longest bar shows),
+    // then the total range as a tie-breaker.
     return drivers
+        .map((d) => ({ ...d, impact: Math.max(Math.abs(d.upside), Math.abs(d.downside)) }))
         .filter((d) => d.spread > 100)
-        .sort((a, b) => b.spread - a.spread);
+        .sort((a, b) => (b.impact - a.impact) || (b.spread - a.spread));
 }
 
 /**

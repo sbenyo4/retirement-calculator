@@ -4,10 +4,9 @@ import { useTheme } from '../contexts/ThemeContext';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { applyChartScenarioInput } from '../utils/chartScenarioInputs';
 import { applyResolvedWithdrawalTarget } from '../utils/calculators/goalSeek';
-import { getProjectedYear, getMonthsBetweenAges } from '../utils/dateUtils';
-import { getCalendarYearForMonth, isPlanFunded } from '../utils/calculators/helpers';
-import { rebalanceRatesToTarget } from '../utils/variableRatesUtils';
-import { computeSafeBucketEndBalanceRange } from '../utils/safeBucketRecommendation';
+import { getProjectedYear } from '../utils/dateUtils';
+import { isPlanFunded } from '../utils/calculators/helpers';
+import { computeEndBalanceRange, getAvailableEndBalanceRangeModes, readSavedEndBalanceRangeMode, saveEndBalanceRangeMode, getDisplayedRangeMin } from '../utils/endBalanceRange';
 import { mergeGlobalPensionFields } from '../utils/pensionFields';
 import { AmortizationTable, AmortizationTableButton, AmortizationTableModal } from './AmortizationTable';
 import { SensitivityRangeChart, SensitivityRangeButton, SensitivityRangeModal } from './SensitivityRangeChart';
@@ -155,23 +154,13 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
 
     // Persisted toggle for End-Balance Range display:
     // 'custom' = reordered user variable rates | 'market' = realistic market volatility at same avg rate | 'bucket' = Safe Bucket 0..Max range
-    const [endBalanceRangeMode, setEndBalanceRangeMode] = useState(() => {
-        try {
-            const saved = localStorage.getItem('rc_endBalanceRangeMode');
-            return ['custom', 'market', 'bucket'].includes(saved) ? saved : 'custom';
-        } catch {
-            return 'custom';
-        }
-    });
+    const [endBalanceRangeMode, setEndBalanceRangeMode] = useState(readSavedEndBalanceRangeMode);
     const hasCustomVariableRates = Boolean(inputs?.variableRatesEnabled);
     const hasBucketsEnabled = Boolean(inputs?.enableBuckets);
-    const availableRangeModes = useMemo(() => {
-        const modes = [];
-        if (hasCustomVariableRates) modes.push('custom');
-        modes.push('market');
-        if (hasBucketsEnabled) modes.push('bucket');
-        return modes;
-    }, [hasCustomVariableRates, hasBucketsEnabled]);
+    const availableRangeModes = useMemo(
+        () => getAvailableEndBalanceRangeModes({ variableRatesEnabled: hasCustomVariableRates, enableBuckets: hasBucketsEnabled }),
+        [hasCustomVariableRates, hasBucketsEnabled]
+    );
     const effectiveRangeMode = availableRangeModes.includes(endBalanceRangeMode)
         ? endBalanceRangeMode
         : availableRangeModes[0];
@@ -179,7 +168,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
         setEndBalanceRangeMode((prev) => {
             const cur = availableRangeModes.includes(prev) ? prev : availableRangeModes[0];
             const next = availableRangeModes[(availableRangeModes.indexOf(cur) + 1) % availableRangeModes.length];
-            try { localStorage.setItem('rc_endBalanceRangeMode', next); } catch { /* ignore */ }
+            saveEndBalanceRangeMode(next);
             return next;
         });
     }, [availableRangeModes]);
@@ -615,166 +604,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     const variableRatesBounds = useMemo(() => {
         if (activeTab !== 'numerical' || isCompareMode || activeResults?.simulationRange) return null;
         // Range must be built around the same base as the displayed (possibly goal-seek resolved) projection
-        const inputs = analysisInputs;
-
-        if (effectiveRangeMode === 'bucket') {
-            const bucketRange = computeSafeBucketEndBalanceRange({ inputs, activeResults });
-            if (!bucketRange) return null;
-            return {
-                mode: 'bucket',
-                ...bucketRange,
-            };
-        }
-
-        const now = new Date();
-        const startYear = now.getFullYear();
-        const startMonth = now.getMonth() + 1;
-        const monthsToRetirement = Math.max(0, getMonthsBetweenAges(inputs.currentAge, inputs.retirementStartAge) || 0);
-        const monthsInRetirement = Math.max(0, getMonthsBetweenAges(inputs.retirementStartAge, inputs.retirementEndAge) || 0);
-        if (monthsInRetirement <= 0) return null;
-
-        const getYearMonthCounts = (fromIdx, toIdx) => {
-            const counts = new Map();
-            for (let m = fromIdx; m <= toIdx; m++) {
-                const y = getCalendarYearForMonth(m, startYear, startMonth);
-                counts.set(y, (counts.get(y) || 0) + 1);
-            }
-            return counts;
-        };
-
-        const computeWeightedAvg = (vrMap, yearCounts, fallbackRate) => {
-            const years = Array.from(yearCounts.keys());
-            const weights = years.map(y => yearCounts.get(y));
-            const totalMonths = weights.reduce((s, w) => s + w, 0);
-            if (totalMonths === 0) return parseFloat(fallbackRate) || 0;
-            const rates = years.map(y => {
-                const v = vrMap ? parseFloat(vrMap[y]) : NaN;
-                return !isNaN(v) ? v : (parseFloat(fallbackRate) || 0);
-            });
-            return rates.reduce((s, r, i) => s + r * weights[i], 0) / totalMonths;
-        };
-
-        // Sort the exact simulated years' rates best-first or worst-first AND rebalance back
-        // to the exact same time-weighted average, so the bounds reflect pure Sequence-of-Returns
-        // Risk without distorting the average when rates swap between full and partial years.
-        const buildSortedMap = (vrMap, yearCounts, fallbackRate, isBest) => {
-            if (!vrMap || Object.keys(vrMap).length === 0 || yearCounts.size === 0) return null;
-            const years = Array.from(yearCounts.keys());
-            const weights = years.map(y => yearCounts.get(y));
-            const totalMonths = weights.reduce((s, w) => s + w, 0);
-            if (totalMonths === 0) return null;
-
-            const rates = years.map(y => {
-                const v = parseFloat(vrMap[y]);
-                return !isNaN(v) ? v : (parseFloat(fallbackRate) || 0);
-            });
-            const weightedAvg = rates.reduce((s, r, i) => s + r * weights[i], 0) / totalMonths;
-
-            const sortedRates = [...rates].sort((a, b) => isBest ? b - a : a - b);
-            const rawMap = {};
-            years.forEach((y, i) => { rawMap[y] = sortedRates[i]; });
-            return rebalanceRatesToTarget(years, rawMap, weightedAvg, weights);
-        };
-
-        // Build a realistic market-volatility ramp (±18% around target avg, clamped [-30%, +35%])
-        // rebalanced to the EXACT same time-weighted average (e.g., bad 6% vs ideal 6%).
-        const buildMarketRampMap = (yearCounts, targetAvg, isBest) => {
-            if (yearCounts.size === 0) return null;
-            const years = Array.from(yearCounts.keys());
-            const weights = years.map(y => yearCounts.get(y));
-            const n = years.length;
-            const spread = 18;
-            const rawMap = {};
-            years.forEach((y, i) => {
-                const tPos = n > 1 ? (i / (n - 1)) : 0.5; // 0 (start) -> 1 (end)
-                const offset = isBest ? spread * (1 - 2 * tPos) : spread * (2 * tPos - 1);
-                rawMap[y] = Math.max(-30, Math.min(35, targetAvg + offset));
-            });
-            return rebalanceRatesToTarget(years, rawMap, targetAvg, weights);
-        };
-
-        try {
-            const accumCounts = getYearMonthCounts(1, monthsToRetirement);
-            const retCounts = getYearMonthCounts(monthsToRetirement + 1, monthsToRetirement + monthsInRetirement);
-            const allCounts = getYearMonthCounts(1, monthsToRetirement + monthsInRetirement);
-
-            if (effectiveRangeMode === 'market') {
-                // Pure market-sequence benchmark at the user's target base rate (e.g. 6%):
-                // Uses flat base rates for accumulation & safe bucket so re-rolling random
-                // variableRates for the same 6% target NEVER jitters the market range.
-                const targetRetRate = inputs.enableBuckets
-                    ? (parseFloat(inputs.bucketSurplusRate) || 0)
-                    : (parseFloat(inputs.annualReturnRate) || 0);
-
-                const buildMarketScenario = (isBest) => {
-                    const ramp = buildMarketRampMap(retCounts, targetRetRate, isBest);
-                    if (!ramp) return null;
-                    if (inputs.enableBuckets) {
-                        return calculateRetirementProjection({
-                            ...inputs,
-                            variableRatesEnabled: true,
-                            variableRates: {},
-                            safeVariableRates: {},
-                            surplusVariableRates: ramp,
-                        }).balanceAtEnd || 0;
-                    }
-                    return calculateRetirementProjection({
-                        ...inputs,
-                        variableRatesEnabled: true,
-                        variableRates: ramp,
-                    }).balanceAtEnd || 0;
-                };
-
-                const rawMax = buildMarketScenario(true);
-                const rawMin = buildMarketScenario(false);
-                if (rawMax === null || rawMin === null) return null;
-                return {
-                    mode: 'market',
-                    minBal: Math.min(rawMin, rawMax),
-                    maxBal: Math.max(rawMin, rawMax),
-                    avgRate: targetRetRate,
-                };
-            }
-
-            // Mode 'custom': reorder the user's own variable rates
-            const buildCustomScenario = (isBest) => {
-                const overrides = {};
-                if (inputs.enableBuckets) {
-                    if (inputs.variableRates && Object.keys(inputs.variableRates).length > 0 && accumCounts.size > 0) {
-                        const m = buildSortedMap(inputs.variableRates, accumCounts, inputs.annualReturnRate, isBest);
-                        if (m) overrides.variableRates = m;
-                    }
-                    if (inputs.safeVariableRates && Object.keys(inputs.safeVariableRates).length > 0 && retCounts.size > 0) {
-                        const m = buildSortedMap(inputs.safeVariableRates, retCounts, inputs.bucketSafeRate, isBest);
-                        if (m) overrides.safeVariableRates = m;
-                    }
-                    if (inputs.surplusVariableRates && Object.keys(inputs.surplusVariableRates).length > 0 && retCounts.size > 0) {
-                        const m = buildSortedMap(inputs.surplusVariableRates, retCounts, inputs.bucketSurplusRate, isBest);
-                        if (m) overrides.surplusVariableRates = m;
-                    }
-                    if (Object.keys(overrides).length === 0) return null;
-                } else {
-                    if (!inputs.variableRates || Object.keys(inputs.variableRates).length === 0 || allCounts.size === 0) return null;
-                    const m = buildSortedMap(inputs.variableRates, allCounts, inputs.annualReturnRate, isBest);
-                    if (!m) return null;
-                    overrides.variableRates = m;
-                }
-                return calculateRetirementProjection({ ...inputs, ...overrides }).balanceAtEnd || 0;
-            };
-
-            const rawMax = buildCustomScenario(true);
-            const rawMin = buildCustomScenario(false);
-            if (rawMax === null || rawMin === null) return null;
-            const avgRate = inputs.enableBuckets
-                ? computeWeightedAvg(inputs.surplusVariableRates, retCounts, inputs.bucketSurplusRate)
-                : computeWeightedAvg(inputs.variableRates, retCounts, inputs.annualReturnRate);
-            return {
-                mode: 'custom',
-                minBal: Math.min(rawMin, rawMax),
-                maxBal: Math.max(rawMin, rawMax),
-                avgRate,
-            };
-        } catch { return null; }
+        return computeEndBalanceRange({ inputs: analysisInputs, activeResults, mode: effectiveRangeMode });
     }, [analysisInputs, activeTab, isCompareMode, activeResults, effectiveRangeMode]);
 
     const sensitivitySourceName = useMemo(() => {
@@ -1191,9 +1021,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                         const isMarketMode = variableRatesBounds.mode === 'market';
                                         const isBucketMode = variableRatesBounds.mode === 'bucket';
                                         const canCycleModes = availableRangeModes.length > 1;
-                                        const dispMin = isMarketMode
-                                            ? variableRatesBounds.minBal
-                                            : Math.min(variableRatesBounds.minBal, balanceAtEnd ?? variableRatesBounds.minBal);
+                                        const dispMin = getDisplayedRangeMin(variableRatesBounds, balanceAtEnd);
                                         const dispMax = isMarketMode
                                             ? variableRatesBounds.maxBal
                                             : Math.max(variableRatesBounds.maxBal, balanceAtEnd ?? variableRatesBounds.maxBal);

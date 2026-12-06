@@ -34,6 +34,7 @@ import { RetirementIncomeCoverageStatus, RetirementStatusBadge } from './Retirem
 import { isPlanFunded } from '../utils/calculators/helpers.js';
 import { applyResolvedWithdrawalTarget } from '../utils/calculators/goalSeek.js';
 import { getProjectedYear } from '../utils/dateUtils';
+import { computeEndBalanceRange, resolveEndBalanceRangeMode, getDisplayedRangeMin } from '../utils/endBalanceRange';
 import { useSummaryAnalytics } from '../hooks/useSummaryAnalytics';
 import {
     calculateIncomeAtAge,
@@ -622,6 +623,17 @@ export default function RetirementSummaryView({
         [isHe ? 'אסטרטגיה' : 'Strategy', withdrawalStrategyLabel],
     ];
     const endBalance = results?.balanceAtEnd ?? 0;
+    // Lowest end balance of the range shown on the results screen (same mode the user chose there)
+    const endBalanceRange = useMemo(() => {
+        if (!results || results.simulationRange) return null;
+        try {
+            const mode = resolveEndBalanceRangeMode(inputs);
+            return computeEndBalanceRange({ inputs, activeResults: results, mode });
+        } catch {
+            return null;
+        }
+    }, [inputs, results]);
+    const minEndBalance = getDisplayedRangeMin(endBalanceRange, results?.balanceAtEnd);
     const balanceAtRetirement = results?.balanceAtRetirement ?? 0;
     const hasSurplus = isPlanFunded(results);
     const avgNetWithdrawal = Math.round(results?.averageNetWithdrawal ?? results?.initialNetWithdrawal ?? 0);
@@ -906,6 +918,18 @@ export default function RetirementSummaryView({
                     </div>
                     <div className={`text-2xl font-extrabold tabular-nums mt-0.5 ${hasSurplus ? textPrimary : (isLight ? 'text-rose-600' : 'text-rose-400')}`}>
                         {fmt(endBalance)}
+                        {Number.isFinite(minEndBalance) && minEndBalance < endBalance && (
+                            <span
+                                className={`text-xs font-semibold ms-1.5 ${minEndBalance < 0 ? (isLight ? 'text-rose-600' : 'text-rose-400') : (isLight ? 'text-amber-600' : 'text-amber-400')}`}
+                                title={endBalanceRange?.mode === 'bucket'
+                                    ? (isHe ? 'יתרה מינימלית בטווח הדלי הבטוח (כמו במסך התוצאות)' : 'Minimum balance across the safe bucket range (as on the results screen)')
+                                    : endBalanceRange?.mode === 'market'
+                                        ? (isHe ? 'יתרה מינימלית ברצף שוק רע בתחילת הפרישה (כמו במסך התוצאות)' : 'Minimum balance with bad market years early in retirement (as on the results screen)')
+                                        : (isHe ? 'יתרה מינימלית כשהריביות הנמוכות שלך בהתחלה (כמו במסך התוצאות)' : 'Minimum balance with your lowest rates first (as on the results screen)')}
+                            >
+                                ({isHe ? 'מינ׳' : 'min'} {fmtShort(minEndBalance)})
+                            </span>
+                        )}
                     </div>
                     {(() => {
                         const gap = bridgeStats.fundingGap;
@@ -1795,9 +1819,11 @@ export default function RetirementSummaryView({
                                                     <span className={textMuted}>|</span>
                                                 </>
                                             )}
-                                            <span className={isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold'}>
-                                                {fmtSignedShort(d.upside)}
-                                            </span>
+                                            {Math.abs(d.upside) > 50 && (
+                                                <span className={isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold'}>
+                                                    {fmtSignedShort(d.upside)}
+                                                </span>
+                                            )}
                                         </span>
                                     </div>
                                     <div className="grid grid-cols-2 gap-1 h-1.5" dir="ltr">

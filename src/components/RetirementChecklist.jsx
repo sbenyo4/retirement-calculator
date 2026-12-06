@@ -2620,7 +2620,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                             { mode: 'hasNote', icon: MessageSquare, count: hasNoteCount, active: 'bg-amber-600 text-white ring-1 ring-amber-500', inactive: 'text-amber-500 hover:bg-amber-500/30', badge: 'bg-amber-600', tip: txt('Notes', 'הערות') },
                             { mode: 'hasReminder', icon: Bell, count: hasReminderCount, active: 'bg-blue-600 text-white ring-1 ring-blue-500', inactive: 'text-blue-500 hover:bg-blue-500/30', badge: 'bg-blue-600', tip: txt('Reminders', 'תזכורות') },
                             { mode: 'dismissed', icon: EyeOff, count: dismissedCount, active: 'bg-gray-500 text-white ring-1 ring-gray-400', inactive: 'text-gray-400 hover:bg-gray-500/30', badge: 'bg-gray-500', tip: txt('Dismissed', 'נדחו') },
-                        ].map(({ mode, icon: _Icon, count, active, inactive, badge, tip }) => (
+                        ].map(({ mode, icon: Icon, count, active, inactive, badge, tip }) => (
                             <button
                                 key={mode}
                                 onClick={() => { setFilterMode(f => f === mode ? null : mode); setTimingFilter(null); }}

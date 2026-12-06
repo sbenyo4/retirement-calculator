@@ -144,12 +144,25 @@ describe('retirementSummary utilities', () => {
         const base = calculateRetirementProjection(sampleInputs);
         const drivers = computeTopSensitivityDrivers(sampleInputs, base.balanceAtEnd);
         expect(drivers.length).toBeGreaterThanOrEqual(4);
+        // Sorted by the largest single-direction effect
         for (let i = 1; i < drivers.length; i++) {
-            expect(drivers[i - 1].spread).toBeGreaterThanOrEqual(drivers[i].spread);
+            expect(drivers[i - 1].impact).toBeGreaterThanOrEqual(drivers[i].impact);
         }
         // Return rate +1% should increase end balance
         const retDriver = drivers.find((d) => d.id === 'return');
         expect(retDriver.upside).toBeGreaterThan(0);
+    });
+
+    it('labels one-sided drivers honestly (0% inflation, less than a year to retirement)', () => {
+        const inputs = { ...sampleInputs, inflationRate: 0, currentAge: 57.5, retirementStartAge: 58 };
+        const base = calculateRetirementProjection(inputs);
+        const drivers = computeTopSensitivityDrivers(inputs, base.balanceAtEnd);
+        const infl = drivers.find((d) => d.id === 'inflation');
+        expect(infl.he).toBe('אינפלציה (+0.5%)');
+        expect(infl.upside).toBe(0);
+        expect(infl.downside).toBeLessThan(0);
+        const age = drivers.find((d) => d.id === 'retAge');
+        expect(age.he).toBe('גיל פרישה (+שנה / −6 ח׳)');
     });
 
     it('includes One More Year driver even when less than 1 year from retirement', () => {
