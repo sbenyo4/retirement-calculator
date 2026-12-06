@@ -304,9 +304,10 @@ describe('Global Pension Single Source of Truth — Round-Trip', () => {
 describe('Zero-NaN Stress Matrix across All Withdrawal Strategies & Bucket Modes', () => {
     const strategies = Object.values(WITHDRAWAL_STRATEGIES);
     const now = new Date();
-    const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const lastYear = `${now.getFullYear() - 1}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const futureYear = `${now.getFullYear() + 12}-06`;
+    // Life event dates use the engine's {year, month} shape (strings are silently ignored)
+    const thisMonth = { year: now.getFullYear(), month: now.getMonth() + 1 };
+    const lastYear = { year: now.getFullYear() - 1, month: now.getMonth() + 1 };
+    const futureYear = { year: now.getFullYear() + 12, month: 6 };
 
     it.each(strategies)('produces finite non-NaN outputs for strategy=%s with and without buckets and life events', (strategy) => {
         for (const enableBuckets of [false, true]) {
@@ -334,6 +335,21 @@ describe('Zero-NaN Stress Matrix across All Withdrawal Strategies & Bucket Modes
             for (const row of res.history) {
                 expect(Number.isFinite(row.balance)).toBe(true);
             }
+
+            // Guard: the life events must actually be applied (a hollow test would pass either way)
+            const noEvents = calculateRetirementProjection({
+                ...BASE_INPUTS,
+                currentAge: 55,
+                retirementStartAge: 60,
+                retirementEndAge: 85,
+                enableBuckets,
+                withdrawalStrategy: strategy,
+                bucketSafeAmount: enableBuckets ? 300_000 : null,
+                bucketSafeRefill: enableBuckets,
+                lifeEvents: [],
+            });
+            expect(res.accumulatedWithdrawals + res.totalTaxPaid)
+                .not.toBeCloseTo(noEvents.accumulatedWithdrawals + noEvents.totalTaxPaid, 0);
         }
     });
 });

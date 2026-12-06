@@ -1,4 +1,4 @@
-import React, { useMemo, useEffect } from 'react';
+import React, { useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ReceiptText } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';

@@ -2,43 +2,6 @@
 import { getProviderEnvKey } from '../config/ai-models';
 import { logger } from './logger';
 
-function findMatchingBrace(str, startIdx) {
-    let braceCount = 0;
-    let inString = false;
-    let escape = false;
-    
-    for (let i = startIdx; i < str.length; i++) {
-        const char = str[i];
-        
-        if (escape) {
-            escape = false;
-            continue;
-        }
-        
-        if (char === '\\') {
-            escape = true;
-            continue;
-        }
-        
-        if (char === '"') {
-            inString = !inString;
-            continue;
-        }
-        
-        if (!inString) {
-            if (char === '{') {
-                braceCount++;
-            } else if (char === '}') {
-                braceCount--;
-                if (braceCount === 0) {
-                    return i;
-                }
-            }
-        }
-    }
-    return -1;
-}
-
 /**
  * Robustly extracts and parses a JSON object from raw AI response text.
  * Handles: markdown fences, BOM, control characters, trailing commas.
@@ -561,7 +524,6 @@ ${milestoneLines}
 `;
 
     // National Insurance Context
-    const niSource = inputs.pensionIncomeSources?.find(s => s.type === 'nationalInsurance');
     const niThreshold = results.niThreshold || 20000; // Fallback or from results
     // Check if user has any WORK income sources active at age 67
     const workSources = (inputs.pensionIncomeSources || []).filter(s => s.type === 'work' && s.enabled !== false && 67 >= s.startAge && (s.endAge === null || 67 < s.endAge));

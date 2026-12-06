@@ -368,7 +368,11 @@ export function computeFireAndSafetyMetrics(inputs, results, budgetSummary = nul
     const nominalDesiredAtEnd = Math.round(desiredMonthly * deflatorToEnd);
 
     // 3. FIRE Number (25x annual desired net spending in TODAY's real shekels) & Coast FIRE
-    const effectiveMonthlySpending = budgetSummary?.targetAvg > 0 ? budgetSummary.targetAvg : desiredMonthly;
+    // Planned spending: the budget's average over the retirement years (it reflects per-year
+    // changes such as spending that drops or rises with age); otherwise the income target.
+    const effectiveMonthlySpending = budgetSummary?.hasData && budgetSummary.budgetAvg > 0
+        ? budgetSummary.budgetAvg
+        : (budgetSummary?.targetAvg > 0 ? budgetSummary.targetAvg : desiredMonthly);
     const fireNumber = Math.round(effectiveMonthlySpending * 12 * 25);
     const firePctToday = fireNumber > 0 ? Math.round((currentSavings / fireNumber) * 100) : 0;
     const firePctAtRetirement = fireNumber > 0 ? Math.round((realBalanceAtRetirement / fireNumber) * 100) : 0;
@@ -676,6 +680,25 @@ function sumResolvedMonthly(resolvedItems) {
  * accounting for per-year budget changes (loan payoffs, yearAmounts, continuous growth) AND
  * variable retirement income overrides (inputs.yearlyIncomeOverrides).
  */
+/**
+ * Calendar years of the retirement period and how many projection months fall in each
+ * (same month indexing as the projection; boundary years can be partial).
+ * Returns an empty Map when ages are missing or invalid.
+ */
+export function getRetirementMonthsByYear(inputs, baseYear = new Date().getFullYear(), baseMonth = new Date().getMonth() + 1) {
+    const monthsByYear = new Map();
+    const monthsToRetirement = getMonthsBetweenAges(inputs?.currentAge, inputs?.retirementStartAge);
+    const retirementMonths = getMonthsBetweenAges(inputs?.retirementStartAge, inputs?.retirementEndAge);
+    if (monthsToRetirement === null || retirementMonths === null) return monthsByYear;
+    if (monthsToRetirement >= 0 && retirementMonths > 0 && monthsToRetirement + retirementMonths <= 120 * 12) {
+        for (let month = 1; month <= retirementMonths; month++) {
+            const year = getCalendarYearForMonth(monthsToRetirement + month, baseYear, baseMonth);
+            monthsByYear.set(year, (monthsByYear.get(year) || 0) + 1);
+        }
+    }
+    return monthsByYear;
+}
+
 export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, baseYear = new Date().getFullYear(), baseMonth = new Date().getMonth() + 1) {
     const isInputsObj = desiredMonthlyOrInputs && typeof desiredMonthlyOrInputs === 'object';
     const inputs = isInputsObj ? desiredMonthlyOrInputs : null;
@@ -685,6 +708,10 @@ export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, base
 
     const items = Array.isArray(budgetData?.items) ? budgetData.items : [];
     const yearAmounts = budgetData?.yearAmounts || {};
+    // Per-year totals saved by the budget screen (incl. retirement adjustments) take precedence
+    const savedYearTotals = budgetData?.retirementYearTotals && typeof budgetData.retirementYearTotals === 'object'
+        ? budgetData.retirementYearTotals
+        : null;
     const active = items.filter((it) => it && !isBudgetItemPaused(it) && it.status !== 'inactive');
 
     // Current year snapshot
@@ -693,18 +720,12 @@ export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, base
 
     // Use the same month indices as the retirement projection. A boundary
     // calendar year can have only a few withdrawal months, or none at all.
-    const monthsToRetirement = getMonthsBetweenAges(inputs?.currentAge, inputs?.retirementStartAge);
-    const retirementMonths = getMonthsBetweenAges(inputs?.retirementStartAge, inputs?.retirementEndAge);
-    const monthsByYear = new Map();
-    if (monthsToRetirement === null || retirementMonths === null) {
-        // A call with only a spending number describes the current budget.
-        monthsByYear.set(baseYear, 12);
-    } else if (monthsToRetirement >= 0 && retirementMonths > 0 && monthsToRetirement + retirementMonths <= 120 * 12) {
-        for (let month = 1; month <= retirementMonths; month++) {
-            const year = getCalendarYearForMonth(monthsToRetirement + month, baseYear, baseMonth);
-            monthsByYear.set(year, (monthsByYear.get(year) || 0) + 1);
-        }
-    }
+    const hasAges = getMonthsBetweenAges(inputs?.currentAge, inputs?.retirementStartAge) !== null
+        && getMonthsBetweenAges(inputs?.retirementStartAge, inputs?.retirementEndAge) !== null;
+    // A call with only a spending number describes the current budget.
+    const monthsByYear = hasAges
+        ? getRetirementMonthsByYear(inputs, baseYear, baseMonth)
+        : new Map([[baseYear, 12]]);
 
     const overrides = inputs?.yearlyIncomeOverrides && typeof inputs.yearlyIncomeOverrides === 'object'
         ? inputs.yearlyIncomeOverrides
@@ -721,7 +742,10 @@ export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, base
         if (hasOverride) overrideYearsCount++;
         const targetAmount = Number.isFinite(ovVal) && ovVal > 0 ? ovVal : baseTarget;
         const resolvedY = active.length > 0 ? resolveBudgetItemsForYear(items, yearAmounts, y, baseYear) : [];
-        const budgetAmount = sumResolvedMonthly(resolvedY).total;
+        const savedTotal = savedYearTotals ? parseFloat(savedYearTotals[y]) : NaN;
+        const budgetAmount = active.length > 0 && Number.isFinite(savedTotal)
+            ? savedTotal
+            : sumResolvedMonthly(resolvedY).total;
         const targetMonthly = Math.round(targetAmount);
         const budgetMonthly = Math.round(budgetAmount);
         monthsCount += months;

@@ -206,7 +206,6 @@ export async function fetchFiscalDataFromWeb({ onStatus, signal } = {}) {
 
     // Derive supplements from defaults when not parsed from page
     const childSupp  = niRates?.childSupp  ?? (defRates.single_child - defRates.single);
-    const spouseSupp = niRates?.spouseSupp ?? (defRates.couple       - defRates.single);
 
     const nationalInsurance = {
         baseRates: {

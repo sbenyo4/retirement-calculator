@@ -401,7 +401,7 @@ export function normalizeCarRentalDays(value, tripDays) {
     return Math.max(1, Math.min(tripDays, days));
 }
 
-export function normalizeTierLivingCost(key, value, selectedTier) {
+export function normalizeTierLivingCost(key, value, _selectedTier) {
     if (key === 'flights' || key === 'carRental' || key === 'insurance' || key === 'esim') return Math.max(0, Math.round(value || 0));
     const raw = Math.max(0, Math.round(value || 0));
     if (!raw) return 0;
@@ -820,7 +820,7 @@ export function flightHoursLabel(loc) {
     return min === max ? `${min}h` : `${min}-${max}h`;
 }
 
-export function normalizeLocationSuggestions(data, selectedTier, availableAmount, isHe, tripDays, includeCarRental, carRentalDaysInput, dailyTarget = 0) {
+export function normalizeLocationSuggestions(data, selectedTier, availableAmount, isHe, tripDays, includeCarRental, carRentalDaysInput, _dailyTarget = 0) {
     const locations = Array.isArray(data?.locations) ? data.locations : [];
     const requestedDays = normalizeTripDays(tripDays);
     const requestedCarDays = includeCarRental ? normalizeCarRentalDays(carRentalDaysInput, requestedDays) : 0;

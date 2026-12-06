@@ -8,7 +8,7 @@ import { generateScenarioRates, HISTORICAL_CRASH_PRESETS } from '../utils/scenar
 import { getProjectedYear } from '../utils/dateUtils';
 import CrashAnalysisModal from './CrashAnalysisModal';
 
-export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCancel, inputs, language, t, aiProvider, aiModel, apiKeyOverride }) {
+export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCancel, inputs, language, t: _t, aiProvider, aiModel, apiKeyOverride }) {
     const { theme } = useTheme();
     const isLight = theme === 'light';
     useBodyScrollLock(isOpen);
@@ -152,7 +152,7 @@ export default function ScenarioModal({ isOpen, onClose, onSave, onPreview, onCa
             scenarioEnabled: true,
             scenario: { type: 'crash', startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket, historicalRates }
         };
-    }, [isOpen, inputs, startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket, historicalRates]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [isOpen, inputs, startYear, crashDepth, recoveryYears, recoveryShape, recoveryMode, targetAvgRate, affectsSafeBucket, historicalRates]);
 
     const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(isOpen, { onEscape: () => { onCancel?.(); onClose(); } });
 

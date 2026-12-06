@@ -377,6 +377,14 @@ export default function LifeEventsManager({
                                                         <span className={`${classes.isLight ? 'text-amber-600' : 'text-yellow-400'} font-medium tabular-nums ms-1`}>
                                                             {formatAmount(event)}
                                                         </span>
+                                                        {event.type === EVENT_TYPES.ONE_TIME_EXPENSE && event.taxable === false && (
+                                                            <span
+                                                                className={`px-1.5 py-0.5 rounded text-[9px] font-semibold leading-none ${classes.isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300'}`}
+                                                                title={language === 'he' ? 'יורד מהתיק בלי מס רווחי הון' : 'Deducted without capital gains tax'}
+                                                            >
+                                                                {language === 'he' ? 'לא ממוסה' : 'Untaxed'}
+                                                            </span>
+                                                        )}
                                                     </div>
                                                 </div>
                                             </div>

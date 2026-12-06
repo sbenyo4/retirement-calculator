@@ -501,7 +501,6 @@ export function SmartAlertsPanel({ isHe, isLight, appState, aiProvider, aiModel,
                         const isEditing = editingId === alert.id;
                         const testOpen = testingId === alert.id;
                         const testConditionMet = testOpen && isAlertTriggered({ ...alert, enabled: true }, appState);
-                        const testTriggered = testConditionMet && alert.enabled;
                         const testRows = testOpen ? buildTestRows(alert, appState, isHe) : [];
 
                         return (

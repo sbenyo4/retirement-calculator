@@ -274,10 +274,7 @@ export function ChatWidget({ inputs, results, language, aiProvider, aiModel, api
     const suggestions = SUGGESTIONS[language] || SUGGESTIONS.en;
 
     const PANEL_W = 360;
-    const PANEL_MIN_H = 300;
     const GAP = 24;
-    const vh = window.innerHeight;
-    const panelMaxH = Math.max(PANEL_MIN_H, vh - 120);
 
     const panelStyle = {
         position: 'fixed',

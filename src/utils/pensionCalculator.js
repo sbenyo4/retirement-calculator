@@ -1014,7 +1014,7 @@ export function buildProjectedPensionSchedule(inputs, startYear, startMonth, sta
             if (niBaseSource.autoCalculated) {
                 const niRes = calculateNationalInsurance(
                     Math.floor(ageAtMonth),
-                    niBaseSource.details?.contributionYears || contribYears,
+                    resolveContributionYears(niBaseSource.details?.contributionYears, contribYears),
                     niParams,
                     familyStatus,
                     incomeExclNI.workIncome

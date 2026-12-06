@@ -82,7 +82,6 @@ export function ReminderAlert({ language, isLight, sessionKey }) {
     // Active card is always the first visible alert
     const active = visibleAlerts[0];
     const rest = visibleAlerts.slice(1);
-    const globalId = `${active.source}-${active.id}`;
 
     // Stack peek cards: show up to 2 behind the active one
     const peekCards = rest.slice(0, 2);

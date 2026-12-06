@@ -24,6 +24,7 @@ import { useDraggable } from '../hooks/useDraggable';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { getProjectedAgeDate, getProjectedYear } from '../utils/dateUtils';
+import { getRetirementMonthsByYear } from '../utils/retirementSummary';
 
 const SAVE_DEBOUNCE_MS = 1000;
 const DEFAULT_TRIP_PLAN_SORT = { key: 'createdAt', dir: 'desc' };
@@ -164,20 +165,6 @@ const DEFAULT_ITEMS = [
 
 
 const getNowYM = () => { const d = new Date(); return d.getFullYear() * 12 + d.getMonth(); };
-
-// ─── Fixed/Variable classification ───────────────────────────────────────────
-const FIXED_BY_DEFAULT_IDS = new Set([
-    'h-arnona', 'h-vaad', 'h-internet', 'h-insurance', 'h-maintenance',
-    'hlth-ins', 'hlth-dental', 'hlth-optics',
-    't-car-ins', 'e-sport', 'fam-support',
-]);
-function defaultIsFixed(item) {
-    if (item.type === 'loan') return true;
-    return FIXED_BY_DEFAULT_IDS.has(item.id);
-}
-function effectiveIsFixed(item) {
-    return item.isFixed !== undefined ? item.isFixed : defaultIsFixed(item);
-}
 
 // ─── Retirement-adjustment helpers ───────────────────────────────────────────
 const RET_JSON_START = '---RETIREMENT_JSON_START---';
@@ -392,7 +379,6 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
         if (loc.monthFits) return isHe ? `${loc.tripDays} לילות · ${amount}` : `${amount} / ${loc.tripDays} nights`;
         return isHe ? `${loc.daysAffordable} לילות · ${amount}` : `${amount} / ${loc.daysAffordable} nights`;
     };
-    const withdrawalDailyBudget = Math.ceil(Math.max(0, numberOrZero(withdrawalMonthlyAmount)) / DEFAULT_TRIP_DAYS);
     const monthlySavingsBudget = Math.max(0, Math.round(numberOrZero(monthlySavingsAmount)));
     const variableDailyCost = Math.ceil(Math.max(0, availableAmount - monthlySavingsBudget) / DEFAULT_TRIP_DAYS);
     const tripBudgetForDays = useCallback((daysValue) => {
@@ -1058,7 +1044,6 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
 
     if (!isOpen) return null;
 
-    const fitsColorMap = { green: isLight ? 'bg-green-50 border-green-200 text-green-700' : 'bg-green-500/10 border-green-500/30 text-green-400', blue: isLight ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-blue-500/10 border-blue-500/30 text-blue-400', purple: isLight ? 'bg-purple-50 border-purple-200 text-purple-700' : 'bg-purple-500/10 border-purple-500/30 text-purple-400' };
 
     return createPortal(
         <div className="fixed inset-0 z-[300] flex items-center justify-center p-4">
@@ -2225,7 +2210,6 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
         () => getProjectedAgeDate(inputs.retirementStartAge, inputs.currentAge, inputs.birthdate, inputs.manualAge),
         [inputs.retirementStartAge, inputs.currentAge, inputs.birthdate, inputs.manualAge]
     );
-    const retirementStartYear = retirementStartDate?.getFullYear() ?? currentYear;
     const retirementEndYear = getProjectedYear(inputs.retirementEndAge, inputs.currentAge, inputs.birthdate, inputs.manualAge)
         ?? (currentYear + Math.max(0, Math.round(
             parseFloat(inputs.retirementEndAge || 90) - parseFloat(inputs.currentAge || 40)
@@ -2249,6 +2233,8 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
     const [yearAmounts, setYearAmounts] = useState({});
     const yearAmountsRef = useRef({});
     const retirementModeByYearRef = useRef({});
+    const retirementYearTotalsRef = useRef(undefined); // latest per-year retirement totals, saved with the budget
+    const retirementTotalsFingerprintRef = useRef(null);
     // Undo / redo
     const [canUndo, setCanUndo] = useState(false);
     const [canRedo, setCanRedo] = useState(false);
@@ -2517,7 +2503,7 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
         }
 
         const snap = { items: normalizedItems, householdSize: latestHouseholdSize, savedAt: Date.now() };
-        setBudgetItems(uid, normalizedItems, latestHouseholdSize, withBackup ? newSlots : undefined, latestYearAmounts || {}, latestRetirementModeByYear || {})
+        setBudgetItems(uid, normalizedItems, latestHouseholdSize, withBackup ? newSlots : undefined, latestYearAmounts || {}, latestRetirementModeByYear || {}, retirementYearTotalsRef.current ?? null)
             .then(() => {
                 confirmedRef.current = snap;
                 if (withBackup) {
@@ -2646,7 +2632,7 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
                     const override = yearAmounts[y]?.[baseItem.id];
                     if (override) {
                         if (baseItem.isContinuous) {
-                            const { amount, frequency, ...restOverride } = override;
+                            const { amount: _amount, frequency: _frequency, ...restOverride } = override;
                             nextItem = { ...nextItem, ...restOverride };
                         } else {
                             nextItem = { ...nextItem, ...override };
@@ -2868,6 +2854,50 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
         [retirementExpenseSummary]
     );
 
+    // Monthly budget for every calendar year of the retirement period, exactly as this screen
+    // shows each year (per-year amounts, items that start/end, loans, retirement adjustments),
+    // and its month-weighted average. This is the planned spending used by "adopt as target",
+    // the summary screen and the AI.
+    const retirementBudgetPlan = useMemo(() => {
+        const monthsByYear = getRetirementMonthsByYear(inputs);
+        if (monthsByYear.size === 0) return null;
+        const totals = {};
+        let weighted = 0;
+        let months = 0;
+        for (const [year, yearMonths] of monthsByYear) {
+            const resolved = getResolvedItemsForYear(year).filter(i => i.enabled !== false);
+            let total = resolved.reduce((s, i) => s + toMonthly(i), 0);
+            const showRet = suggestedRetirementAdj
+                ? (retirementModeByYear[year] ?? (year >= defaultRetirementModeStartYear && year <= retirementEndYear))
+                : false;
+            if (showRet && effectiveRetirementAdj) {
+                const yearsSince = Math.max(0, year - defaultRetirementModeStartYear);
+                for (const a of effectiveRetirementAdj.additions || []) {
+                    total += Math.max(0, retirementAdditionMonthly(a, yearsSince));
+                }
+                for (const inc of effectiveRetirementAdj.increases || []) {
+                    const matched = resolved.filter(item => matchIncrease(item.label, inc.itemLabel));
+                    total += Math.max(0, retirementIncreaseMonthly(inc, matched, yearsSince));
+                }
+            }
+            totals[year] = Math.round(total);
+            weighted += total * yearMonths;
+            months += yearMonths;
+        }
+        const values = Object.values(totals);
+        const years = Object.keys(totals).map(Number);
+        return {
+            totals,
+            avg: Math.round(months > 0 ? weighted / months : 0),
+            min: Math.min(...values),
+            max: Math.max(...values),
+            yearsCount: values.length,
+            startYear: Math.min(...years),
+            endYear: Math.max(...years),
+        };
+    }, [inputs, getResolvedItemsForYear, suggestedRetirementAdj, effectiveRetirementAdj, retirementModeByYear, defaultRetirementModeStartYear, retirementEndYear]);
+    retirementYearTotalsRef.current = retirementBudgetPlan?.totals;
+
     const startRetirementAdjEdit = useCallback(() => {
         const adj = suggestedRetirementAdj || { additions: [], increases: [] };
         setRetirementAdjDraft(JSON.stringify(adj, null, 2));
@@ -3029,6 +3059,20 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
         persistBudgetSnapshot(false);
     }, [uid, loaded, retirementModeByYear, persistBudgetSnapshot]);
 
+    // Save the per-year retirement totals when they change (e.g. new retirement adjustments,
+    // changed retirement ages) so the summary and AI see the same numbers as this screen.
+    // Also runs once after load so budgets saved before this field existed get it.
+    useEffect(() => {
+        if (!uid || !loaded || !saveAllowedRef.current) return;
+        const fingerprint = JSON.stringify(retirementBudgetPlan?.totals ?? null);
+        if (retirementTotalsFingerprintRef.current === fingerprint) return;
+        const timer = setTimeout(() => {
+            retirementTotalsFingerprintRef.current = fingerprint;
+            persistBudgetSnapshot(false);
+        }, 1500);
+        return () => clearTimeout(timer);
+    }, [uid, loaded, retirementBudgetPlan, persistBudgetSnapshot]);
+
     // Debounced save to Firestore whenever items or yearAmounts change (after initial load)
     useEffect(() => {
         if (!uid || !loaded || !saveAllowedRef.current) return;
@@ -3107,6 +3151,14 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
                     increasePercent: item.increasePercent || undefined,
                 })) : undefined,
                 loanTracks: loanTracks.length ? loanTracks : undefined,
+                retirementAverage: retirementBudgetPlan?.avg > 0 ? {
+                    avgMonthly: retirementBudgetPlan.avg,
+                    minMonthly: retirementBudgetPlan.min,
+                    maxMonthly: retirementBudgetPlan.max,
+                    startYear: retirementBudgetPlan.startYear,
+                    endYear: retirementBudgetPlan.endYear,
+                    yearsCount: retirementBudgetPlan.yearsCount,
+                } : undefined,
                 inflation: showInflation ? {
                     rate: inflationRate,
                     years: projYears,
@@ -3116,7 +3168,7 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
             }));
             window.dispatchEvent(new Event('rc-budget-updated'));
         } catch {}
-    }, [displayItems, loaded, inputs.monthlyNetIncomeDesired, inputs.yearlyIncomeOverrides, results, householdSize, showInflation, inflationRate, projFactor, projYears, showRetirementMode, retirementDeltaTotal, retirementExpenseSummary, selectedYear]);
+    }, [displayItems, loaded, inputs.monthlyNetIncomeDesired, inputs.yearlyIncomeOverrides, results, householdSize, showInflation, inflationRate, projFactor, projYears, showRetirementMode, retirementDeltaTotal, retirementExpenseSummary, selectedYear, retirementBudgetPlan]);
 
     // Keep budget reminders in sync immediately from local state (before DB debounce/save).
     useEffect(() => {
@@ -3296,9 +3348,11 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
         updateItems(prev => [...prev, newItem]);
     }, [updateItems, t]);
 
+    // Adopt the budget's average over the retirement years (falls back to the shown year's total)
+    const adoptableMonthly = retirementBudgetPlan?.avg > 0 ? retirementBudgetPlan.avg : totalMonthly;
     const handleAdoptAsTarget = useCallback(() => {
-        setInputs(prev => ({ ...prev, monthlyNetIncomeDesired: Math.round(totalMonthly) }));
-    }, [setInputs, totalMonthly]);
+        setInputs(prev => ({ ...prev, monthlyNetIncomeDesired: Math.round(adoptableMonthly) }));
+    }, [setInputs, adoptableMonthly]);
 
     const handleToggleCategoryItems = useCallback((categoryId) => {
         const currentItems = Array.isArray(latestStateRef.current.items) ? latestStateRef.current.items : [];
@@ -3504,6 +3558,11 @@ Gap vs target and what can be optimized.`;
             const ranOut    = results?.ranOutAtAge ?? null;
             const wdRate    = (balAtRet && netWd) ? (netWd * 12) / balAtRet : null;
 
+            const retAvgLine = retirementBudgetPlan?.avg > 0
+                ? (isHe
+                    ? `\nממוצע הוצאות חודשי לתקופת הפרישה (${retirementBudgetPlan.startYear}–${retirementBudgetPlan.endYear}, מחושב שנה-שנה כולל שינויים עם הגיל): ${cur}${retirementBudgetPlan.avg.toLocaleString()} (טווח ${cur}${retirementBudgetPlan.min.toLocaleString()}–${cur}${retirementBudgetPlan.max.toLocaleString()})`
+                    : `\nRetirement-period average monthly spending (${retirementBudgetPlan.startYear}–${retirementBudgetPlan.endYear}, computed year by year incl. age-related changes): ${cur}${retirementBudgetPlan.avg.toLocaleString()} (range ${cur}${retirementBudgetPlan.min.toLocaleString()}–${cur}${retirementBudgetPlan.max.toLocaleString()})`)
+                : '';
             const calcContext = isHe
                 ? (() => {
                     const lines2 = [];
@@ -3527,8 +3586,8 @@ Gap vs target and what can be optimized.`;
                 })();
 
             const userMsg = isHe
-                ? `${householdLine}${ageContext}${calcContext}\nיעד הכנסה חודשית: ${cur}${Math.round(target)}\nסה"כ הוצאות: ${cur}${Math.round(totalMonthly)}\nפער: ${cur}${Math.round(target - totalMonthly)}\n\nפירוט:\n${lines || 'אין הוצאות מוזנות'}${retirementExpenseSection}${missingSection}${futureSavingsSection}`
-                : `${householdLine}${ageContext}${calcContext}\nMonthly income target: ${cur}${Math.round(target)}\nTotal expenses: ${cur}${Math.round(totalMonthly)}\nGap: ${cur}${Math.round(target - totalMonthly)}\n\nBreakdown:\n${lines || 'No expenses entered'}${retirementExpenseSection}${missingSection}${futureSavingsSection}`;
+                ? `${householdLine}${ageContext}${calcContext}\nיעד הכנסה חודשית: ${cur}${Math.round(target)}\nסה"כ הוצאות: ${cur}${Math.round(totalMonthly)}\nפער: ${cur}${Math.round(target - totalMonthly)}${retAvgLine}\n\nפירוט:\n${lines || 'אין הוצאות מוזנות'}${retirementExpenseSection}${missingSection}${futureSavingsSection}`
+                : `${householdLine}${ageContext}${calcContext}\nMonthly income target: ${cur}${Math.round(target)}\nTotal expenses: ${cur}${Math.round(totalMonthly)}\nGap: ${cur}${Math.round(target - totalMonthly)}${retAvgLine}\n\nBreakdown:\n${lines || 'No expenses entered'}${retirementExpenseSection}${missingSection}${futureSavingsSection}`;
 
             const reply = await getChatResponse(
                 [{ role: 'user', content: userMsg }],
@@ -3553,6 +3612,7 @@ Gap vs target and what can be optimized.`;
         displayItems,
         target,
         totalMonthly,
+        retirementBudgetPlan,
         householdSize,
         isHe,
         uid,
@@ -4158,7 +4218,12 @@ Gap vs target and what can be optimized.`;
                     </button>
                     <button
                         onClick={handleAdoptAsTarget}
-                        disabled={totalMonthly === 0}
+                        disabled={adoptableMonthly === 0}
+                        title={retirementBudgetPlan?.avg > 0
+                            ? (isHe
+                                ? `ממוצע חודשי לתקופת הפרישה (${retirementBudgetPlan.startYear}–${retirementBudgetPlan.endYear}): ${currency}${retirementBudgetPlan.avg.toLocaleString()}`
+                                : `Monthly average over retirement (${retirementBudgetPlan.startYear}–${retirementBudgetPlan.endYear}): ${currency}${retirementBudgetPlan.avg.toLocaleString()}`)
+                            : undefined}
                         className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                         <Target size={13} />

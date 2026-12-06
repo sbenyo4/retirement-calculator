@@ -4177,6 +4177,29 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                             </div>
 
                                             {/* Income Test Status - HIDDEN as per user request (Step 4469) */}
+
+                                            {/* Informational only: the non-work income test is not modelled in the projection */}
+                                            {(() => {
+                                                const isCouple = familyStatus === 'couple' || familyStatus === 'couple_child';
+                                                const fullBelow = isCouple ? 40452 : 30339;
+                                                const noneAbove = isCouple ? 47050 : 34627;
+                                                return (
+                                                    <p className={`mt-2 pt-2 border-t text-[11px] leading-relaxed ${isLight ? 'border-blue-200 text-blue-700' : 'border-blue-500/30 text-blue-300/90'}`}>
+                                                        {language === 'he'
+                                                            ? `ℹ️ מבחן הכנסות שלא מעבודה (מגיל הזכאות ועד 70): הכנסה פסיבית כמו שכירות, ריבית ודיבידנדים מעל ${formatCurrency(fullBelow)} לחודש מקטינה את הקצבה, ומעל ${formatCurrency(noneAbove)} הקצבה לא משולמת. קצבאות פנסיה לא נספרות. המחשבון לא מחשב את המבחן הזה.`
+                                                            : `ℹ️ Non-work income test (from eligibility age to 70): passive income such as rent, interest and dividends above ${formatCurrency(fullBelow)}/month reduces the pension, and above ${formatCurrency(noneAbove)} it is not paid. Pension annuities don't count. The calculator does not model this test.`}
+                                                        {' '}
+                                                        <a
+                                                            href="https://www.btl.gov.il/benefits/old_age/Conditions_of_eligibility/Pages/hachnasotLoMewavoda.aspx"
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="underline"
+                                                        >
+                                                            {language === 'he' ? 'ביטוח לאומי' : 'Source'}
+                                                        </a>
+                                                    </p>
+                                                );
+                                            })()}
                                         </div>
                                     </div>
                                 </div>

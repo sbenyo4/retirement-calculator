@@ -72,12 +72,11 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
 
     const stripComputedFields = useCallback((data) => {
         if (!data) return null;
-        // eslint-disable-next-line no-unused-vars
         const {
-            pensionIncomeSources,
+            pensionIncomeSources: _sources,
             pensionInterestRate: _interestRate,
-            pensionMaslekaSummary,
-            pensionAIInsight,
+            pensionMaslekaSummary: _maslekaSummary,
+            pensionAIInsight: _aiInsight,
             pensionOfficialRetirementAge: _officialAge,
             pensionManagerInsuranceAge: _managerAge,
             ...rest

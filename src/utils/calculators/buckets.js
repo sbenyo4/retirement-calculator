@@ -90,6 +90,8 @@ export function calculatePrePassRequiredCapital({
         let ppActiveExpense = 0;
         let ppActiveIncome = 0;
         let ppOneTimeExpense = 0;
+        let ppOneTimeIncome = 0;
+        let ppUntaxedExpense = 0;
         lifeEvents.forEach((event, idx) => {
             if (event.enabled === false) return;
             const { startMonth, endMonth } = eventMonthRanges[idx];
@@ -100,18 +102,28 @@ export function calculatePrePassRequiredCapital({
                     else ppActiveIncome += amount;
                 }
             } else if (event.type === EVENT_TYPES.ONE_TIME_EXPENSE && startMonth === currentSimMonth) {
-                ppOneTimeExpense += parseFloat(event.amount) || 0;
+                if (event.taxable === false) ppUntaxedExpense += parseFloat(event.amount) || 0;
+                else ppOneTimeExpense += parseFloat(event.amount) || 0;
+            } else if (event.type === EVENT_TYPES.ONE_TIME_INCOME && startMonth === currentSimMonth) {
+                ppOneTimeIncome += parseFloat(event.amount) || 0;
             }
         });
 
-        // Calculate Net Need for this month (ONE_TIME_EXPENSE is drawn gross before month interest in decumulation.js)
+        // Calculate Net Need for this month (ONE_TIME_EXPENSE is a net need sold before month interest in decumulation.js, grossed up for tax)
         const additionalInc = additionalIncomeByYear?.[currentYear] || 0;
-        const monthlyNetNeed = Math.max(0, targetMonthlyIncome + ppActiveExpense - ppActiveIncome - additionalInc);
+        const rawNetNeed = targetMonthlyIncome + ppActiveExpense - ppActiveIncome - additionalInc;
+        // Exceptional expense: same-month one-time income and leftover recurring income pay first,
+        // only the rest is a taxable sale (matches decumulation.js). Spent leftover income is not reinvested.
+        const ppCoveredByEventIncome = Math.min(ppOneTimeExpense, ppOneTimeIncome);
+        const ppCoveredByIncome = Math.min(ppOneTimeExpense - ppCoveredByEventIncome, Math.max(0, -rawNetNeed));
+        const ppExpenseToSell = ppOneTimeExpense - ppCoveredByEventIncome - ppCoveredByIncome;
+        const monthlyNetNeed = Math.max(0, rawNetNeed);
         const monthlyGrossNeed = monthlyNetNeed * grossUpFactor_j;
         const preInterestFactor = cumulativeGrowthFactor / (1 + monthlyRate);
 
         // Discount to T=0 of Retirement at pre-tax safe rate
-        prePassRequiredCapital += (monthlyGrossNeed / cumulativeGrowthFactor) + (ppOneTimeExpense / preInterestFactor);
+        // One-time expenses are paid by a taxable sale (tax on the profit portion), like recurring needs
+        prePassRequiredCapital += (monthlyGrossNeed / cumulativeGrowthFactor) + ((ppExpenseToSell * grossUpFactor_j + ppUntaxedExpense) / preInterestFactor);
     }
 
     return prePassRequiredCapital;

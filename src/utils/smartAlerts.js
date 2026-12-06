@@ -631,7 +631,7 @@ export async function parseAlertWithAI(userText, provider, model, apiKeyOverride
     let parsed;
     try {
         parsed = JSON.parse(clean);
-    } catch (e) {
+    } catch {
         throw new Error('לא ניתן לפרש את תגובת ה-AI. נסה לנסח מחדש.');
     }
 

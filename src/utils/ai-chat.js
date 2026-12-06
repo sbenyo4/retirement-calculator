@@ -150,8 +150,6 @@ export function buildChatSystemPrompt(inputs, results, language) {
 
     // Tax brackets compact summary
     const brackets = inputs.fiscalParameters?.taxBrackets || DEFAULT_TAX_BRACKETS;
-    const minRate = Math.round(brackets[0].rate * 100);
-    const maxRate = Math.round(brackets[brackets.length - 1].rate * 100);
     const bracketsText = brackets
         .map((b, i) => {
             const prev = i === 0 ? 0 : (brackets[i - 1].limit ?? 0);
@@ -209,7 +207,11 @@ export function buildChatSystemPrompt(inputs, results, language) {
             const householdNote = hs > 1
                 ? `\n- Household: ${hs} people | Per-person average: ${currency}${budget.perPerson ?? Math.round(budget.totalMonthly / hs)}/mo`
                 : '';
-            budgetSection = `\nBUDGET PLANNER (monthly expense plan${yearLabel}):\n- Total monthly: ${currency}${budget.totalMonthly} | Annual: ${currency}${budget.totalAnnual}${householdNote}\n- Gap vs retirement income target: ${currency}${budget.gap} (${budget.gap >= 0 ? 'surplus — budget is below target' : 'shortfall — budget exceeds target'})${inflSection}\n- By category:\n${catLines}${loanSection}\n`;
+            const ra = budget.retirementAverage;
+            const retAvgSection = ra && ra.avgMonthly > 0
+                ? `\n- RETIREMENT-PERIOD AVERAGE (use this as the planned retirement spending): ${currency}${ra.avgMonthly}/mo over ${ra.startYear}–${ra.endYear} (${ra.yearsCount} years; range ${currency}${ra.minMonthly}–${currency}${ra.maxMonthly}/mo). Computed year by year from the budget, so it already includes items that start, end or change with age. Gap vs income target: ${currency}${Math.round((budget.incomeTarget || 0) - ra.avgMonthly)}`
+                : '';
+            budgetSection = `\nBUDGET PLANNER (monthly expense plan${yearLabel}):\n- Total monthly: ${currency}${budget.totalMonthly} | Annual: ${currency}${budget.totalAnnual}${householdNote}\n- Gap vs retirement income target: ${currency}${budget.gap} (${budget.gap >= 0 ? 'surplus — budget is below target' : 'shortfall — budget exceeds target'})${retAvgSection}${inflSection}\n- By category:\n${catLines}${loanSection}\n`;
         }
     } catch {}
 
@@ -277,16 +279,6 @@ ${budgetSection}`;
 /**
  * Formats a multi-turn conversation as a single text prompt (works across all providers).
  */
-function formatConversation(systemPrompt, messages) {
-    let prompt = systemPrompt + '\n\n---\n';
-    for (const m of messages) {
-        prompt += m.role === 'user' ? '\nUser: ' : '\nAssistant: ';
-        prompt += m.content;
-    }
-    prompt += '\nAssistant:';
-    return prompt;
-}
-
 /**
  * Sends a multi-turn chat conversation to the AI and returns the response text.
  */

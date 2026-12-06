@@ -13,7 +13,7 @@ import {
     setCurrentSession
 } from '../utils/db';
 
-export function selectLastProfileInputData(lastProfile, session) {
+export function selectLastProfileInputData(lastProfile, _session) {
     if (!lastProfile?.data) return null;
 
     // Startup with a selected profile must hydrate from the saved profile data.
@@ -158,7 +158,7 @@ export function useRetirementData() {
         }, 1500);
 
         return () => clearTimeout(timer);
-    }, [inputs, uid, inputsLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [inputs, uid, inputsLoaded]);
 
     /**
      * Explicitly save global pension sources and optional interest rate.

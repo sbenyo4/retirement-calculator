@@ -150,7 +150,7 @@ export function FixedVarModal({
         return `${currency}${Math.round(abs).toLocaleString()}`;
     };
 
-    const renderSection = ({ groups, total: sTotal, Icon, iconColor, label, cardBg, totalColor, sectionKey }) => (
+    const renderSection = ({ groups, total: sTotal, Icon: _Icon, iconColor, label, cardBg, totalColor, sectionKey }) => (
         <div>
             <div className="flex items-center gap-2 mb-2.5">
                 <Icon size={12} className={iconColor} />

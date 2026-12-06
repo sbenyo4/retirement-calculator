@@ -36,7 +36,7 @@ export function FiscalUpdateModal({
     const [error, setError] = useState(null);
     const [proposedParameters, setProposedParameters] = useState(null);
     const [selectedStatus, setSelectedStatus] = useState(currentFamilyStatus || 'single');
-    const [isDuplicate, setIsDuplicate] = useState(false);
+    const [, setIsDuplicate] = useState(false);
     const [lastPrompt, setLastPrompt] = useState(null);
     const [showPrompt, setShowPrompt] = useState(false);
     const [isCopied, setIsCopied] = useState(false);

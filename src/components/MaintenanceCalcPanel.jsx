@@ -102,7 +102,6 @@ function MarkdownBlock({ text, isLight }) {
                 <div key={key++} className="space-y-1.5 my-2">
                     {items.map((item, idx) => {
                         // Each numbered item may contain a cost — highlight it
-                        const costMatch = item.match(/(₪[\d,]+)/g);
                         return (
                             <div key={idx} className={`flex items-start gap-2 rounded-lg px-2.5 py-2 ${isLight ? 'bg-indigo-50' : 'bg-indigo-900/20'}`}>
                                 <span className={`shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold mt-0.5
@@ -362,7 +361,7 @@ export function MaintenanceCalcPanel({ item, isHe, isLight, currency, onApply, h
             const total = parseAiTotal(reply);
             setAiResult({ text: reply, total });
             setAiLastKey(key);
-        } catch (err) {
+        } catch {
             setAiError(isHe ? 'שגיאה בקבלת הערכת AI' : 'AI estimate failed');
         } finally {
             setAiLoading(false);

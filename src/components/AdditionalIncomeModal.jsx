@@ -5,7 +5,6 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useDraggable } from '../hooks/useDraggable';
 import { calculateRetirementProjection } from '../utils/calculator';
-import { formatCurrency as fmt } from '../utils/formatters';
 import { getProjectedYear } from '../utils/dateUtils';
 
 export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, language, currency }) {

@@ -71,6 +71,8 @@ export default function AddEventModal({
     const [endYear, setEndYear] = useState(event?.endDate?.year || currentYear + 1);
     const [endMonth, setEndMonth] = useState(event?.endDate?.month || currentMonth);
     const [amount, setAmount] = useState(event?.amount || '');
+    // One-time expense: sold from the portfolio with capital gains tax (default) or paid from untaxed money
+    const [taxable, setTaxable] = useState(event?.taxable !== false);
     const [monthlyChange, setMonthlyChange] = useState(event?.monthlyChange || '');
     const [description, setDescription] = useState(event?.description || '');
     const [linkedTo, setLinkedTo] = useState(event?.linkedTo || null);
@@ -105,6 +107,7 @@ export default function AddEventModal({
         setEndYear(event?.endDate?.year || currentYear + 1);
         setEndMonth(event?.endDate?.month || currentMonth);
         setAmount(event?.amount || '');
+        setTaxable(event?.taxable !== false);
         setMonthlyChange(event?.monthlyChange || '');
         setDescription(event?.description || '');
         setLinkedTo(event?.linkedTo || null);
@@ -148,6 +151,7 @@ export default function AddEventModal({
         startDate: { year: parseInt(startYear), month: parseInt(startMonth) },
         endDate: isRecurring && hasEndDate ? { year: parseInt(endYear), month: parseInt(endMonth) } : null,
         amount: isOneTime ? parseFloat(amount) : null,
+        taxable: eventType === EVENT_TYPES.ONE_TIME_EXPENSE ? taxable : null,
         monthlyChange: isRecurring ? parseFloat(monthlyChange) : null,
         description,
         linkedTo,
@@ -580,6 +584,34 @@ export default function AddEventModal({
                                     </p>
                                 )}
                             </div>
+
+                            {/* Taxable sale toggle (one-time expense only) */}
+                            {eventType === EVENT_TYPES.ONE_TIME_EXPENSE && (
+                                <div className="space-y-1">
+                                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                                        <input
+                                            type="checkbox"
+                                            checked={taxable}
+                                            onChange={(e) => setTaxable(e.target.checked)}
+                                            className="w-4 h-4 accent-blue-600"
+                                        />
+                                        <span className={`text-xs font-medium ${classes.headerLabel}`}>
+                                            {language === 'he' ? 'ממוסה (מכירה מהתיק)' : 'Taxable (sold from the portfolio)'}
+                                        </span>
+                                    </label>
+                                    <p className={`text-xs ${classes.label}`}>
+                                        {taxable
+                                            ? (language === 'he'
+                                                ? 'בתקופת הפרישה: הכנסה עודפת באותו חודש מכסה קודם, והיתרה נמכרת מהתיק עם מס רווחי הון על חלק הרווח.'
+                                                : 'In retirement: spare income that month pays first; the rest is sold with capital gains tax on the profit portion.')
+                                            : (language === 'he'
+                                                ? 'הסכום יורד מהתיק בדיוק כפי שהוזן, בלי מס (למשל מכסף שנאגר מעודפי הכנסה או מכסף פטור).'
+                                                : 'The amount is deducted exactly as entered, with no tax (e.g. from saved surplus income or tax-free money).')}
+                                        {' '}
+                                        {language === 'he' ? 'לפני הפרישה אין מס בכל מקרה.' : 'Before retirement there is no tax either way.'}
+                                    </p>
+                                </div>
+                            )}
 
                             {/* Description */}
                             <div className="space-y-2">

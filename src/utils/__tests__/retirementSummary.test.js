@@ -279,6 +279,32 @@ describe('retirementSummary utilities', () => {
         expect(inputs.yearlyIncomeOverrides).toEqual({ [year]: 200, [year + 1]: 200 });
     });
 
+    it('uses per-year totals saved by the budget screen (spending that changes with age) for the average', () => {
+        const baseYear = 2030;
+        const inputs = { ...sampleInputs, currentAge: 60, retirementStartAge: 60, retirementEndAge: 62, monthlyNetIncomeDesired: 10000 };
+        const budgetData = {
+            items: [{ id: 'food', amount: 8000, frequency: 'monthly', enabled: true }],
+            // e.g. retirement adjustments and a drop with age, as computed on the budget screen
+            retirementYearTotals: { 2030: 12000, 2031: 9000, 2032: 6000 },
+        };
+        const summary = summarizeBudgetData(budgetData, inputs, baseYear, 1);
+        expect(summary.yearlyComparison.map(r => r.budgetMonthly)).toEqual([12000, 9000, 6000]);
+        // 11 + 12 + 1 months, month-weighted
+        expect(summary.budgetAvg).toBe(Math.round((12000 * 11 + 9000 * 12 + 6000) / 24));
+        expect(summary.deficitYearsCount).toBe(1); // only 2030 is above the 10K target
+        // Years without a saved total fall back to the items themselves
+        const partial = summarizeBudgetData({ ...budgetData, retirementYearTotals: { 2030: 12000 } }, inputs, baseYear, 1);
+        expect(partial.yearlyComparison.map(r => r.budgetMonthly)).toEqual([12000, 8000, 8000]);
+    });
+
+    it('FIRE metrics use the budget average as planned spending when a budget exists', () => {
+        const results = calculateRetirementProjection(sampleInputs);
+        const withBudget = computeFireAndSafetyMetrics(sampleInputs, results, { hasData: true, budgetAvg: 20000, targetAvg: 25000 });
+        const noBudget = computeFireAndSafetyMetrics(sampleInputs, results, { hasData: false, budgetAvg: 0, targetAvg: 25000 });
+        expect(withBudget.fireNumber).toBe(20000 * 12 * 25);
+        expect(noBudget.fireNumber).toBe(25000 * 12 * 25);
+    });
+
     it('tracks multi-year budget changes (loan payoffs, yearAmounts) vs yearlyIncomeOverrides', () => {
         const baseYear = new Date().getFullYear();
         const startYear = baseYear + 2;

@@ -423,7 +423,7 @@ export async function parseMaslekaWorkbook(arrayBuffer, manualAsOfDate = '') {
         throw new Error(`חסרות עמודות בקובץ: ${missing.join(', ')}`);
     }
 
-    const isSummaryRow = (name) => /^(סה["״']?כ|סך\s*הכל|סיכום|total|grand\s*total|sum)(?=$|[\s:–\-])/i.test(name);
+    const isSummaryRow = (name) => /^(סה["״']?כ|סך\s*הכל|סיכום|total|grand\s*total|sum)(?=$|[\s:–-])/i.test(name);
 
     const products = rows.slice(headerRowIndex + 1)
         .map((row, rawIdx) => ({ row, sheetRowIndex: sheetRange.s.r + headerRowIndex + 1 + rawIdx }))

@@ -216,7 +216,7 @@ export async function getProfile(uid, profileId) {
 export async function saveProfile(uid, profile) {
     return dbCall(async () => {
         const ref = profileRef(uid, profile.id);
-        const { id, ...data } = profile;
+        const { id: _id, ...data } = profile;
         const now = Date.now();
         await setDoc(ref, { ...data, updatedAt: now, dataUpdatedAt: now });
         return getProfile(uid, profile.id);
@@ -352,6 +352,7 @@ export async function getBudgetItems(uid) {
                 : [],
             yearAmounts: data.yearAmounts ?? null,
             retirementModeByYear: data.retirementModeByYear ?? null,
+            retirementYearTotals: data.retirementYearTotals ?? null,
         };
     }, 'getBudgetItems');
 }
@@ -370,7 +371,7 @@ export async function setBudgetAiInsight(uid, insight) {
     return dbCall(() => setDoc(budgetAiInsightRef(uid), { insight: insight ?? null, updatedAt: Date.now() }), 'setBudgetAiInsight');
 }
 
-export async function setBudgetItems(uid, items, householdSize, backupSlots, yearAmounts, retirementModeByYear) {
+export async function setBudgetItems(uid, items, householdSize, backupSlots, yearAmounts, retirementModeByYear, retirementYearTotals) {
     return dbCall(() => {
         const payload = {
             items: stripUndefinedDeep(normalizeBudgetItemsStatus(items)),
@@ -387,6 +388,9 @@ export async function setBudgetItems(uid, items, householdSize, backupSlots, yea
         }
         if (yearAmounts !== undefined) payload.yearAmounts = stripUndefinedDeep(yearAmounts);
         if (retirementModeByYear !== undefined) payload.retirementModeByYear = stripUndefinedDeep(retirementModeByYear);
+        // Monthly budget per retirement calendar year as the budget screen computes it
+        // (incl. retirement adjustments) — read by the summary and AI.
+        if (retirementYearTotals !== undefined) payload.retirementYearTotals = stripUndefinedDeep(retirementYearTotals);
         return setDoc(budgetItemsRef(uid), payload, { merge: true });
     }, 'setBudgetItems');
 }

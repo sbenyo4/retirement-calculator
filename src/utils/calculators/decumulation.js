@@ -296,65 +296,7 @@ export function calculateDecumulation({
         }
         const monthlyRate = getMonthlyRateForMonth(currentMonth, startYear, variableRatesEnabled, variableRates, annualReturnRate, startMonth);
 
-        // Apply life events for this month during retirement
-        lifeEvents.forEach((event, idx) => {
-            if (event.enabled === false) return; // Skip disabled events
-
-            const eventStartMonth = eventMonthRanges[idx].startMonth;
-
-            // 1. One-Time Events
-            if (eventStartMonth === currentMonth) {
-                const evtAmt = parseFloat(event.amount) || 0;
-                switch (event.type) {
-                    case EVENT_TYPES.ONE_TIME_INCOME:
-                        retirementBalance += evtAmt;
-                        // New funds are cost-basis — no profit on them, so no tax
-                        currentPrincipal += evtAmt;
-                        if (enableBuckets) {
-                            surplusBalance += evtAmt;
-                            surplusPrincipal += evtAmt;
-                        }
-                        break;
-                    case EVENT_TYPES.ONE_TIME_EXPENSE: {
-                        const expenseAmount = Math.min(evtAmt, Math.max(0, retirementBalance));
-                        if (evtAmt - expenseAmount > FUNDING_SHORTFALL_TOLERANCE) {
-                            hasFundingShortfall = true;
-                            ranOutAtAge ??= retirementStartAge + i / 12;
-                        }
-                        retirementBalance = Math.max(0, retirementBalance - expenseAmount);
-                        // Reduce principal proportionally to the fraction of balance spent
-                        if (retirementBalance + expenseAmount > 0) {
-                            const expenseFraction = expenseAmount / (retirementBalance + expenseAmount);
-                            currentPrincipal = Math.max(0, currentPrincipal - currentPrincipal * expenseFraction);
-                        }
-                        if (enableBuckets && expenseAmount > 0) {
-                            let expenseRemaining = expenseAmount;
-                            if (safeBalance >= expenseRemaining && safeBalance > 0) {
-                                const safeFraction = expenseRemaining / safeBalance;
-                                safePrincipal = Math.max(0, safePrincipal - safePrincipal * safeFraction);
-                                safeNominalPrincipal = Math.max(0, safeNominalPrincipal - safeNominalPrincipal * safeFraction);
-                                safeBalance -= expenseRemaining;
-                                expenseRemaining = 0;
-                            } else {
-                                safePrincipal = 0;
-                                safeNominalPrincipal = 0;
-                                expenseRemaining -= safeBalance;
-                                safeBalance = 0;
-                                if (surplusBalance > 0 && expenseRemaining > 0) {
-                                    const surplusFraction = Math.min(1, expenseRemaining / surplusBalance);
-                                    surplusPrincipal = Math.max(0, surplusPrincipal - surplusPrincipal * surplusFraction);
-                                }
-                                surplusBalance = Math.max(0, surplusBalance - expenseRemaining);
-                            }
-                            retirementBalance = safeBalance + surplusBalance;
-                        }
-                        break;
-                    }
-                }
-            }
-        });
-
-        // 2. Recurring Events (Stateless Calculation)
+        // 1. Recurring Events (Stateless Calculation) — computed first so this month's spare income is known
         activeIncomeAdjustment = 0;
         activeExpenseAdjustment = 0;
 
@@ -372,6 +314,136 @@ export function calculateDecumulation({
                 }
             }
         });
+
+        const monthAdditionalIncome = (additionalIncomeByYear[calYear] || 0) + (pensionByMonth ? (pensionByMonth[i] || 0) : 0);
+        // Recurring income left over after regular spending (target ± recurring events)
+        const spareRecurringIncome = Math.max(0,
+            (hasAdditionalIncome ? monthAdditionalIncome : 0) + activeIncomeAdjustment
+            - targetMonthlyIncome - activeExpenseAdjustment);
+
+        // 2. One-Time Events for this month
+        let monthOneTimeIncome = 0;
+        let monthOneTimeExpense = 0;      // taxable: paid by a portfolio sale
+        let monthUntaxedExpense = 0;      // marked not taxable: deducted as entered
+        lifeEvents.forEach((event, idx) => {
+            if (event.enabled === false) return;
+            if (eventMonthRanges[idx].startMonth !== currentMonth) return;
+            const evtAmt = parseFloat(event.amount) || 0;
+            if (event.type === EVENT_TYPES.ONE_TIME_INCOME) monthOneTimeIncome += evtAmt;
+            else if (event.type === EVENT_TYPES.ONE_TIME_EXPENSE) {
+                if (event.taxable === false) monthUntaxedExpense += evtAmt;
+                else monthOneTimeExpense += evtAmt;
+            }
+        });
+        // An exceptional expense is paid first by same-month one-time income, then by recurring
+        // income left over after regular spending; only the rest is a taxable portfolio sale.
+        const expenseCoveredByEventIncome = Math.min(monthOneTimeExpense, monthOneTimeIncome);
+        const expenseCoveredByIncome = Math.min(monthOneTimeExpense - expenseCoveredByEventIncome, spareRecurringIncome);
+        const expenseToSell = monthOneTimeExpense - expenseCoveredByEventIncome - expenseCoveredByIncome;
+        const oneTimeIncomeToInvest = monthOneTimeIncome - expenseCoveredByEventIncome;
+
+        if (oneTimeIncomeToInvest > 0) {
+            retirementBalance += oneTimeIncomeToInvest;
+            // New funds are cost-basis — no profit on them, so no tax
+            currentPrincipal += oneTimeIncomeToInvest;
+            if (enableBuckets) {
+                surplusBalance += oneTimeIncomeToInvest;
+                surplusPrincipal += oneTimeIncomeToInvest;
+            }
+        }
+
+        // Untaxed expense (user funds it from saved surplus / tax-free money): deducted exactly as
+        // entered, Safe Bucket first, then Surplus; cost basis shrinks with the share removed.
+        if (monthUntaxedExpense > 0) {
+            const balanceBefore = Math.max(0, retirementBalance);
+            let remaining = monthUntaxedExpense;
+            if (enableBuckets) {
+                if (safeBalance > 0 && remaining > 0) {
+                    const taken = Math.min(remaining, safeBalance);
+                    const fraction = taken / safeBalance;
+                    safePrincipal = Math.max(0, safePrincipal * (1 - fraction));
+                    safeNominalPrincipal = Math.max(0, safeNominalPrincipal * (1 - fraction));
+                    safeBalance = Math.max(0, safeBalance - taken);
+                    remaining -= taken;
+                }
+                if (surplusBalance > 0 && remaining > 0) {
+                    const taken = Math.min(remaining, surplusBalance);
+                    surplusPrincipal = Math.max(0, surplusPrincipal * (1 - taken / surplusBalance));
+                    surplusBalance = Math.max(0, surplusBalance - taken);
+                    remaining -= taken;
+                }
+                retirementBalance = safeBalance + surplusBalance;
+            } else {
+                const taken = Math.min(remaining, balanceBefore);
+                remaining -= taken;
+                retirementBalance = Math.max(0, balanceBefore - taken);
+            }
+            const removed = monthUntaxedExpense - remaining;
+            if (balanceBefore > 0 && removed > 0) {
+                currentPrincipal = Math.max(0, currentPrincipal * (1 - Math.min(1, removed / balanceBefore)));
+            }
+            if (remaining > FUNDING_SHORTFALL_TOLERANCE) {
+                hasFundingShortfall = true;
+                ranOutAtAge ??= retirementStartAge + i / 12;
+            }
+        }
+
+        if (expenseToSell > 0) {
+            // The expense is a NET cash need: selling to pay it realizes capital gains
+            // tax on the profit portion (same model as regular withdrawals).
+            const balanceBeforeExpense = Math.max(0, retirementBalance);
+            let soldTotal = 0;
+            let expenseTax = 0;
+            let unfundedNet = 0;
+            if (enableBuckets) {
+                let remainingNet = expenseToSell;
+                // Safe Bucket first (its own tax rate / nominal basis), then Surplus
+                if (safeBalance > 0 && remainingNet > 0) {
+                    const safeEff = Math.max(0, Math.min(1, (safeBalance - safeNominalPrincipal) / safeBalance)) * effectiveSafeTaxRateDecimal;
+                    const grossNeeded = safeEff < 1 ? remainingNet / (1 - safeEff) : remainingNet;
+                    const sold = Math.min(grossNeeded, safeBalance);
+                    const soldFraction = sold / safeBalance;
+                    safePrincipal = Math.max(0, safePrincipal * (1 - soldFraction));
+                    safeNominalPrincipal = Math.max(0, safeNominalPrincipal * (1 - soldFraction));
+                    safeBalance = Math.max(0, safeBalance - sold);
+                    soldTotal += sold;
+                    expenseTax += sold * safeEff;
+                    remainingNet = Math.max(0, remainingNet - sold * (1 - safeEff));
+                }
+                if (surplusBalance > 0 && remainingNet > 0) {
+                    const surplusEff = Math.max(0, Math.min(1, (surplusBalance - surplusPrincipal) / surplusBalance)) * taxRateDecimal;
+                    const grossNeeded = surplusEff < 1 ? remainingNet / (1 - surplusEff) : remainingNet;
+                    const sold = Math.min(grossNeeded, surplusBalance);
+                    const soldFraction = sold / surplusBalance;
+                    surplusPrincipal = Math.max(0, surplusPrincipal * (1 - soldFraction));
+                    surplusBalance = Math.max(0, surplusBalance - sold);
+                    soldTotal += sold;
+                    expenseTax += sold * surplusEff;
+                    remainingNet = Math.max(0, remainingNet - sold * (1 - surplusEff));
+                }
+                unfundedNet = remainingNet;
+                retirementBalance = safeBalance + surplusBalance;
+            } else if (balanceBeforeExpense > 0) {
+                const eff = Math.max(0, Math.min(1, (balanceBeforeExpense - currentPrincipal) / balanceBeforeExpense)) * taxRateDecimal;
+                const grossNeeded = eff < 1 ? expenseToSell / (1 - eff) : expenseToSell;
+                soldTotal = Math.min(grossNeeded, balanceBeforeExpense);
+                expenseTax = soldTotal * eff;
+                unfundedNet = Math.max(0, expenseToSell - soldTotal * (1 - eff));
+                retirementBalance = Math.max(0, balanceBeforeExpense - soldTotal);
+            } else {
+                unfundedNet = expenseToSell;
+            }
+            if (unfundedNet > FUNDING_SHORTFALL_TOLERANCE) {
+                hasFundingShortfall = true;
+                ranOutAtAge ??= retirementStartAge + i / 12;
+            }
+            // Reduce principal proportionally to the fraction of balance sold
+            if (balanceBeforeExpense > 0 && soldTotal > 0) {
+                currentPrincipal = Math.max(0, currentPrincipal * (1 - Math.min(1, soldTotal / balanceBeforeExpense)));
+            }
+            totalTaxPaid += expenseTax;
+            yearlyTaxPaid += expenseTax;
+        }
 
         // Interest calculation - NO ANNUAL TAX
         // Tax is paid only on profit portion of WITHDRAWALS (realistic Israeli capital gains)
@@ -573,10 +645,11 @@ export function calculateDecumulation({
         netWithdrawal += activeExpenseAdjustment;
         netWithdrawal -= activeIncomeAdjustment;
 
-        const monthAdditionalIncome = (additionalIncomeByYear[calYear] || 0) + (pensionByMonth ? (pensionByMonth[i] || 0) : 0);
         if (hasAdditionalIncome) {
             netWithdrawal -= monthAdditionalIncome;
         }
+        // Income already spent on this month's exceptional expense is not available for regular spending
+        netWithdrawal += expenseCoveredByIncome;
 
         if (netWithdrawal < 0) {
             const surplusIncome = Math.abs(netWithdrawal);
@@ -704,7 +777,6 @@ export function calculateDecumulation({
             initialNetWithdrawal = netWithdrawal;
         }
 
-        const requestedGrossWithdrawal = grossWithdrawal;
 
         // Check availability
         if (preWithdrawalBalance < grossWithdrawal) {
@@ -804,7 +876,7 @@ export function calculateDecumulation({
         // The withdrawal strategy can pay less than the desired spending even
         // when every scheduled portfolio withdrawal was funded.
         const monthlyIncomeGap = targetMonthlyIncome + activeExpenseAdjustment
-            - activeIncomeAdjustment - monthAdditionalIncome - netWithdrawal;
+            - activeIncomeAdjustment - monthAdditionalIncome - (netWithdrawal - expenseCoveredByIncome);
         if (monthlyIncomeGap > FUNDING_SHORTFALL_TOLERANCE) {
             incomeShortfallMonths++;
             incomeShortfallTotal += monthlyIncomeGap;
@@ -823,21 +895,6 @@ export function calculateDecumulation({
             monthlyNeed -= monthAdditionalIncome;
         }
 
-        let monthOneTimeExpense = 0;
-        let monthOneTimeIncome = 0;
-        lifeEvents.forEach((e, idx) => {
-            if (e.enabled === false) return;
-            if (eventMonthRanges[idx].startMonth === currentMonth) {
-                const evtAmt = parseFloat(e.amount) || 0;
-                if (e.type === EVENT_TYPES.ONE_TIME_EXPENSE) {
-                    monthOneTimeExpense += evtAmt;
-                }
-                if (e.type === EVENT_TYPES.ONE_TIME_INCOME) {
-                    monthOneTimeIncome += evtAmt;
-                }
-            }
-        });
-
         // Advance the cumulative discount factor by the actual rate for this month.
         // Non-bucket: uses the variable-rate-aware monthlyRate so step-mode rates are reflected.
         // Bucket: uses the actual bucket rate funding this month (safe while safeBalance > 0,
@@ -850,7 +907,7 @@ export function calculateDecumulation({
             const fundingAnnualRate = usedSafePrimarily ? pvSafeAnnualRate : pvSurplusAnnualRate;
             const fundingMonthlyRate = Math.pow(1 + Math.max(-99.99, fundingAnnualRate) / 100, 1 / 12) - 1;
             bucketPVCumulativeFactor *= (1 + fundingMonthlyRate);
-            // Compute theoretical gross need from desired income (rather than live requestedGrossWithdrawal)
+            // Compute theoretical gross need from desired income (rather than the live gross withdrawal)
             // so post-depletion months still include CGT and non-fixed strategies reflect desired income.
             const initialPrincipalRatio = balanceAtRetirement > 0
                 ? Math.max(0, Math.min(1, principalAtRetirement / balanceAtRetirement))
@@ -863,14 +920,21 @@ export function calculateDecumulation({
                 : 0;
             const appliedBucketTaxDecimal = usedSafePrimarily ? effectiveSafeTaxRateDecimal : taxRateDecimal;
             const effBucketWithdrawalTaxRate = profitFractionAtMonth * appliedBucketTaxDecimal;
-            const bucketNetRecurring = targetMonthlyIncome + activeExpenseAdjustment - activeIncomeAdjustment - (hasAdditionalIncome ? monthAdditionalIncome : 0);
+            const bucketNetRecurring = targetMonthlyIncome + activeExpenseAdjustment - activeIncomeAdjustment - (hasAdditionalIncome ? monthAdditionalIncome : 0)
+                + expenseCoveredByIncome;
             const bucketGrossRecurring = (bucketNetRecurring > 0 && effBucketWithdrawalTaxRate < 1)
                 ? bucketNetRecurring / (1 - effBucketWithdrawalTaxRate)
                 : bucketNetRecurring;
             const discountedRecurring = bucketPVCumulativeFactor !== 1
                 ? bucketGrossRecurring / bucketPVCumulativeFactor
                 : bucketGrossRecurring;
-            const bucketOneTimeNet = monthOneTimeExpense - monthOneTimeIncome;
+            // One-time expenses are sold before this month's interest and pay tax on the profit portion
+            const preInterestProfitFraction = preInterestBucketFactor > 0
+                ? Math.max(0, 1 - initialPrincipalRatio / (preInterestBucketFactor * nominalBasisFactor))
+                : 0;
+            const oneTimeEffTax = preInterestProfitFraction * appliedBucketTaxDecimal;
+            const grossOneTimeExpense = oneTimeEffTax < 1 ? expenseToSell / (1 - oneTimeEffTax) : expenseToSell;
+            const bucketOneTimeNet = grossOneTimeExpense + monthUntaxedExpense - oneTimeIncomeToInvest;
             const discountedOneTime = preInterestBucketFactor !== 1
                 ? bucketOneTimeNet / preInterestBucketFactor
                 : bucketOneTimeNet;
@@ -881,7 +945,7 @@ export function calculateDecumulation({
         } else {
             // Deferred CGT model matching actual withdrawal taxation:
             // Portfolio compounds pre-tax; recurring withdrawals pay tax on their embedded profit fraction,
-            // while ONE_TIME_EXPENSE is deducted gross before interest (matching the simulation loop).
+            // while ONE_TIME_EXPENSE is sold before interest and grossed up for tax (matching the simulation loop).
             const preInterestFactor = requiredCapitalCumulativeFactor;
             requiredCapitalCumulativeFactor *= (1 + monthlyRate);
             const initialPrincipalRatio = balanceAtRetirement > 0
@@ -891,7 +955,7 @@ export function calculateDecumulation({
                 ? Math.max(0, 1 - initialPrincipalRatio / requiredCapitalCumulativeFactor)
                 : 0;
             const effWithdrawalTaxRate = profitFractionAtMonth * taxRateDecimal;
-            const netRecurringNeed = monthlyNeed - monthOneTimeIncome;
+            const netRecurringNeed = monthlyNeed - oneTimeIncomeToInvest + expenseCoveredByIncome;
             const grossRecurringNeed = (netRecurringNeed > 0 && effWithdrawalTaxRate < 1)
                 ? netRecurringNeed / (1 - effWithdrawalTaxRate)
                 : netRecurringNeed;
@@ -899,9 +963,16 @@ export function calculateDecumulation({
             const discountedRecurring = requiredCapitalCumulativeFactor !== 1
                 ? grossRecurringNeed / requiredCapitalCumulativeFactor
                 : grossRecurringNeed;
+            // One-time expenses are sold before this month's interest and pay tax on the profit portion
+            const preInterestProfitFraction = preInterestFactor > 0
+                ? Math.max(0, 1 - initialPrincipalRatio / preInterestFactor)
+                : 0;
+            const oneTimeEffTax = preInterestProfitFraction * taxRateDecimal;
+            const grossOneTimeExpense = (oneTimeEffTax < 1 ? expenseToSell / (1 - oneTimeEffTax) : expenseToSell)
+                + monthUntaxedExpense;
             const discountedOneTime = preInterestFactor !== 1
-                ? monthOneTimeExpense / preInterestFactor
-                : monthOneTimeExpense;
+                ? grossOneTimeExpense / preInterestFactor
+                : grossOneTimeExpense;
             requiredCapitalCumulativePV += discountedRecurring + discountedOneTime;
             if (requiredCapitalCumulativePV > requiredCapitalPV) {
                 requiredCapitalPV = requiredCapitalCumulativePV;

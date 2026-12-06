@@ -7,7 +7,7 @@ import { getProjectedAgeDate } from '../../utils/dateUtils';
 
 const ymFromDate = (date) => date.getFullYear() * 12 + date.getMonth();
 
-export function LoanItemRow({ item, isHe, isLight, currency, t, onChange, onDelete, onToggleEnabled, projFactor, projYears, showInflation, totalMonthly = 0, currentSavings = 0, inputs, results }) {
+export function LoanItemRow({ item, isHe, isLight, currency, t, onChange, onDelete, onToggleEnabled, projFactor, projYears, showInflation, totalMonthly: _totalMonthly = 0, currentSavings = 0, inputs, results }) {
     const [open, setOpen] = useState((item.tracks || []).length <= 1);
     const [analysisOpen, setAnalysisOpen] = useState(false);
     const [editingLabel, setEditingLabel] = useState(false);

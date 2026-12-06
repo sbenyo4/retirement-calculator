@@ -328,7 +328,7 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
         if (activeTab !== 'extremes') return;
         if (!extremesInitRef.current) extremesInitRef.current = true;
         computeExtremes();
-    }, [activeTab, computeExtremes]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [activeTab, computeExtremes]);
 
     // Init compare rows on first tab visit
     useEffect(() => {

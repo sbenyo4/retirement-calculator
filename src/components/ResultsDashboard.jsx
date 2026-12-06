@@ -296,7 +296,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             });
 
             return columns;
-        } catch (error) {
+        } catch {
             // Silently handle expected errors during profile loading
             return [];
         }
@@ -401,7 +401,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 color,
                 canShowMinus
             };
-        } catch (error) {
+        } catch {
             // Silently return null for expected validation errors during profile loading
             return null;
         }
@@ -523,7 +523,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                     }
                 ]
             };
-        } catch (error) {
+        } catch {
             // Silently handle expected errors during profile loading
             return { labels: [], datasets: [] };
         }

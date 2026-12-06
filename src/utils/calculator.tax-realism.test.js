@@ -210,7 +210,7 @@ describe('Tax Calculation Realism', () => {
                 id: 'late-expense',
                 type: 'oneTimeExpense',
                 amount: 50000,
-                startDate: `${futureYear}-06`,
+                startDate: { year: futureYear, month: 6 },
                 enabled: true,
             }],
         });

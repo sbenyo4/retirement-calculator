@@ -4,7 +4,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { formatCurrency } from '../utils/formatters';
 import { getProjectedAgeDate } from '../utils/dateUtils';
 import { LocalizedDateInput } from './common/LocalizedDateInput';
-import { generateRetirementChecklistInsights, applyChecklistDiff, explainChecklistItem, generateChecklistOverview, localizeAiError } from '../utils/ai-calculator';
+import { generateRetirementChecklistInsights, explainChecklistItem, generateChecklistOverview, localizeAiError } from '../utils/ai-calculator';
 import { getChatResponse } from '../utils/ai-chat';
 import { useAuth } from '../contexts/AuthContext';
 import { getChecklistState, setChecklistState, getChecklistOverview, setChecklistOverview } from '../utils/db';
@@ -55,8 +55,6 @@ function buildItems(inputs, results, language) {
     const monthlyIncome = parseFloat(inputs?.monthlyNetIncomeDesired) || 0;
     const taxRate = parseFloat(inputs?.taxRate) || 0;
     const inflationRate = parseFloat(inputs?.inflationRate) || 0;
-    const isRetired = currentAge >= retirementAge;
-    const yearsTillRetirement = Math.max(0, retirementAge - currentAge);
     const retirementYears = retirementEndAge - retirementAge;
     const balanceAtRetirement = results?.balanceAtRetirement || 0;
     const ranOutAtAge = results?.ranOutAtAge || null;
@@ -69,7 +67,6 @@ function buildItems(inputs, results, language) {
     // Timing shorthands
     const before = (yrs) => ({ type: 'before', value: -yrs });           // N years before retirement
     const atRet = () => ({ type: 'range', value: -1, valueTo: 1 }); // around retirement date
-    const after = (yrs) => ({ type: 'after', value: yrs });             // N years after retirement
     const byAge = (age) => ({ type: 'age', value: age });              // by a specific age
     const ongoing = () => ({ type: 'ongoing' });                       // recurring / always relevant
 
@@ -657,7 +654,6 @@ function getTimingStatus(timing, inputs, checked) {
     if (!timing) return null;
     const currentAge = parseFloat(inputs?.currentAge) || 30;
     const retAge = parseFloat(inputs?.retirementStartAge) || 67;
-    const isHe = false; // resolved per caller
     const yearsToRet = retAge - currentAge;
 
     let yearsUntilDeadline = null; // positive = still time, negative = overdue
@@ -713,7 +709,6 @@ function TimingBadge({ timing, inputs, checked, isLight, language }) {
         label = isHe ? 'שוטף' : 'Ongoing';
         colorClass = isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/15 text-blue-300';
     } else if (s.status === 'overdue') {
-        const abs = Math.abs(s.years);
         label = isHe ? `באיחור ${fmt(s.years)}` : `${fmt(s.years)} overdue`;
         colorClass = isLight ? 'bg-red-100 text-red-700' : 'bg-red-500/20 text-red-300';
     } else if (s.status === 'urgent') {
@@ -735,7 +730,7 @@ function TimingBadge({ timing, inputs, checked, isLight, language }) {
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
-function PriorityBadge({ priority, isLight, language }) {
+function PriorityBadge({ priority, isLight: _isLight, language }) {
     const p = PRIORITIES[priority];
     if (!p) return null;
     const label = language === 'he' ? p.he : p.en;
@@ -815,7 +810,7 @@ function AiTextRenderer({ text, isLight }) {
         <div className="space-y-2">
             {text.split('\n').map((line, i) => {
                 if (!line.trim()) return null;
-                const isBullet = /^[•\-\*]\s/.test(line.trim()) || /^\d+\.\s/.test(line.trim());
+                const isBullet = /^[•\-*]\s/.test(line.trim()) || /^\d+\.\s/.test(line.trim());
                 const isHeading = line.startsWith('**') && line.endsWith('**');
                 if (isHeading) {
                     return (
@@ -884,7 +879,7 @@ function getTimingRecommendationText(item, inputs, language) {
     return null;
 }
 
-function AiExplanationRenderer({ text, isLight, language }) {
+function AiExplanationRenderer({ text, isLight, language: _language }) {
     const sections = [];
     let currentHeading = null;
     let currentLines = [];
@@ -911,8 +906,8 @@ function AiExplanationRenderer({ text, isLight, language }) {
     const renderLine = (line, i) => {
         if (!line.trim()) return null;
         const isNumbered = /^\d+\.\s/.test(line.trim());
-        const isBullet = /^[•\-\*]\s/.test(line.trim());
-        const cleanLine = isNumbered ? line.replace(/^\d+\.\s+/, '') : isBullet ? line.replace(/^[•\-\*]\s+/, '') : line;
+        const isBullet = /^[•\-*]\s/.test(line.trim());
+        const cleanLine = isNumbered ? line.replace(/^\d+\.\s+/, '') : isBullet ? line.replace(/^[•\-*]\s+/, '') : line;
         const num = isNumbered ? line.match(/^\d+/)?.[0] : null;
         const parts = cleanLine.split(/(\*\*[^*]+\*\*)/);
         const content = parts.map((p, j) =>
@@ -1028,7 +1023,7 @@ function buildItemChatSystemPrompt(item, inputs, results, aiExplanation, languag
     return `You are an expert Israeli retirement advisor helping the user understand and act on a specific retirement checklist item.\n\nUser data:\n${ctx}\n\nTopic:\n${itemInfo}${explainBlock}\n\nReply in English, concisely and practically. Don't repeat what was already explained unless asked. Give actionable advice relevant to this user's specific profile.`;
 }
 
-function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked, onCheck, onConfirmRemove, onKeepItem, isNew, onSeen, onKeepNew, onDismissNew, onManualRemove, onChangeItem, uid, categoryTitle, categoryEmoji, categoryIcon: CatIcon, inputs, results, aiProvider, aiModel, apiKeyOverride, aiExplanation, onSetAiExplanation, isLocked, onToggleLock }) {
+function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked, onCheck, onConfirmRemove: _onConfirmRemove, onKeepItem: _onKeepItem, isNew, onSeen, onKeepNew, onDismissNew, onManualRemove, onChangeItem, uid, categoryTitle, categoryEmoji, categoryIcon: CatIcon, inputs, results, aiProvider, aiModel, apiKeyOverride, aiExplanation, onSetAiExplanation, isLocked, onToggleLock }) {
     const p = PRIORITIES[item.priority] || PRIORITIES.medium;
     const isHe = language === 'he';
 
@@ -1690,7 +1685,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
             );
 }
 
-            export default function RetirementChecklist({results, inputs, language, t, aiProvider, aiModel, apiKeyOverride}) {
+            export default function RetirementChecklist({results, inputs, language, t: _t, aiProvider, aiModel, apiKeyOverride}) {
     const {theme} = useTheme();
             const isLight = theme === 'light';
             const isRtl = language === 'he';
@@ -2016,7 +2011,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                     if (i.id === id && i.reminder) {
                 changed = true;
             changedItems = true;
-            const {reminder, ...rest } = i;
+            const {reminder: _reminder, ...rest } = i;
             return rest;
                     }
             return i;
@@ -2121,11 +2116,6 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
 
 
     // Clear list only (no AI call) — next auto or manual refresh starts fresh
-    const handleClearList = useCallback(() => {
-                setAiData(null);
-            setAiTimestamp(null);
-            if (uid) setChecklistState(uid, {categories: [], snapshot: null, updatedAt: Date.now() }).catch(() => { });
-    }, [uid]);
 
     // Reset to the fixed static base list — AI will diff from this clean baseline
     const handleResetToBase = useCallback(() => {
@@ -2459,14 +2449,6 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                 });
     };
 
-    const handleGoToCategory = (catId, itemId) => {
-                setSearchQuery('');
-            setTimingFilter(null);
-            setExpandedCategories(new Set([catId]));
-            if (itemId) {
-                setExpandedItems(prev => { const next = new Set(prev); next.add(itemId); return next; });
-        }
-    };
 
     const categoryIcon = (cat) => {
         // Match on stable category ID first (most reliable — AI is instructed to use fixed IDs)
@@ -2638,7 +2620,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                             { mode: 'hasNote', icon: MessageSquare, count: hasNoteCount, active: 'bg-amber-600 text-white ring-1 ring-amber-500', inactive: 'text-amber-500 hover:bg-amber-500/30', badge: 'bg-amber-600', tip: txt('Notes', 'הערות') },
                             { mode: 'hasReminder', icon: Bell, count: hasReminderCount, active: 'bg-blue-600 text-white ring-1 ring-blue-500', inactive: 'text-blue-500 hover:bg-blue-500/30', badge: 'bg-blue-600', tip: txt('Reminders', 'תזכורות') },
                             { mode: 'dismissed', icon: EyeOff, count: dismissedCount, active: 'bg-gray-500 text-white ring-1 ring-gray-400', inactive: 'text-gray-400 hover:bg-gray-500/30', badge: 'bg-gray-500', tip: txt('Dismissed', 'נדחו') },
-                        ].map(({ mode, icon: Icon, count, active, inactive, badge, tip }) => (
+                        ].map(({ mode, icon: _Icon, count, active, inactive, badge, tip }) => (
                             <button
                                 key={mode}
                                 onClick={() => { setFilterMode(f => f === mode ? null : mode); setTimingFilter(null); }}
@@ -2884,7 +2866,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                                     <EyeOff size={13} />
                                     {txt(`${dismissedItems.length} dismissed item${dismissedItems.length !== 1 ? 's' : ''}`, `${dismissedItems.length} פריטים שנדחו`)}
                                 </div>
-                                {dismissedItems.map(({ id, catId, categoryTitle, item }) => {
+                                {dismissedItems.map(({ id, catId: _catId, categoryTitle, item }) => {
                                     const p = PRIORITIES[item.priority] || PRIORITIES.medium;
                                     return (
                                         <div key={id} className={`rounded-xl ring-1 overflow-hidden ${isLight ? 'ring-gray-200 bg-white opacity-70' : 'ring-white/10 bg-white/5 opacity-60'}`}>
