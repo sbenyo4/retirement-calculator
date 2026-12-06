@@ -129,7 +129,7 @@ export function computeTopSensitivityDrivers(inputs, baselineEndBalance) {
     const safeRate = Number.isFinite(parsedSafeRate) ? parsedSafeRate : retRate;
 
     const evalEnd = (patch) => {
-        const res = calculateRetirementProjection({ ...inputs, ...patch });
+        const res = calculateRetirementProjection({ ...inputs, ...patch }, null, { skipRequiredCapitalSearch: true });
         return Number.isFinite(res?.balanceAtEnd) ? res.balanceAtEnd : baselineEndBalance;
     };
 

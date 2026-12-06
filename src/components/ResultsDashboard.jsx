@@ -8,6 +8,7 @@ import { getProjectedYear } from '../utils/dateUtils';
 import { isPlanFunded } from '../utils/calculators/helpers';
 import { computeEndBalanceRange, getAvailableEndBalanceRangeModes, readSavedEndBalanceRangeMode, saveEndBalanceRangeMode, getDisplayedRangeMin } from '../utils/endBalanceRange';
 import { mergeGlobalPensionFields } from '../utils/pensionFields';
+import { summarizeAccumulation } from '../utils/accumulationSummary';
 import { AmortizationTable, AmortizationTableButton, AmortizationTableModal } from './AmortizationTable';
 import { SensitivityRangeChart, SensitivityRangeButton, SensitivityRangeModal } from './SensitivityRangeChart';
 import { SensitivityHeatmapButton, SensitivityHeatmapModal } from './SensitivityHeatmap';
@@ -551,19 +552,20 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
         return { labels, datasets };
     }, [showStrategyComparison, analysisInputs, results?.history, STRATEGY_LINES, language]);
 
+    // Growth split (deposits / interest / life events) from the engine's own month-by-month accumulation
+    const accumulationSummary = useMemo(
+        () => (activeResults ? summarizeAccumulation(activeResults, inputs) : null),
+        [activeResults, inputs]
+    );
+
+    // CoastFIRE: today's amount that grows (no further deposits) to the required capital,
+    // over the same months and per-year rates the projection uses.
     const coastFireNumber = useMemo(() => {
         const target = activeResults?.requiredCapitalAtRetirement;
-        if (!target) return null;
-        const yearsToRetirement = (parseFloat(inputs?.retirementStartAge) || 67) - (parseFloat(inputs?.currentAge) || 30);
-        if (yearsToRetirement <= 0) return null;
-        const parsedNominal = parseFloat(inputs?.annualReturnRate);
-        const nominalRate = Number.isFinite(parsedNominal) ? parsedNominal : 7;
-        const parsedInflation = parseFloat(inputs?.inflationRate);
-        const inflation = Number.isFinite(parsedInflation) ? parsedInflation : 0;
-        const realReturn = ((1 + nominalRate / 100) / (1 + inflation / 100)) - 1;
-        if (realReturn <= -1) return null;
-        return target / Math.pow(1 + realReturn, yearsToRetirement);
-    }, [activeResults?.requiredCapitalAtRetirement, inputs?.retirementStartAge, inputs?.currentAge, inputs?.annualReturnRate, inputs?.inflationRate]);
+        if (!target || !accumulationSummary || accumulationSummary.months <= 0) return null;
+        if (!(accumulationSummary.growthFactor > 0)) return null;
+        return target / accumulationSummary.growthFactor;
+    }, [activeResults?.requiredCapitalAtRetirement, accumulationSummary]);
 
     const fiAgeInfo = useMemo(() => {
         const target = activeResults?.requiredCapitalAtRetirement;
@@ -1395,12 +1397,10 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                 color="text-blue-400"
                                 onInfoClick={() => setShowRetirementTargetModal(true)}
                                 extraContent={(() => {
-                                    const currentSavings = parseFloat(inputs.currentSavings || 0);
-                                    const monthlyContribution = parseFloat(inputs.monthlyContribution || 0);
-                                    const yearsUntilRetirement = Math.max(0, parseFloat(inputs.retirementStartAge || 67) - parseFloat(inputs.currentAge || 30));
-                                    const totalContributions = monthlyContribution * 12 * yearsUntilRetirement;
-                                    const accumulatedFromToday = balanceAtRetirement - currentSavings;
-                                    const interestEarned = accumulatedFromToday - totalContributions;
+                                    const accumulatedFromToday = accumulationSummary?.accumulated ?? 0;
+                                    const totalContributions = accumulationSummary?.contributions ?? 0;
+                                    const interestEarned = accumulationSummary?.interest ?? 0;
+                                    const eventsNet = accumulationSummary?.events ?? 0;
 
                                     return (
                                         <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
@@ -1420,7 +1420,10 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                                 </button>
                                             </div>
                                             <div className="text-[9px] text-gray-400">
-                                                ({t('deposits') || 'הפקדות'}: {formatCurrency(totalContributions)} | {t('interest') || 'ריבית'}: {formatCurrency(interestEarned)})
+                                                ({t('deposits') || 'הפקדות'}: {formatCurrency(totalContributions)} | {t('interest') || 'ריבית'}: {formatCurrency(interestEarned)}
+                                                {Math.abs(eventsNet) >= 1 && (
+                                                    <> | {language === 'he' ? 'אירועים' : 'Events'}: {formatCurrency(eventsNet)}</>
+                                                )})
                                             </div>
                                         </div>
                                     );
@@ -1466,7 +1469,22 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                             <SummaryCard
                                 label={t('capitalPreservation')}
                                 value={formatCurrency(requiredCapitalForPerpetuity)}
-                                subtext={t('preservePrincipal')}
+                                subtext={(() => {
+                                    const weighted = activeResults.requiredCapitalForPerpetuityWeighted;
+                                    if (weighted == null || !Number.isFinite(weighted)) return t('preservePrincipal');
+                                    return (
+                                        <span
+                                            title={language === 'he'
+                                                ? 'המספר הראשי: לפי ריבית הדלי הבטוח בלבד (שמרני). בסוגריים: לפי ריבית משוקללת של שני הדליים, כל דלי בחלקו בפרישה, בריבית הממוצעת שלו ובמס שלו'
+                                                : 'Main figure: Safe Bucket rate only (conservative). In brackets: weighted return of both buckets by their share at retirement, each at its own average rate and tax'}
+                                        >
+                                            {t('preservePrincipal')}
+                                            <span className={`block whitespace-normal ${isLight ? 'text-emerald-700' : 'text-emerald-300/80'}`}>
+                                                ({language === 'he' ? 'משוקלל' : 'weighted'}: {formatCurrency(weighted)})
+                                            </span>
+                                        </span>
+                                    );
+                                })()}
                                 color="text-emerald-400"
                                 extraContent={
                                     <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
@@ -1855,7 +1873,7 @@ function EndBalanceTargetModal({ isOpen, onClose, inputs, results, language, cur
         // Strip the target constraint so we see what the portfolio does at full desired withdrawal
         const baseInputs = { ...inputs, targetEndBalance: '' };
         const calcEnd = (overrides) => {
-            try { return calculateRetirementProjection({ ...baseInputs, ...overrides })?.balanceAtEnd ?? 0; }
+            try { return calculateRetirementProjection({ ...baseInputs, ...overrides }, null, { skipRequiredCapitalSearch: true })?.balanceAtEnd ?? 0; }
             catch { return 0; }
         };
 

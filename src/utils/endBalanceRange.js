@@ -4,6 +4,9 @@ import { getCalendarYearForMonth } from './calculators/helpers';
 import { rebalanceRatesToTarget } from './variableRatesUtils';
 import { computeSafeBucketEndBalanceRange } from './safeBucketRecommendation';
 
+// Only the end balance is read here: skip the required-capital search
+const BALANCE_ONLY = { skipRequiredCapitalSearch: true };
+
 const RANGE_MODE_STORAGE_KEY = 'rc_endBalanceRangeMode';
 
 /** Range modes that apply to these inputs, in display/cycle order. */
@@ -143,13 +146,13 @@ export function computeEndBalanceRange({ inputs, activeResults, mode }) {
                         variableRates: {},
                         safeVariableRates: {},
                         surplusVariableRates: ramp,
-                    }).balanceAtEnd || 0;
+                    }, null, BALANCE_ONLY).balanceAtEnd || 0;
                 }
                 return calculateRetirementProjection({
                     ...inputs,
                     variableRatesEnabled: true,
                     variableRates: ramp,
-                }).balanceAtEnd || 0;
+                }, null, BALANCE_ONLY).balanceAtEnd || 0;
             };
 
             const rawMax = buildMarketScenario(true);
@@ -186,7 +189,7 @@ export function computeEndBalanceRange({ inputs, activeResults, mode }) {
                 if (!m) return null;
                 overrides.variableRates = m;
             }
-            return calculateRetirementProjection({ ...inputs, ...overrides }).balanceAtEnd || 0;
+            return calculateRetirementProjection({ ...inputs, ...overrides }, null, BALANCE_ONLY).balanceAtEnd || 0;
         };
 
         const rawMax = buildCustomScenario(true);

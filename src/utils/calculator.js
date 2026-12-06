@@ -10,6 +10,8 @@ import { EVENT_TYPES } from '../constants.js';
 import { mergeScenarioIntoRates } from './scenarioUtils.js';
 import { translations } from './translations.js';
 import { getMonthsBetweenAges } from './dateUtils.js';
+import { findRequiredCapital } from './calculators/requiredCapital.js';
+import { WITHDRAWAL_STRATEGIES } from '../constants.js';
 
 /**
  * Input keys that must never be coerced to numbers (strings, flags, structured data,
@@ -214,7 +216,7 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         surplusVariableRates: realSurplusVariableRates
     };
 
-    const decumResult = calculateDecumulation({
+    const decumParams = {
         startMonthIndex: lastMonthIndex,
         monthsInRetirement,
         balanceAtRetirement,
@@ -230,7 +232,31 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         startYear,
         startMonth,
         parameters: inputs.fiscalParameters || null // Pass dynamic parameters
-    }, t);
+    };
+    const decumResult = calculateDecumulation(decumParams, t);
+
+    // Required capital = the smallest balance at retirement that funds the desired spending
+    // (fixed withdrawals of the target income) through the end age, found by running the real
+    // simulation. The same cost-basis share and bucket settings as the actual plan are kept.
+    // Skipped on fast inner-loop probes (skipNI), which use only the end balance / funding status.
+    let requiredCapitalAtRetirement = decumResult.requiredCapitalPV;
+    const searchRequiredCapital = options?.skipRequiredCapitalSearch !== undefined
+        ? !options.skipRequiredCapitalSearch
+        : !options?.skipNI;
+    if (searchRequiredCapital && monthsInRetirement > 0) {
+        const principalShare = balanceAtRetirement > 0 ? Math.max(0, totalPrincipal / balanceAtRetirement) : 1;
+        const fixedInputs = { ...realInputs, withdrawalStrategy: WITHDRAWAL_STRATEGIES.FIXED };
+        const exact = findRequiredCapital(
+            (balance) => calculateDecumulation({
+                ...decumParams,
+                inputs: fixedInputs,
+                balanceAtRetirement: balance,
+                totalPrincipal: balance * principalShare,
+            }, t),
+            decumResult.requiredCapitalPV
+        );
+        if (exact !== null) requiredCapitalAtRetirement = exact;
+    }
 
     // Determine effective rate for post-retirement (Used for Perpetuity Calc)
     // If buckets are enabled, the 'Safe Bucket Rate' is the assumption for living off interest (Perpetuity)
@@ -272,6 +298,36 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         }
     }
 
+    // Interest-only capital at the WEIGHTED return of both buckets (shown alongside the conservative
+    // safe-rate figure): each bucket's share at retirement earns its own average rate, taxed at its own rate.
+    let requiredCapitalForPerpetuityWeighted = null;
+    if (parsedInputs.enableBuckets && balanceAtRetirement > 0 && monthsInRetirement > 0) {
+        const fromMonth = lastMonthIndex + 1;
+        const toMonth = lastMonthIndex + Math.floor(monthsInRetirement);
+        const avgRate = (fallback, map) => {
+            if (!effectiveVariableRatesEnabled || !map || Object.keys(map).length === 0) return fallback;
+            let cumFactor = 1;
+            let count = 0;
+            for (let m = fromMonth; m <= toMonth; m++) {
+                const r = parseFloat(map[getCalendarYearForMonth(m, startYear, startMonth)]);
+                cumFactor *= Math.pow(1 + Math.max(-99.99, !isNaN(r) ? r : fallback) / 100, 1 / 12);
+                count++;
+            }
+            return count > 0 && cumFactor > 0 ? (Math.pow(cumFactor, 12 / count) - 1) * 100 : fallback;
+        };
+        const netMonthlyYield = (annualPct, taxDecimal) => {
+            const monthly = Math.pow(1 + Math.max(-99.99, annualPct) / 100, 1 / 12) - 1;
+            return monthly > 0 ? monthly * (1 - taxDecimal) : monthly;
+        };
+        const safeShare = Math.max(0, Math.min(1, (decumResult.initialSafeBalance || 0) / balanceAtRetirement));
+        const weightedYield =
+            safeShare * netMonthlyYield(avgRate(realBucketSafeRate, realSafeVariableRates), safeTaxRateDecimal)
+            + (1 - safeShare) * netMonthlyYield(avgRate(realBucketSurplusRate, realSurplusVariableRates), effectiveTaxRateDecimal);
+        requiredCapitalForPerpetuityWeighted = weightedYield > 0
+            ? averageMonthlyNetIncomeDesired / weightedYield
+            : Infinity;
+    }
+
     // 4. Statistics (Phase 3)
     const statsTaxRateDecimal = parsedInputs.enableBuckets
         ? safeTaxRateDecimal
@@ -279,7 +335,7 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
     const statsResult = calculateStatistics({
         balanceAtRetirement,
         totalPrincipal,
-        requiredCapitalAtRetirement: decumResult.requiredCapitalPV,
+        requiredCapitalAtRetirement,
         monthlyNetIncomeDesired: averageMonthlyNetIncomeDesired,
         monthlyContribution,
         annualReturnRate: effectiveAccumRate, // Accumulation Rate (for PV to today)
@@ -322,8 +378,9 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         retirementIncomeCoverage: decumResult.retirementIncomeCoverage,
         unfundedAccumulationExpenses: accumResult.unfundedExpenses,
         ranOutAtAge: accumResult.ranOutAtAge ?? decumResult.ranOutAtAge,
-        requiredCapitalAtRetirement: decumResult.requiredCapitalPV,
+        requiredCapitalAtRetirement,
         requiredCapitalForPerpetuity: statsResult.requiredCapitalForPerpetuity,
+        requiredCapitalForPerpetuityWeighted,
         safeBucketAutoRequired: decumResult.safeBucketAutoRequired,
         maxMarketDrawdownPct: decumResult.maxMarketDrawdownPct || 0,
         forcedLossSales: decumResult.forcedLossSales || 0,

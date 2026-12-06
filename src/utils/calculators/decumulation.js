@@ -202,6 +202,7 @@ export function calculateDecumulation({
         }
         initialSafeTarget = hasCustomSafeAmount ? safeBalance : 0;
     }
+    const initialSafeBalance = enableBuckets ? safeBalance : 0;
     let safeNominalPrincipal = safePrincipal;
 
     // Pre-calculate event month ranges — dates never change during the loops
@@ -1115,6 +1116,7 @@ export function calculateDecumulation({
         totalNetWithdrawal, // Total net
         requiredCapitalPV: finalRequiredCapitalPV, // The Magic Number (Required Capital At Retirement)
         safeBucketAutoRequired,
+        initialSafeBalance,
         monthsInRetirement,
         maxMarketDrawdownPct,
         forcedLossSales,
