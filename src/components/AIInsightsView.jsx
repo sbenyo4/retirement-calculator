@@ -158,8 +158,9 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
 
     return (
         // Force LTR for scrollbar position, then set direction back for content
-        // max-h-[600px] limits the height to prevent expanding the dashboard indefinitely
-        <div className="max-h-[600px] h-full overflow-y-auto px-1 custom-scrollbar" dir="ltr">
+        // Mobile: max-h-[600px] keeps the page from growing indefinitely.
+        // Desktop: the dashboard gives this view the column height (down to the parameters panel bottom).
+        <div className="max-h-[600px] lg:max-h-none h-full overflow-y-auto px-1 custom-scrollbar" dir="ltr">
             <div className={`p-4 space-y-6 ${isHebrew ? 'rtl' : 'ltr'}`} dir={isHebrew ? 'rtl' : 'ltr'}>
                 {error && (
                     <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-xl relative overflow-hidden">

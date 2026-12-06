@@ -1087,7 +1087,7 @@ function MainApp() {
             </div>
           </div>
 
-          <div className={isSummaryFullWidth && settings.calculationMode !== 'planning' ? 'lg:col-span-12' : 'lg:col-span-8'} style={{overflow:'hidden', alignSelf:'stretch', marginBottom:'2px'}}>
+          <div className={`${isSummaryFullWidth && settings.calculationMode !== 'planning' ? 'lg:col-span-12' : 'lg:col-span-8'} lg:flex lg:flex-col`} style={{overflow:'hidden', alignSelf:'stretch', marginBottom:'2px'}}>
             <ErrorBoundary t={t}>
               {validationError && (
                 <div className={`border rounded-xl p-4 mb-4 ${theme === 'light' ? 'bg-red-50 border-red-300 text-red-900' : 'bg-red-900/50 border-red-500 text-white'}`}>

@@ -840,7 +840,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     const endYear = getProjectedYear(inputs.retirementEndAge, inputs.currentAge, inputs.birthdate, inputs.manualAge);
 
     return (
-        <div className="space-y-3 flex flex-col">
+        <div className="space-y-3 flex flex-col lg:flex-1 lg:min-h-0">
             {/* View Toggle */}
             <div className={`flex p-1.5 gap-1.5 rounded-xl shrink-0 border ${isLight ? 'bg-slate-200/70 border-slate-200/80' : 'bg-slate-900/50 border-white/10'}`}>
                 <button
@@ -946,7 +946,10 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 </Suspense>
             ) : activeTab === 'insights' ? (
                 <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-7 w-7 border-b-2 border-purple-400" /></div>}>
-                    <div>
+                    {/* Desktop: fill the column down to the bottom of the parameters panel and scroll inside,
+                        without adding height of its own (the row height stays set by the parameters panel) */}
+                    <div className="lg:relative lg:flex-1 lg:min-h-0">
+                        <div className="lg:absolute lg:inset-0">
                         <AIInsightsView
                             inputs={inputs}
                             results={results}
@@ -961,6 +964,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                             insightsData={aiInsightsData}
                             onInsightsChange={setAiInsightsData}
                         />
+                        </div>
                     </div>
                 </Suspense>
             ) : activeTab === 'budget' ? (
