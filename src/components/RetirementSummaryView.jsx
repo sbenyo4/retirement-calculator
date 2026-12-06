@@ -1000,6 +1000,11 @@ export default function RetirementSummaryView({
                     </div>
                     <div className={`text-2xl font-extrabold tabular-nums mt-0.5 ${textPrimary}`}>
                         {budgetSummary.hasData ? fmt(budgetSummary.budgetAvg) : fmt(budgetSummary.targetAvg || desiredMonthly)}
+                        {budgetSummary.hasData && budgetSummary.pctOfTarget != null && (
+                            <span className={`text-xs font-semibold ms-1.5 ${textMuted}`}>
+                                ({isHe ? `${budgetSummary.pctOfTarget}% מהיעד` : `${budgetSummary.pctOfTarget}% of target`})
+                            </span>
+                        )}
                     </div>
                     <div className={`text-[11px] mt-0.5 truncate font-medium ${
                         !budgetSummary.hasData
@@ -1014,8 +1019,8 @@ export default function RetirementSummaryView({
                                     ? `חריגה ב-${budgetSummary.deficitYearsCount}/${budgetSummary.yearsCount} ש׳ (שיא ${fmtShort(Math.abs(budgetSummary.worstYear?.diff || 0))} ב-${budgetSummary.worstYear?.year})`
                                     : `Deficit in ${budgetSummary.deficitYearsCount}/${budgetSummary.yearsCount}y`)
                                 : (isHe
-                                    ? `מרווח ממוצע ${fmtSignedShort(budgetSummary.avgDiff)} (${budgetSummary.pctOfTarget}%)`
-                                    : `Avg buffer ${fmtSignedShort(budgetSummary.avgDiff)} (${budgetSummary.pctOfTarget}%)`))
+                                    ? `מרווח ממוצע ${fmtSignedShort(budgetSummary.avgDiff)}${budgetSummary.pctOfTarget != null ? ` (${100 - budgetSummary.pctOfTarget}%)` : ''}`
+                                    : `Avg buffer ${fmtSignedShort(budgetSummary.avgDiff)}${budgetSummary.pctOfTarget != null ? ` (${100 - budgetSummary.pctOfTarget}%)` : ''}`))
                             : (budgetSummary.hasVariableIncome
                                 ? (isHe ? `יעד משתנה: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}` : `Variable: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}`)
                                 : (isHe ? 'יעד חודשי (אין תקציב)' : 'Monthly target (no budget)'))}
