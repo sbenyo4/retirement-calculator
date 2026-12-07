@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
+    buildBudgetIncomeByYear,
+    comparePlanWithBudget,
     computeCrashResilienceSummary,
     computeFireAndSafetyMetrics,
     computeMonteCarloSuccessSummary,
@@ -439,5 +441,76 @@ describe('retirementSummary utilities', () => {
         expect(planActual.hasData).toBe(true);
         expect(planActual.onTrack).toBe(true);
         expect(planActual.delta).toBeGreaterThan(0);
+    });
+
+    it('builds per-year withdrawal amounts from budget items with optional percentage buffer', () => {
+        const budgetData = {
+            items: [
+                { id: 'rent', amount: 6000, frequency: 'monthly', status: 'active' },
+                { id: 'food', amount: 4000, frequency: 'monthly', status: 'active' },
+                {
+                    id: 'mortgage',
+                    type: 'loan',
+                    status: 'active',
+                    tracks: [{ id: 't1', amount: 5000, endDate: '2030-12-31' }],
+                },
+                { id: 'paused_item', amount: 9000, frequency: 'monthly', status: 'paused' },
+            ],
+            yearAmounts: {},
+        };
+
+        const exact = buildBudgetIncomeByYear(budgetData, [2030, 2031], { bufferPct: 0, baseYear: 2026 });
+        expect(exact.hasBudget).toBe(true);
+        expect(exact.usesSavedRetirementTotals).toBe(false);
+        expect(exact.rawByYear).toEqual({ 2030: 15000, 2031: 10000 });
+        expect(exact.byYear).toEqual({ 2030: 15000, 2031: 10000 });
+        expect(exact.avgRaw).toBe(12500);
+        expect(exact.avgWithBuffer).toBe(12500);
+
+        const buffered = buildBudgetIncomeByYear(budgetData, [2030, 2031], { bufferPct: 10, baseYear: 2026 });
+        expect(buffered.byYear).toEqual({ 2030: 16500, 2031: 11000 });
+        expect(buffered.avgRaw).toBe(12500);
+        expect(buffered.avgWithBuffer).toBe(13750);
+
+        const withSavedRetirementTotals = buildBudgetIncomeByYear(
+            { ...budgetData, retirementYearTotals: { 2030: 18000 } },
+            [2030, 2031],
+            { bufferPct: 5, baseYear: 2026 }
+        );
+        expect(withSavedRetirementTotals.usesSavedRetirementTotals).toBe(true);
+        expect(withSavedRetirementTotals.rawByYear).toEqual({ 2030: 18000, 2031: 10000 });
+        expect(withSavedRetirementTotals.byYear).toEqual({ 2030: 18900, 2031: 10500 });
+
+        expect(buildBudgetIncomeByYear(null, [2030]).hasBudget).toBe(false);
+        expect(buildBudgetIncomeByYear({ items: [] }, [2030]).hasBudget).toBe(false);
+    });
+
+    it('compares current retirement plan against budget + buffer withdrawal scenario', () => {
+        const nowYear = new Date().getFullYear();
+        const years = Array.from({ length: 12 }, (_, idx) => nowYear + 10 + idx);
+        const budgetData = {
+            items: [
+                { id: 'base', amount: 18000, frequency: 'monthly', status: 'active' },
+            ],
+            yearAmounts: {},
+        };
+
+        const exactBudgetPlan = buildBudgetIncomeByYear(budgetData, years, { bufferPct: 0, baseYear: nowYear });
+        const bufferedBudgetPlan = buildBudgetIncomeByYear(budgetData, years, { bufferPct: 15, baseYear: nowYear });
+
+        const cmpExact = comparePlanWithBudget(sampleInputs, exactBudgetPlan);
+        const cmpBuffered = comparePlanWithBudget(sampleInputs, bufferedBudgetPlan);
+
+        expect(cmpExact).not.toBeNull();
+        // sampleInputs desires 25,000/mo vs 18,000/mo budget → lower spending yields higher end balance & lower required capital
+        expect(cmpExact.delta.balanceAtEnd).toBeGreaterThan(0);
+        expect(cmpExact.delta.requiredCapitalAtRetirement).toBeLessThan(0);
+        expect(cmpExact.delta.surplus).toBeGreaterThan(0);
+        expect(cmpExact.budget.balanceAtEnd).toBeCloseTo(cmpExact.baseline.balanceAtEnd + cmpExact.delta.balanceAtEnd, 2);
+
+        // Adding +15% buffer (20,700/mo) reduces end balance compared to exact 0% budget (18,000/mo)
+        expect(cmpBuffered.budget.balanceAtEnd).toBeLessThan(cmpExact.budget.balanceAtEnd);
+        expect(cmpBuffered.budget.requiredCapitalAtRetirement).toBeGreaterThan(cmpExact.budget.requiredCapitalAtRetirement);
+        expect(comparePlanWithBudget(sampleInputs, { hasBudget: false })).toBeNull();
     });
 });

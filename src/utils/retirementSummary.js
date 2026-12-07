@@ -5,7 +5,7 @@ import { toMonthly, effectiveIsFixed, isBudgetItemPaused } from '../components/b
 import { getMonthsBetweenAges, getProjectedYear } from './dateUtils';
 import { EVENT_TYPES } from '../constants';
 import { getCalendarYearForMonth, isPlanFunded } from './calculators/helpers.js';
-import { findMonthlyWithdrawalForTargetEndBalance } from './calculators/goalSeek.js';
+import { findMonthlyWithdrawalForTargetEndBalance, runProjectionWithGoalSeek } from './calculators/goalSeek.js';
 import { MONTE_CARLO_ITERATIONS, prepareMonteCarloInputs, runMonteCarloPaths, summarizeMonteCarloResults } from './monteCarlo.js';
 
 /**
@@ -710,6 +710,140 @@ export function getRetirementMonthsByYear(inputs, baseYear = new Date().getFullY
         }
     }
     return monthsByYear;
+}
+
+/**
+ * Builds per-year monthly withdrawal amounts based on persisted BudgetPlanner data,
+ * with an optional percentage buffer (e.g. +10% above budget expenses).
+ * Saved per-year retirement totals (including retirement mode adjustments) take precedence
+ * when available; otherwise resolves items/loans/overrides for each year.
+ */
+export function buildBudgetIncomeByYear(
+    budgetData,
+    years = [],
+    { bufferPct = 0, baseYear = new Date().getFullYear() } = {}
+) {
+    const items = Array.isArray(budgetData?.items) ? budgetData.items : [];
+    const yearAmounts = budgetData?.yearAmounts || {};
+    const savedYearTotals = budgetData?.retirementYearTotals && typeof budgetData.retirementYearTotals === 'object'
+        ? budgetData.retirementYearTotals
+        : null;
+    const active = items.filter((it) => it && !isBudgetItemPaused(it) && it.status !== 'inactive');
+
+    if (active.length === 0 || !Array.isArray(years) || years.length === 0) {
+        return {
+            hasBudget: false,
+            byYear: {},
+            rawByYear: {},
+            avgRaw: 0,
+            avgWithBuffer: 0,
+            usesSavedRetirementTotals: false,
+        };
+    }
+
+    const parsedBuffer = parseFloat(bufferPct);
+    const safeBuffer = Number.isFinite(parsedBuffer) ? Math.max(-50, Math.min(200, parsedBuffer)) : 0;
+    const multiplier = 1 + safeBuffer / 100;
+
+    const rawByYear = {};
+    const byYear = {};
+    let rawSum = 0;
+    let bufferedSum = 0;
+    let count = 0;
+    let usesSavedRetirementTotals = false;
+
+    for (const rawYear of years) {
+        const y = parseInt(rawYear, 10);
+        if (!Number.isFinite(y)) continue;
+
+        const savedTotal = savedYearTotals ? parseFloat(savedYearTotals[y]) : NaN;
+        let budgetAmount;
+        if (Number.isFinite(savedTotal) && savedTotal >= 0) {
+            budgetAmount = savedTotal;
+            usesSavedRetirementTotals = true;
+        } else {
+            const resolvedY = resolveBudgetItemsForYear(items, yearAmounts, y, baseYear);
+            budgetAmount = sumResolvedMonthly(resolvedY).total;
+        }
+
+        if (Number.isFinite(budgetAmount) && budgetAmount > 0) {
+            const rawRounded = Math.round(budgetAmount);
+            const bufferedRounded = Math.max(1, Math.round(budgetAmount * multiplier));
+            rawByYear[y] = rawRounded;
+            byYear[y] = bufferedRounded;
+            rawSum += rawRounded;
+            bufferedSum += bufferedRounded;
+            count += 1;
+        }
+    }
+
+    return {
+        hasBudget: count > 0,
+        byYear,
+        rawByYear,
+        avgRaw: count > 0 ? Math.round(rawSum / count) : 0,
+        avgWithBuffer: count > 0 ? Math.round(bufferedSum / count) : 0,
+        usesSavedRetirementTotals,
+    };
+}
+
+/**
+ * Compares the user's current retirement projection against withdrawing strictly
+ * according to the per-year budget plan (with its chosen percentage buffer).
+ */
+export function comparePlanWithBudget(inputs, budgetPlan) {
+    if (!inputs || !budgetPlan?.hasBudget) return null;
+    try {
+        const hasTargetEnd = inputs.targetEndBalance !== '' && inputs.targetEndBalance != null && !isNaN(parseFloat(inputs.targetEndBalance));
+        const baseline = hasTargetEnd
+            ? runProjectionWithGoalSeek(inputs).projection
+            : calculateRetirementProjection(inputs, null, { skipNI: true });
+
+        const fastOpts = baseline?._accumResult
+            ? { precomputedAccum: baseline._accumResult, skipValidation: true, skipNI: true }
+            : { skipValidation: true, skipNI: true };
+
+        const budgetProj = calculateRetirementProjection({
+            ...inputs,
+            withdrawalStrategy: 'fixed',
+            yearlyIncomeOverrides: { ...budgetPlan.byYear },
+            targetEndBalance: '',
+        }, null, fastOpts);
+
+        const baseEnd = baseline?.balanceAtEnd ?? 0;
+        const budgetEnd = budgetProj?.balanceAtEnd ?? 0;
+        const baseReq = baseline?.requiredCapitalAtRetirement ?? 0;
+        const budgetReq = budgetProj?.requiredCapitalAtRetirement ?? 0;
+        const baseSurplus = baseline?.surplus ?? 0;
+        const budgetSurplus = budgetProj?.surplus ?? 0;
+        const baseAvgNet = baseline?.averageNetWithdrawal ?? 0;
+        const budgetAvgNet = budgetProj?.averageNetWithdrawal ?? 0;
+
+        return {
+            baseline: {
+                balanceAtEnd: baseEnd,
+                ranOutAtAge: baseline?.ranOutAtAge ?? null,
+                requiredCapitalAtRetirement: baseReq,
+                surplus: baseSurplus,
+                averageNetWithdrawal: baseAvgNet,
+            },
+            budget: {
+                balanceAtEnd: budgetEnd,
+                ranOutAtAge: budgetProj?.ranOutAtAge ?? null,
+                requiredCapitalAtRetirement: budgetReq,
+                surplus: budgetSurplus,
+                averageNetWithdrawal: budgetAvgNet,
+            },
+            delta: {
+                balanceAtEnd: budgetEnd - baseEnd,
+                requiredCapitalAtRetirement: budgetReq - baseReq,
+                surplus: budgetSurplus - baseSurplus,
+                averageNetWithdrawal: budgetAvgNet - baseAvgNet,
+            },
+        };
+    } catch {
+        return null;
+    }
 }
 
 export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, baseYear = new Date().getFullYear(), baseMonth = new Date().getMonth() + 1) {

@@ -122,6 +122,14 @@ export function calculateDecumulation({
     const expectedSafeMonthly = toMonthly(bucketSafeRate);
     const expectedSurplusMonthly = toMonthly(bucketSurplusRate);
     let previousTargetMonthlyIncome = monthlyNetIncomeDesired;
+    // Strategies whose rule sets the portfolio withdrawal itself (outside income comes on top of it)
+    const isPortfolioDefinedStrategy = [
+        WITHDRAWAL_STRATEGIES.FOUR_PERCENT,
+        WITHDRAWAL_STRATEGIES.PERCENTAGE,
+        WITHDRAWAL_STRATEGIES.INTEREST_ONLY,
+        WITHDRAWAL_STRATEGIES.VPW,
+        WITHDRAWAL_STRATEGIES.CAPE,
+    ].includes(withdrawalStrategy);
 
     // Guardrails (Guyton-Klinger): track portfolio withdrawal rate vs initial
     let guardrailsBaseWithdrawal = monthlyNetIncomeDesired;
@@ -552,16 +560,9 @@ export function calculateDecumulation({
                 break;
             }
             case WITHDRAWAL_STRATEGIES.DYNAMIC: {
-                // Fix 1: Use actual realized return (bucket-aware).
-                // When buckets are active, the blended return from both buckets
-                // may differ from the portfolio-level monthlyRate.
-                const dynamicActualReturn = enableBuckets && retirementBalance > 0
-                    ? effectiveInterest / retirementBalance
-                    : monthlyRate;
-                dynamicAnnualGrowth *= (1 + dynamicActualReturn);
-                dynamicExpectedGrowth *= (1 + expectedMonthlyReturn);
-
-                if (i % 12 === 0) {
+                // Annual review at the START of each new retirement year (months 13, 25, ...),
+                // based on the 12 months that just ended; the new amount applies to the whole new year.
+                if (i > 1 && (i - 1) % 12 === 0) {
                     const yearlyReturnRate = dynamicAnnualGrowth - 1;
                     const expectedReturn = dynamicExpectedGrowth - 1;
 
@@ -585,13 +586,21 @@ export function calculateDecumulation({
                     dynamicAnnualGrowth = 1; // reset for next year
                     dynamicExpectedGrowth = 1;
                 }
+                // Accumulate this month's realized vs expected return for the next review.
+                // Bucket mode: the blended return of both buckets may differ from the portfolio-level rate.
+                const dynamicActualReturn = enableBuckets && retirementBalance > 0
+                    ? effectiveInterest / retirementBalance
+                    : monthlyRate;
+                dynamicAnnualGrowth *= (1 + dynamicActualReturn);
+                dynamicExpectedGrowth *= (1 + expectedMonthlyReturn);
                 netWithdrawal = dynamicBaseWithdrawal;
                 break;
             }
             case WITHDRAWAL_STRATEGIES.GUARDRAILS: {
                 const dynGuardrailsFloor = targetMonthlyIncome * 0.8;
                 const dynGuardrailsCeiling = targetMonthlyIncome * 1.5;
-                if (i % 12 === 0 && guardrailsInitialRate > 0) {
+                // Annual review at the start of each new retirement year (months 13, 25, ...)
+                if (i > 1 && (i - 1) % 12 === 0 && guardrailsInitialRate > 0) {
                     const currentRate = (guardrailsBaseWithdrawal * 12) / Math.max(1, currentBalance);
                     if (currentRate < guardrailsInitialRate * 0.8) {
                         // Portfolio grew — spending rate is too low → increase withdrawal 10%
@@ -605,10 +614,22 @@ export function calculateDecumulation({
                 break;
             }
             case WITHDRAWAL_STRATEGIES.VPW: {
-                // VPW draws 1 / monthsRemaining of the portfolio GROSS each month so the
-                // balance reaches 0 cleanly on the final month without grossing up past 100%.
+                // VPW (Bogleheads): each month withdraw the level payment that would spread the CURRENT
+                // balance over the months remaining at the EXPECTED return (configured rate; buckets: the
+                // balance-weighted blend of both buckets). Recomputed monthly, so actual returns above/below
+                // expectation raise/lower later withdrawals. Annuity-due (this month's draw comes first),
+                // so the final month withdraws the whole balance and the plan ends at exactly 0.
                 const monthsRemaining = monthsInRetirement - i + 1;
-                vpwMonthlyGross = monthsRemaining > 0 ? Math.max(0, currentBalance) / monthsRemaining : Math.max(0, currentBalance);
+                const vpwBalance = Math.max(0, currentBalance);
+                const r = expectedMonthlyReturn;
+                if (monthsRemaining <= 1) {
+                    vpwMonthlyGross = vpwBalance;
+                } else if (Math.abs(r) < 1e-12) {
+                    vpwMonthlyGross = vpwBalance / monthsRemaining;
+                } else {
+                    const v = 1 / (1 + r);
+                    vpwMonthlyGross = vpwBalance * (1 - v) / (1 - Math.pow(v, monthsRemaining));
+                }
                 fixedGrossTarget = vpwMonthlyGross;
                 netWithdrawal = vpwMonthlyGross * (1 - profitRatioOf(currentBalance) * taxRateDecimal);
                 break;
@@ -643,14 +664,20 @@ export function calculateDecumulation({
                 break;
         }
 
-        netWithdrawal += activeExpenseAdjustment;
-        netWithdrawal -= activeIncomeAdjustment;
+        // Target-based strategies (fixed / dynamic / guardrails) fund a SPENDING target: recurring income
+        // and outside income reduce what the portfolio must supply, recurring expenses add to it.
+        // Portfolio-defined strategies (4%, % of portfolio, interest only, VPW, CAPE) set how much is taken
+        // FROM THE PORTFOLIO; outside income and recurring events come on top and do not change that draw.
+        if (!isPortfolioDefinedStrategy) {
+            netWithdrawal += activeExpenseAdjustment;
+            netWithdrawal -= activeIncomeAdjustment;
 
-        if (hasAdditionalIncome) {
-            netWithdrawal -= monthAdditionalIncome;
+            if (hasAdditionalIncome) {
+                netWithdrawal -= monthAdditionalIncome;
+            }
+            // Income already spent on this month's exceptional expense is not available for regular spending
+            netWithdrawal += expenseCoveredByIncome;
         }
-        // Income already spent on this month's exceptional expense is not available for regular spending
-        netWithdrawal += expenseCoveredByIncome;
 
         if (netWithdrawal < 0) {
             const surplusIncome = Math.abs(netWithdrawal);
@@ -700,7 +727,9 @@ export function calculateDecumulation({
         }
 
         let grossWithdrawal;
-        const hasAdjustments = activeExpenseAdjustment !== 0 || activeIncomeAdjustment !== 0 || monthAdditionalIncome > 0;
+        // Adjustments only change the draw of target-based strategies (see above)
+        const hasAdjustments = !isPortfolioDefinedStrategy
+            && (activeExpenseAdjustment !== 0 || activeIncomeAdjustment !== 0 || monthAdditionalIncome > 0);
 
         if (withdrawalStrategy === WITHDRAWAL_STRATEGIES.INTEREST_ONLY && enableBuckets && !hasAdjustments) {
             // Interest-only in bucket mode with no external adjustments: draw exactly positive interest earned
