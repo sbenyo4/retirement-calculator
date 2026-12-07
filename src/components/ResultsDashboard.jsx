@@ -17,7 +17,7 @@ import { PensionIncomeButton } from './PensionIncomeButton';
 import { MonthlyBreakEven } from './MonthlyBreakEven';
 import { RetirementIncomeCoverageStatus } from './RetirementIncomeCoverageStatus';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
-import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange, ClipboardList } from 'lucide-react';
+import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange, ClipboardList, GripVertical } from 'lucide-react';
 import { useDraggable } from '../hooks/useDraggable';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
@@ -254,6 +254,23 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
 
     // Check if a type is selected
     const isSelected = (type) => orderedSelections.includes(type);
+
+    // Drag a comparison column header onto another to reorder the columns
+    const [draggedColumn, setDraggedColumn] = useState(null);
+    const [dragOverColumn, setDragOverColumn] = useState(null);
+    const columnToken = (col) => (col.type === 'profile' ? `profile_${col.id}` : col.type);
+    const moveColumn = (fromToken, toToken) => {
+        if (!fromToken || !toToken || fromToken === toToken) return;
+        setOrderedSelections(prev => {
+            const from = prev.indexOf(fromToken);
+            const to = prev.indexOf(toToken);
+            if (from === -1 || to === -1) return prev;
+            const next = [...prev];
+            next.splice(from, 1);
+            next.splice(to, 0, fromToken);
+            return next;
+        });
+    };
 
     // Get ordered columns for display (combines basic selections and profile selections)
     const orderedColumns = useMemo(() => {
@@ -1304,8 +1321,35 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                                 )}
 
                                                 {/* Column Header */}
-                                                <th className={`p-2 text-sm font-semibold border-b ${isLight ? 'border-slate-200' : 'border-white/10'} ${col.bgClass} rounded-t-lg`} style={{ color: col.color }}>
-                                                    {col.name}
+                                                <th
+                                                    draggable={orderedColumns.length > 1}
+                                                    onDragStart={(e) => {
+                                                        e.dataTransfer.effectAllowed = 'move';
+                                                        e.dataTransfer.setData('text/plain', columnToken(col));
+                                                        setDraggedColumn(columnToken(col));
+                                                    }}
+                                                    onDragOver={(e) => {
+                                                        if (!draggedColumn) return;
+                                                        e.preventDefault();
+                                                        e.dataTransfer.dropEffect = 'move';
+                                                        if (dragOverColumn !== columnToken(col)) setDragOverColumn(columnToken(col));
+                                                    }}
+                                                    onDragLeave={() => setDragOverColumn(prev => (prev === columnToken(col) ? null : prev))}
+                                                    onDrop={(e) => {
+                                                        e.preventDefault();
+                                                        moveColumn(draggedColumn, columnToken(col));
+                                                        setDraggedColumn(null);
+                                                        setDragOverColumn(null);
+                                                    }}
+                                                    onDragEnd={() => { setDraggedColumn(null); setDragOverColumn(null); }}
+                                                    title={orderedColumns.length > 1 ? (language === 'he' ? 'גרור כדי לשנות את סדר העמודות' : 'Drag to reorder columns') : undefined}
+                                                    className={`p-2 text-sm font-semibold border-b ${isLight ? 'border-slate-200' : 'border-white/10'} ${col.bgClass} rounded-t-lg ${orderedColumns.length > 1 ? 'cursor-grab active:cursor-grabbing select-none' : ''} ${draggedColumn === columnToken(col) ? 'opacity-40' : ''} ${dragOverColumn === columnToken(col) && draggedColumn !== columnToken(col) ? (isLight ? 'ring-2 ring-inset ring-blue-400' : 'ring-2 ring-inset ring-blue-400/70') : ''}`}
+                                                    style={{ color: col.color }}
+                                                >
+                                                    <span className="inline-flex items-center gap-1">
+                                                        {orderedColumns.length > 1 && <GripVertical size={12} className="opacity-40 shrink-0" />}
+                                                        {col.name}
+                                                    </span>
                                                 </th>
 
                                                 {/* Sensitivity +1% (Only for first column) */}

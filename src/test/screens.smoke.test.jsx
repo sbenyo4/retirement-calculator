@@ -207,6 +207,35 @@ describe('screens render without errors', () => {
         expect(screen.getByText('ממוסה (מכירה מהתיק)')).toBeInTheDocument();
     });
 
+    it('ResultsDashboard compare mode: dragging a column header reorders the columns', async () => {
+        const { ResultsDashboard } = await import('../components/ResultsDashboard');
+        const { fireEvent } = await import('@testing-library/react');
+        const profiles = [
+            { id: 'p1', name: 'פרופיל אלף', data: inputs },
+            { id: 'p2', name: 'פרופיל בית', data: { ...inputs, monthlyContribution: 5000 } },
+        ];
+        const profileResults = profiles.map(p => ({ id: p.id, name: p.name, results: calculateRetirementProjection(p.data) }));
+        await renderSettled(
+            <ResultsDashboard
+                results={results} inputs={inputs} setInputs={noop} t={t} language={language}
+                calculationMode="compare" profiles={profiles} selectedProfileIds={['p1', 'p2']}
+                setSelectedProfileIds={noop} profileResults={profileResults}
+                setShowInterestSensitivity={noop} setShowIncomeSensitivity={noop} setShowAgeSensitivity={noop}
+            />
+        );
+        const headerOrder = () => screen.getAllByRole('columnheader')
+            .map(th => th.textContent)
+            .filter(text => text === 'פרופיל אלף' || text === 'פרופיל בית');
+        expect(headerOrder()).toEqual(['פרופיל אלף', 'פרופיל בית']);
+
+        const header = (name) => screen.getAllByRole('columnheader').find(th => th.textContent === name);
+        const dataTransfer = { setData: noop, getData: () => '', effectAllowed: '', dropEffect: '' };
+        await act(async () => { fireEvent.dragStart(header('פרופיל בית'), { dataTransfer }); });
+        await act(async () => { fireEvent.dragOver(header('פרופיל אלף'), { dataTransfer }); });
+        await act(async () => { fireEvent.drop(header('פרופיל אלף'), { dataTransfer }); });
+        expect(headerOrder()).toEqual(['פרופיל בית', 'פרופיל אלף']);
+    });
+
     it('InputForm', async () => {
         const { default: InputForm } = await import('../components/InputForm');
         await renderSettled(<InputForm inputs={inputs} setInputs={noop} t={t} language={language} results={results} activeView="parameters" setActiveView={noop} />);
