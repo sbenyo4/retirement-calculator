@@ -1,13 +1,14 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronUp, Plus, Trash2, Target, RotateCcw, BrainCircuit, Loader2, Search, X, History, Clock, ToggleLeft, ToggleRight, MessageSquare, Bell, Save, Send, BarChart3, Calculator, RefreshCw, Copy, Undo2, Redo2, TrendingUp, Lock, Unlock, Globe, Car, PiggyBank, Route, AlertTriangle, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, Trash2, Target, RotateCcw, BrainCircuit, Loader2, Search, X, History, Clock, ToggleLeft, ToggleRight, MessageSquare, Bell, Save, Send, BarChart3, Calculator, RefreshCw, Copy, Undo2, Redo2, TrendingUp, Lock, Unlock, Globe, Car, PiggyBank, Route, AlertTriangle, Sparkles, CalendarPlus, Check, Pencil } from 'lucide-react';
 import { MaintenanceCalcPanel } from './MaintenanceCalcPanel';
 import { syncComponentReminders } from '../hooks/useReminders';
 import { InsightRenderer } from './budget/InsightRenderer';
 import { BudgetStatsModal } from './budget/BudgetStatsModal';
 import { CategorySection } from './budget/CategorySection';
 import { FixedVarModal } from './budget/FixedVarModal';
-import { retirementAdditionMonthly, retirementIncreaseMonthly } from './budget/budgetUtils';
+import { retirementAdditionMonthly, retirementIncreaseMonthly, effectiveIsFixed } from './budget/budgetUtils';
+import { EVENT_TYPES } from '../constants';
 import {
     normalizeTripDays, normalizeCarRentalDays, fetchIlsRates, ratesLineFor,
     REGION_PROMPT, WORLD_REGIONS, TIER_META, DEFAULT_TRIP_DAYS, numberOrZero,
@@ -15,7 +16,7 @@ import {
     COST_OF_LIVING_PRICE_CONTEXT, PLAN_COST_KEYS, LOCATION_CARD_STYLES,
     countryInitials, flagImageUrlFor, airfareRegionFor, flightHoursLabel,
     tripBreakdownFor, sourceMetaForCost, normalizeRoundTripAirfare, PlanFlags,
-    TIP_META, normalizeLocationSuggestions, locationKeyFor, recalcLocationTrip,
+    TIP_META, normalizeLocationSuggestions, locationKeyFor, recalcLocationTrip, supportsGeminiGrounding,
 } from './budget/locationUtils.jsx';
 import { useAuth } from '../contexts/AuthContext';
 import { getBudgetItems, setBudgetItems, getBudgetAiInsight, setBudgetAiInsight, getUserSettings, setUserSettings, getTripPlans, saveTripPlan, deleteTripPlan } from '../utils/db';
@@ -322,7 +323,7 @@ function genId() {
     return `b-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCost, monthlySavingsAmount, withdrawalMonthlyAmount, year, currency, isHe, isLight, aiProvider, aiModel, apiKeyOverride }) {
+function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCost, monthlySavingsAmount, withdrawalMonthlyAmount, year, currency, isHe, isLight, aiProvider, aiModel, apiKeyOverride, onAddToRetirementPlan }) {
     const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
     const [mode, setMode] = useState('plan');
     const [tier, setTier] = useState(null);
@@ -362,6 +363,12 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
     const [openSection, setOpenSection] = useState(null);
     const [daysFromMonthsInput, setDaysFromMonthsInput] = useState('');
     const [nightsOverride, setNightsOverride] = useState(null);
+    const [unsavedConfirmAction, setUnsavedConfirmAction] = useState(null);
+    const [findFitsOnly, setFindFitsOnly] = useState(false);
+    const [findSort, setFindSort] = useState('fit');
+    const [editingCostKey, setEditingCostKey] = useState(null);
+    const [editingCostVal, setEditingCostVal] = useState('');
+    const [addedToPlanFeedback, setAddedToPlanFeedback] = useState(false);
     const { currentUser } = useAuth();
 
     useBodyScrollLock(isOpen);
@@ -484,6 +491,9 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                     return {
                         ...prev,
                         locations: [...(prev.locations || []), replacement].sort((a, b) => {
+                            const aTier = a.monthFits ? 0 : 1;
+                            const bTier = b.monthFits ? 0 : 1;
+                            if (aTier !== bTier) return aTier - bTier;
                             if (b.daysAffordable !== a.daysAffordable) return b.daysAffordable - a.daysAffordable;
                             return a.dailyCost - b.dailyCost;
                         }),
@@ -560,8 +570,8 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
             systemPrompt, aiProvider, aiModel, apiKeyOverride
         ).then(parseAiJsonObject);
 
-        // One of the two calls uses Google Search grounding for real prices (Gemini 2.x only)
-        const supportsGrounding = !!geminiKey && /gemini-2|gemini-exp/.test(aiModel);
+        // One of the two calls uses Google Search grounding for real prices (Gemini 2.x/3.x)
+        const supportsGrounding = !!geminiKey && supportsGeminiGrounding(aiModel);
         const runOnceWithGrounding = supportsGrounding
             ? async () => {
                 try {
@@ -597,14 +607,23 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
             const groundedFlight = r2raw?.flightSourceName || r2raw?.flightSourceUrl || r2raw?.flightOriginalPrice
                 ? numberOrZero(r2raw?.costs?.flights)
                 : 0;
+            const CORE_COST_KEYS = new Set(['flights', 'housing', 'food', 'transport', 'entertainment', 'insurance', 'esim']);
             const avgCost = key => {
                 if (key === 'flights' && groundedFlight > 0) return Math.round(groundedFlight);
-                return Math.round((numberOrZero(r1.costs?.[key]) + numberOrZero(r2.costs?.[key])) / 2);
+                const v1 = Math.max(0, numberOrZero(r1.costs?.[key]));
+                const v2 = Math.max(0, numberOrZero(r2.costs?.[key]));
+                if (CORE_COST_KEYS.has(key)) {
+                    if (v1 > 0 && v2 > 0) return Math.round((v1 + v2) / 2);
+                    return Math.round(v1 || v2);
+                }
+                return Math.round((v1 + v2) / 2);
             };
             const costs = Object.fromEntries(
                 ['flights','housing','food','transport','entertainment','carRental','fuel','insurance','esim','other'].map(k => [k, avgCost(k)])
             );
-            const nights = Math.round((numberOrZero(r1.nights) + numberOrZero(r2.nights)) / 2);
+            const n1 = Math.max(0, numberOrZero(r1.nights));
+            const n2 = Math.max(0, numberOrZero(r2.nights));
+            const nights = n1 > 0 && n2 > 0 ? Math.round((n1 + n2) / 2) : Math.round(n1 || n2);
             const tripLevel = r1.level || r2.level || 'medium';
             costs.flights = normalizeRoundTripAirfare(costs.flights, 0);
             const countryCode = r1.countryCode || r2.countryCode || '';
@@ -656,12 +675,13 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                 itinerary,
                 tips,
             };
-            pushTripHistory(plannedTrip);
-            setPlannedTrip(preserveContent && plannedTrip ? {
+            const nextPlannedTrip = preserveContent && plannedTrip ? {
                 ...result,
                 itinerary: plannedTrip.itinerary?.length ? plannedTrip.itinerary : result.itinerary,
                 tips: plannedTrip.tips?.length ? plannedTrip.tips : result.tips,
-            } : result);
+            } : result;
+            pushTripHistory(plannedTrip);
+            setPlannedTrip(nextPlannedTrip);
             setTripChatMessages([]);
             setTripChatInput('');
             setTripChatError(null);
@@ -669,7 +689,9 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
             setNightsOverride(null);
             setOpenSection(null);
             const lp = savedPlans.find(p => p.id === loadedPlanId);
-            if (!lp || tripRequest.trim() !== lp.request?.trim()) setLoadedPlanId(null);
+            if (!lp || (!preserveContent && tripRequest.trim() !== lp.request?.trim())) {
+                setLoadedPlanId(null);
+            }
         } catch (err) {
             setPlanError(aiErrorMessage(err, isHe));
         } finally {
@@ -677,21 +699,42 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
         }
     }, [tripRequest, isHe, aiProvider, aiModel, apiKeyOverride, loadedPlanId, savedPlans, monthlySavingsBudget, variableDailyCost, currency, plannedTrip, pushTripHistory]);
 
+    const buildEffectivePlannedTrip = useCallback((trip, overrideNights) => {
+        if (!trip) return trip;
+        const originalNights = Math.max(1, numberOrZero(trip.nights));
+        const effectiveNights = Math.max(1, overrideNights ?? originalNights);
+        if (effectiveNights === originalNights) return trip;
+        const ratio = effectiveNights / originalNights;
+        const scaledCosts = Object.fromEntries(
+            PLAN_COST_KEYS.map(({ key }) => {
+                const v = Math.max(0, numberOrZero(trip.costs?.[key]));
+                return [key, key === 'flights' ? v : Math.round(v * ratio)];
+            })
+        );
+        const total = PLAN_COST_KEYS.reduce((s, { key }) => s + scaledCosts[key], 0);
+        return { ...trip, nights: effectiveNights, costs: scaledCosts, total };
+    }, []);
+
     const savePlan = useCallback(async () => {
         if (!plannedTrip || !currentUser?.uid) return;
         setSavingPlan(true);
         try {
+            const effectiveTrip = buildEffectivePlannedTrip(plannedTrip, nightsOverride);
             const now = Date.now();
             const dateLabel = new Date(now).toLocaleDateString(isHe ? 'he-IL' : 'en-IL', { month: 'short', year: 'numeric' });
-            const rawTitle = plannedTrip.title || tripRequest.slice(0, 35);
-            const title = plannedTrip.nights > 0
-                ? rawTitle.replace(/\d+\s*(?:ימים|לילות|days?|nights?)/i, `${plannedTrip.nights} ${isHe ? 'לילות' : 'nights'}`)
+            const rawTitle = effectiveTrip.title || tripRequest.slice(0, 35);
+            const title = effectiveTrip.nights > 0
+                ? rawTitle.replace(/\d+\s*(?:ימים|לילות|days?|nights?)/i, `${effectiveTrip.nights} ${isHe ? 'לילות' : 'nights'}`)
                 : rawTitle;
-            const countryCode = plannedTrip.countryCode || '';
-            const countryCodes = plannedTrip.countryCodes?.length > 0 ? plannedTrip.countryCodes : (countryCode ? [countryCode] : []);
-            const plan = { id: now.toString(), title, countryCode, countryCodes, dateLabel, request: tripRequest, result: plannedTrip, savedAt: now };
+            const countryCode = effectiveTrip.countryCode || '';
+            const countryCodes = effectiveTrip.countryCodes?.length > 0 ? effectiveTrip.countryCodes : (countryCode ? [countryCode] : []);
+            const plan = { id: now.toString(), title, countryCode, countryCodes, dateLabel, request: tripRequest, result: effectiveTrip, savedAt: now };
             await saveTripPlan(currentUser.uid, plan);
             setSavedPlans(prev => [...prev, plan]);
+            if (nightsOverride !== null) {
+                setPlannedTrip(effectiveTrip);
+                setNightsOverride(null);
+            }
             setPlanSaved(true);
             setTimeout(() => setPlanSaved(false), 2000);
         } catch (err) {
@@ -699,7 +742,7 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
         } finally {
             setSavingPlan(false);
         }
-    }, [plannedTrip, tripRequest, isHe, currentUser?.uid]);
+    }, [plannedTrip, nightsOverride, buildEffectivePlannedTrip, tripRequest, isHe, currentUser?.uid]);
 
     const updatePlan = useCallback(async () => {
         if (!plannedTrip || !loadedPlanId || !currentUser?.uid) return;
@@ -707,15 +750,20 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
         try {
             const existing = savedPlans.find(p => p.id === loadedPlanId);
             if (!existing) return;
-            const countryCode = plannedTrip.countryCode || '';
-            const countryCodes = plannedTrip.countryCodes?.length > 0 ? plannedTrip.countryCodes : (countryCode ? [countryCode] : []);
-            const rawUpdTitle = plannedTrip.title || tripRequest.slice(0, 35);
-            const updTitle = plannedTrip.nights > 0
-                ? rawUpdTitle.replace(/\d+\s*(?:ימים|לילות|days?|nights?)/i, `${plannedTrip.nights} ${isHe ? 'לילות' : 'nights'}`)
+            const effectiveTrip = buildEffectivePlannedTrip(plannedTrip, nightsOverride);
+            const countryCode = effectiveTrip.countryCode || '';
+            const countryCodes = effectiveTrip.countryCodes?.length > 0 ? effectiveTrip.countryCodes : (countryCode ? [countryCode] : []);
+            const rawUpdTitle = effectiveTrip.title || tripRequest.slice(0, 35);
+            const updTitle = effectiveTrip.nights > 0
+                ? rawUpdTitle.replace(/\d+\s*(?:ימים|לילות|days?|nights?)/i, `${effectiveTrip.nights} ${isHe ? 'לילות' : 'nights'}`)
                 : rawUpdTitle;
-            const updated = { ...existing, title: updTitle, countryCode, countryCodes, request: tripRequest, result: plannedTrip };
+            const updated = { ...existing, title: updTitle, countryCode, countryCodes, request: tripRequest, result: effectiveTrip };
             await saveTripPlan(currentUser.uid, updated);
             setSavedPlans(prev => prev.map(p => p.id === loadedPlanId ? updated : p));
+            if (nightsOverride !== null) {
+                setPlannedTrip(effectiveTrip);
+                setNightsOverride(null);
+            }
             setPlanSaved(true);
             setTimeout(() => setPlanSaved(false), 2000);
         } catch (err) {
@@ -723,7 +771,7 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
         } finally {
             setSavingPlan(false);
         }
-    }, [plannedTrip, loadedPlanId, savedPlans, tripRequest, isHe, currentUser?.uid]);
+    }, [plannedTrip, nightsOverride, buildEffectivePlannedTrip, loadedPlanId, savedPlans, tripRequest, isHe, currentUser?.uid]);
 
     const deletePlan = useCallback(async (planId, e) => {
         e.stopPropagation();
@@ -805,7 +853,32 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
         }
     }, [tripChatInput, plannedTrip, tripChatLoading, tripChatMessages, tripRequest, currency, isHe, aiProvider, aiModel, apiKeyOverride, pushTripHistory]);
 
-    const loadPlan = useCallback((plan) => {
+    const effectivePlannedTrip = useMemo(
+        () => buildEffectivePlannedTrip(plannedTrip, nightsOverride),
+        [plannedTrip, nightsOverride, buildEffectivePlannedTrip]
+    );
+
+    const effectiveLiveTotal = useMemo(
+        () => effectivePlannedTrip
+            ? PLAN_COST_KEYS.reduce((s, { key }) => s + Math.max(0, numberOrZero(effectivePlannedTrip.costs?.[key])), 0)
+            : 0,
+        [effectivePlannedTrip]
+    );
+
+    const loadedSavedPlan = useMemo(
+        () => (loadedPlanId ? savedPlans.find(p => p.id === loadedPlanId) || null : null),
+        [savedPlans, loadedPlanId]
+    );
+
+    const hasUnsavedPlanChanges = useMemo(() => {
+        if (!effectivePlannedTrip || !loadedSavedPlan) return false;
+        return (
+            tripRequest !== loadedSavedPlan.request ||
+            JSON.stringify(effectivePlannedTrip) !== JSON.stringify(loadedSavedPlan.result)
+        );
+    }, [effectivePlannedTrip, loadedSavedPlan, tripRequest]);
+
+    const applyLoadPlan = useCallback((plan) => {
         setTripRequest(plan.request);
         setPlannedTrip(plan.result);
         setTripChatMessages([]);
@@ -817,6 +890,68 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
         setLoadedPlanId(plan.id);
         setPlanSaved(false);
     }, []);
+
+    const loadPlan = useCallback((plan) => {
+        if (hasUnsavedPlanChanges && plan.id !== loadedPlanId) {
+            setUnsavedConfirmAction({ type: 'load', plan });
+            return;
+        }
+        applyLoadPlan(plan);
+    }, [hasUnsavedPlanChanges, loadedPlanId, applyLoadPlan]);
+
+    const handleRequestClose = useCallback(() => {
+        if (hasUnsavedPlanChanges) {
+            setUnsavedConfirmAction({ type: 'close' });
+            return;
+        }
+        onClose();
+    }, [hasUnsavedPlanChanges, onClose]);
+
+    const handleConfirmSaveAndProceed = useCallback(async () => {
+        const action = unsavedConfirmAction;
+        await updatePlan();
+        setUnsavedConfirmAction(null);
+        if (action?.type === 'load' && action.plan) {
+            applyLoadPlan(action.plan);
+        } else if (action?.type === 'close') {
+            onClose();
+        }
+    }, [unsavedConfirmAction, updatePlan, applyLoadPlan, onClose]);
+
+    const handleConfirmDiscardAndProceed = useCallback(() => {
+        const action = unsavedConfirmAction;
+        setUnsavedConfirmAction(null);
+        if (action?.type === 'load' && action.plan) {
+            applyLoadPlan(action.plan);
+        } else if (action?.type === 'close') {
+            onClose();
+        }
+    }, [unsavedConfirmAction, applyLoadPlan, onClose]);
+
+    const commitCostEdit = useCallback((key) => {
+        if (!plannedTrip || !key) {
+            setEditingCostKey(null);
+            return;
+        }
+        const parsedVal = Math.max(0, Math.round(parseFloat(editingCostVal) || 0));
+        const baseTrip = buildEffectivePlannedTrip(plannedTrip, nightsOverride);
+        const currentVal = Math.max(0, Math.round(numberOrZero(baseTrip.costs?.[key])));
+        if (parsedVal !== currentVal) {
+            pushTripHistory(plannedTrip);
+            const nextCosts = { ...(baseTrip.costs || {}), [key]: parsedVal };
+            const nextTotal = PLAN_COST_KEYS.reduce((s, { key: k }) => s + Math.max(0, numberOrZero(nextCosts[k])), 0);
+            setPlannedTrip({ ...baseTrip, costs: nextCosts, total: nextTotal });
+            if (nightsOverride !== null) setNightsOverride(null);
+        }
+        setEditingCostKey(null);
+    }, [plannedTrip, editingCostVal, buildEffectivePlannedTrip, nightsOverride, pushTripHistory]);
+
+    const handleAddToRetirement = useCallback(() => {
+        if (!onAddToRetirementPlan || !effectivePlannedTrip || !(effectiveLiveTotal > 0)) return;
+        onAddToRetirementPlan(effectivePlannedTrip, effectiveLiveTotal, year);
+        setAddedToPlanFeedback(true);
+        setTimeout(() => setAddedToPlanFeedback(false), 2500);
+    }, [onAddToRetirementPlan, effectivePlannedTrip, effectiveLiveTotal, year]);
 
     const fetchSuggestions = useCallback(async (selectedTier) => {
         if (!selectedTier) {
@@ -995,6 +1130,13 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
         setTripChatInput('');
         setTripChatError(null);
         setTripTipSearch('');
+        setNightsOverride(null);
+        setLoadedPlanId(null);
+        setUnsavedConfirmAction(null);
+        setFindFitsOnly(false);
+        setFindSort('fit');
+        setEditingCostKey(null);
+        setAddedToPlanFeedback(false);
         if (!currentUser?.uid) return;
 
         getTripPlans(currentUser.uid).then(plans => setSavedPlans(plans || [])).catch(() => {});
@@ -1002,6 +1144,21 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
             setPlanSort(normalizeTripPlanSort(settings?.tripPlanSort));
         }).catch(() => {});
     }, [isOpen, currentUser?.uid]);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        const onKeyDown = (e) => {
+            if (e.key !== 'Escape') return;
+            e.preventDefault();
+            if (unsavedConfirmAction) {
+                setUnsavedConfirmAction(null);
+            } else {
+                handleRequestClose();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isOpen, unsavedConfirmAction, handleRequestClose]);
 
     const filteredTripTips = useMemo(() => {
         const tips = plannedTrip?.tips || [];
@@ -1042,12 +1199,29 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
         });
     }, [savedPlans, savedPlanSearch, planSort]);
 
+    const displayedFindLocations = useMemo(() => {
+        const rawList = (parsed?.locations || []).map((loc, origIdx) => ({ loc, origIdx }));
+        const filtered = findFitsOnly ? rawList.filter(({ loc }) => loc.monthFits) : rawList;
+        if (findSort === 'price') {
+            return [...filtered].sort((a, b) => (a.loc.total || 0) - (b.loc.total || 0));
+        }
+        if (findSort === 'flight') {
+            const getHours = (l) => {
+                if (l.flightHours > 0) return l.flightHours;
+                const range = airfareRegionFor(l).flightHours;
+                return Array.isArray(range) ? (range[0] + range[1]) / 2 : 99;
+            };
+            return [...filtered].sort((a, b) => getHours(a.loc) - getHours(b.loc));
+        }
+        return filtered;
+    }, [parsed, findFitsOnly, findSort]);
+
     if (!isOpen) return null;
 
 
     return createPortal(
         <div className="fixed inset-0 z-[300] flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-black/60" onClick={onClose} />
+            <div className="absolute inset-0 bg-black/60" onClick={handleRequestClose} />
             <div data-draggable-modal className={`relative w-full max-w-5xl h-[min(calc(100vh-2rem),680px)] flex flex-col rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white' : ''}`} style={dragStyle} dir={isHe ? 'rtl' : 'ltr'}>
                 {!isLight && <><div className="absolute inset-0 bg-gradient-to-br from-gray-900 to-indigo-900" /><div className="absolute inset-0 bg-white/5" /></>}
                 {/* Header */}
@@ -1071,7 +1245,7 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                         </button>
                     ) : (
                         <button
-                            onClick={fetchTripPlan}
+                            onClick={() => fetchTripPlan(false)}
                             onMouseDown={e => e.stopPropagation()}
                             disabled={!tripRequest.trim() || planLoading}
                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed shrink-0 ${isLight ? 'bg-violet-600 text-white hover:bg-violet-700' : 'bg-violet-500 text-white hover:bg-violet-400'}`}
@@ -1086,7 +1260,7 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                     <button onClick={handleTripRedo} onMouseDown={e => e.stopPropagation()} disabled={!canTripRedo} title={isHe ? 'בצע שוב' : 'Redo'} className={`p-1.5 rounded-lg transition-colors shrink-0 disabled:opacity-30 disabled:cursor-default ${isLight ? 'text-slate-400 hover:enabled:bg-slate-100 hover:enabled:text-slate-600' : 'text-gray-500 hover:enabled:bg-white/10 hover:enabled:text-gray-300'}`}>
                         <Redo2 size={14} />
                     </button>
-                    <button onClick={onClose} onMouseDown={e => e.stopPropagation()} className={`p-1.5 rounded-lg transition-colors shrink-0 ${isLight ? 'hover:bg-slate-100 text-slate-400' : 'hover:bg-white/10 text-gray-400'}`}><X size={16} /></button>
+                    <button onClick={handleRequestClose} onMouseDown={e => e.stopPropagation()} className={`p-1.5 rounded-lg transition-colors shrink-0 ${isLight ? 'hover:bg-slate-100 text-slate-400' : 'hover:bg-white/10 text-gray-400'}`}><X size={16} /></button>
                 </div>
                 {/* Mode toggle + controls */}
                 <div className={`relative z-10 px-5 py-3 border-b shrink-0 space-y-3 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
@@ -1271,8 +1445,51 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                 <span>{isHe ? 'מחפש יעד חלופי...' : 'Finding a replacement location...'}</span>
                             </div>
                         )}
+                        {/* Filter & Sort bar for Find results */}
+                        {(parsed.locations || []).length > 0 && (
+                            <div className={`flex flex-wrap items-center justify-between gap-2 px-1 py-1 text-[11px] ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
+                                <div className="flex items-center gap-2">
+                                    <span className={`font-semibold ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                        {isHe ? `${displayedFindLocations.length} יעדים` : `${displayedFindLocations.length} destinations`}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setFindFitsOnly(v => !v)}
+                                        className={`px-2 py-0.5 rounded-full border text-[11px] font-medium transition-colors ${findFitsOnly
+                                            ? (isLight ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-emerald-500 text-white border-emerald-400')
+                                            : (isLight ? 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50' : 'bg-white/5 text-gray-300 border-white/15 hover:bg-white/10')}`}
+                                    >
+                                        {isHe ? 'נכנס בתקציב בלבד' : 'Fits budget only'}
+                                    </button>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                    <span className={isLight ? 'text-slate-400' : 'text-gray-500'}>{isHe ? 'מיון:' : 'Sort:'}</span>
+                                    {[
+                                        { key: 'fit', he: 'התאמה', en: 'Fit' },
+                                        { key: 'price', he: 'מחיר', en: 'Price' },
+                                        { key: 'flight', he: 'טיסה', en: 'Flight' },
+                                    ].map(opt => (
+                                        <button
+                                            key={opt.key}
+                                            type="button"
+                                            onClick={() => setFindSort(opt.key)}
+                                            className={`px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors ${findSort === opt.key
+                                                ? (isLight ? 'bg-indigo-600 text-white' : 'bg-indigo-500 text-white')
+                                                : (isLight ? 'text-slate-500 hover:bg-slate-100' : 'text-gray-400 hover:bg-white/10')}`}
+                                        >
+                                            {isHe ? opt.he : opt.en}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                        {displayedFindLocations.length === 0 && (parsed.locations || []).length > 0 && (
+                            <div className={`text-center py-6 text-xs ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>
+                                {isHe ? 'אין יעדים שנכנסים במלואם לתקציב. בטל את הסינון כדי לראות יעדים לחלק מהלילות.' : 'No destinations fit the full budget. Clear the filter to see partial-stay options.'}
+                            </div>
+                        )}
                         {/* Location cards */}
-                        {(parsed.locations || []).map((loc, i) => {
+                        {displayedFindLocations.map(({ loc, origIdx: i }) => {
                             const open = openCard === i;
                             const palette = LOCATION_CARD_STYLES[i % LOCATION_CARD_STYLES.length];
                             const cardClass = isLight ? palette.card.light : palette.card.dark;
@@ -1513,7 +1730,7 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                         {plannedTrip ? (
                             <>
                                 <button
-                                    onClick={fetchTripPlan}
+                                    onClick={() => fetchTripPlan(false)}
                                     disabled={!tripRequest.trim() || planLoading}
                                     title={isHe ? 'חשב מחדש — מאפס ומחשב הכל מחדש' : 'Recalculate — full reset'}
                                     className={`flex-1 py-2 rounded-xl text-sm font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${isLight ? 'bg-violet-50 text-violet-600 hover:bg-violet-100 border border-violet-200' : 'bg-violet-500/10 text-violet-300 hover:bg-violet-500/20 border border-violet-500/25'}`}
@@ -1541,15 +1758,21 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                 {isHe ? 'חשב עלות נסיעה' : 'Calculate trip cost'}
                             </button>
                         )}
-                        {plannedTrip && loadedPlanId && (() => { const lp = savedPlans.find(p => p.id === loadedPlanId); return lp && (tripRequest !== lp.request || JSON.stringify(plannedTrip) !== JSON.stringify(lp.result)); })() && (
+                        {hasUnsavedPlanChanges && (
                             <button
                                 onClick={updatePlan}
                                 disabled={savingPlan}
                                 title={isHe ? 'עדכן תוכנית קיימת' : 'Update existing plan'}
-                                className={`px-3 py-2 rounded-xl text-sm font-semibold transition-colors disabled:opacity-45 inline-flex items-center gap-1.5 ${planSaved
+                                className={`relative px-3 py-2 rounded-xl text-sm font-semibold transition-colors disabled:opacity-45 inline-flex items-center gap-1.5 ${planSaved
                                     ? (isLight ? 'bg-green-100 text-green-700 border border-green-300' : 'bg-green-500/15 text-green-300 border border-green-500/30')
                                     : (isLight ? 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100 border border-indigo-200' : 'bg-indigo-500/15 text-indigo-300 hover:bg-indigo-500/25 border border-indigo-500/30')}`}
                             >
+                                {!planSaved && (
+                                    <span className="absolute -top-1 -end-1 flex h-2.5 w-2.5">
+                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500" />
+                                    </span>
+                                )}
                                 {savingPlan ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                                 {planSaved ? (isHe ? '✓ נשמר' : '✓ Saved') : (isHe ? 'שמור שינויים' : 'Save changes')}
                             </button>
@@ -1565,6 +1788,21 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                             >
                                 {savingPlan ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                                 {isHe ? 'שמור' : 'Save'}
+                            </button>
+                        )}
+                        {plannedTrip && effectiveLiveTotal > 0 && onAddToRetirementPlan && (
+                            <button
+                                type="button"
+                                onClick={handleAddToRetirement}
+                                title={isHe ? 'הוסף כהוצאה חד-פעמית לאירועי החיים בפרישה' : 'Add as a one-time expense to retirement life events'}
+                                className={`px-3 py-2 rounded-xl text-sm font-semibold transition-colors inline-flex items-center gap-1.5 ${addedToPlanFeedback
+                                    ? (isLight ? 'bg-emerald-100 text-emerald-700 border border-emerald-300' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35')
+                                    : (isLight ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200' : 'bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 border border-emerald-500/25')}`}
+                            >
+                                {addedToPlanFeedback ? <Check size={14} /> : <CalendarPlus size={14} />}
+                                {addedToPlanFeedback
+                                    ? (isHe ? 'נוסף לפרישה' : 'Added')
+                                    : (isHe ? 'הוסף לפרישה' : 'Add to plan')}
                             </button>
                         )}
                     </div>
@@ -1743,6 +1981,8 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                             )}
                             {filteredSavedPlans.map(plan => {
                                 const planTotal = PLAN_COST_KEYS.reduce((s, { key }) => s + Math.max(0, numberOrZero(plan.result?.costs?.[key])), 0);
+                                const isDirtyPlan = plan.id === loadedPlanId && hasUnsavedPlanChanges;
+                                const priceChanged = isDirtyPlan && effectiveLiveTotal > 0 && effectiveLiveTotal !== planTotal;
                                 const savedLevelMap = {
                                     cheap:     { he: 'זול',     en: 'Budget',   cls: isLight ? 'bg-green-100 text-green-700' : 'bg-green-500/20 text-green-300' },
                                     medium:    { he: 'בינוני',  en: 'Standard', cls: isLight ? 'bg-blue-100 text-blue-700'   : 'bg-blue-500/20 text-blue-300'   },
@@ -1765,9 +2005,26 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                         ? <PlanFlags codes={plan.countryCodes || (plan.countryCode ? [plan.countryCode] : [])} isLight={isLight} showShape={(plan.countryCodes?.length ?? 1) === 1} />
                                         : <Route size={13} className={`shrink-0 ${isLight ? 'text-violet-500' : 'text-violet-400'}`} />}
                                     <div className="flex-1 min-w-0">
-                                        <p className={`text-xs font-semibold truncate ${isLight ? 'text-slate-700' : 'text-gray-200'}`}>
-                                            {plan.title}
-                                            {planTotal > 0 && <span className={`font-semibold ms-1 ${isLight ? 'text-violet-600' : 'text-violet-300'}`}>({fmtAmt(planTotal)})</span>}
+                                        <p className={`text-xs font-semibold truncate flex items-center gap-1 ${isLight ? 'text-slate-700' : 'text-gray-200'}`}>
+                                            {isDirtyPlan && (
+                                                <span
+                                                    className="relative inline-flex h-2 w-2 shrink-0"
+                                                    title={isHe ? 'שינויים לא שמורים — לחץ על שמור שינויים' : 'Unsaved changes — click Save changes'}
+                                                >
+                                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                                                    <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500" />
+                                                </span>
+                                            )}
+                                            <span className="truncate">{plan.title}</span>
+                                            {planTotal > 0 && (
+                                                <span className={`font-semibold shrink-0 ${priceChanged
+                                                    ? (isLight ? 'text-amber-600' : 'text-amber-300')
+                                                    : (isLight ? 'text-violet-600' : 'text-violet-300')}`}>
+                                                    {priceChanged
+                                                        ? `(${fmtAmt(planTotal)} → ${fmtAmt(effectiveLiveTotal)})`
+                                                        : `(${fmtAmt(planTotal)})`}
+                                                </span>
+                                            )}
                                         </p>
                                         <div className="flex items-center gap-1.5 mt-0.5">
                                             {savedCountryNames && (
@@ -1986,7 +2243,8 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                     <div className="flex-1 min-h-0 px-4 pt-3 pb-2 space-y-2 overflow-y-auto custom-scrollbar scrollbar-right">
                                         {PLAN_COST_KEYS.map(({ key, labelHe, labelEn }) => {
                                             const val = scaledCosts[key];
-                                            if (!val) return null;
+                                            const isEditingThis = editingCostKey === key;
+                                            if (!val && !isEditingThis) return null;
                                             const pct = tripCost > 0 ? Math.round(val / tripCost * 100) : 0;
                                             const sourceMeta = sourceMetaForCost(plannedTrip, key);
                                             return (
@@ -1995,7 +2253,33 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                                         <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{isHe ? labelHe : labelEn}</span>
                                                         <div className="flex items-center gap-2">
                                                             <span className={`text-[10px] tabular-nums ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>{pct}%</span>
-                                                            <span className={`text-xs font-semibold tabular-nums ${isLight ? 'text-slate-700' : 'text-gray-200'}`} dir="ltr">{fmtAmt(val)}</span>
+                                                            {isEditingThis ? (
+                                                                <input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    autoFocus
+                                                                    value={editingCostVal}
+                                                                    onChange={e => setEditingCostVal(e.target.value)}
+                                                                    onBlur={() => commitCostEdit(key)}
+                                                                    onKeyDown={e => {
+                                                                        if (e.key === 'Enter') { e.preventDefault(); commitCostEdit(key); }
+                                                                        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditingCostKey(null); }
+                                                                    }}
+                                                                    className={`w-20 rounded-md border px-1.5 py-0.5 text-xs font-semibold tabular-nums text-end outline-none focus:ring-2 focus:ring-violet-500 ${isLight ? 'bg-white border-violet-300 text-slate-900' : 'bg-black/30 border-violet-400/50 text-white'}`}
+                                                                    dir="ltr"
+                                                                />
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => { setEditingCostKey(key); setEditingCostVal(String(Math.round(val))); }}
+                                                                    title={isHe ? 'לחץ לעריכת מחיר ידנית' : 'Click to edit cost manually'}
+                                                                    className={`group inline-flex items-center gap-1 rounded px-1 -mx-1 py-0.5 transition-colors ${isLight ? 'hover:bg-violet-50 text-slate-700' : 'hover:bg-white/10 text-gray-200'}`}
+                                                                    dir="ltr"
+                                                                >
+                                                                    <Pencil size={10} className="opacity-0 group-hover:opacity-60 transition-opacity" />
+                                                                    <span className="text-xs font-semibold tabular-nums">{fmtAmt(val)}</span>
+                                                                </button>
+                                                            )}
                                                         </div>
                                                     </div>
                                                     <div className={`h-1 rounded-full overflow-hidden ${isLight ? 'bg-slate-100' : 'bg-white/10'}`}>
@@ -2141,6 +2425,61 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                 </div>
                 )}
                 </div>
+                {unsavedConfirmAction && (
+                    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
+                        <div className={`w-full max-w-sm rounded-2xl border p-5 shadow-2xl space-y-4 ${isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-slate-900 border-white/20 text-white'}`}>
+                            <div className="flex items-start gap-3">
+                                <span className="mt-1 relative inline-flex h-2.5 w-2.5 shrink-0">
+                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500" />
+                                </span>
+                                <div className="space-y-1">
+                                    <h3 className="text-sm font-bold">
+                                        {isHe ? 'יש שינויים לא שמורים' : 'Unsaved changes'}
+                                    </h3>
+                                    <p className={`text-xs leading-relaxed ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
+                                        {unsavedConfirmAction.type === 'load'
+                                            ? (isHe
+                                                ? `לתוכנית "${loadedSavedPlan?.title || ''}" יש שינויים שטרם נשמרו. לשמור לפני מעבר לתוכנית אחרת?`
+                                                : `"${loadedSavedPlan?.title || ''}" has unsaved changes. Save before switching plans?`)
+                                            : (isHe
+                                                ? `לתוכנית "${loadedSavedPlan?.title || ''}" יש שינויים שטרם נשמרו. לשמור לפני יציאה?`
+                                                : `"${loadedSavedPlan?.title || ''}" has unsaved changes. Save before closing?`)}
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex items-center justify-end gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setUnsavedConfirmAction(null)}
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-gray-300 hover:bg-white/10'}`}
+                                >
+                                    {isHe ? 'ביטול' : 'Cancel'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleConfirmDiscardAndProceed}
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${isLight ? 'bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200' : 'bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 border border-rose-500/30'}`}
+                                >
+                                    {unsavedConfirmAction.type === 'load'
+                                        ? (isHe ? 'עבור בלי לשמור' : 'Discard & switch')
+                                        : (isHe ? 'צא בלי לשמור' : 'Discard & close')}
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={savingPlan}
+                                    onClick={handleConfirmSaveAndProceed}
+                                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-500 transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
+                                >
+                                    {savingPlan && <Loader2 size={12} className="animate-spin" />}
+                                    {unsavedConfirmAction.type === 'load'
+                                        ? (isHe ? 'שמור ועבור' : 'Save & switch')
+                                        : (isHe ? 'שמור וצא' : 'Save & close')}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
         </div>,
         document.body
@@ -2204,6 +2543,7 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
     const [searchQuery, setSearchQuery] = useState('');
     const [showStats, setShowStats] = useState(false);
     const [showFixedVar, setShowFixedVar] = useState(false);
+    const [showDirectLocations, setShowDirectLocations] = useState(false);
     const [sliderConsumed, setSliderConsumed] = useState(0);
     const [includeRetirementEntertainment, setIncludeRetirementEntertainment] = useState(false);
     const retirementStartDate = useMemo(
@@ -3189,6 +3529,31 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
         [displayItems]
     );
     const totalMonthly = showRetirementMode ? totalMonthlyBase + retirementDeltaTotal : totalMonthlyBase;
+    const directVariableMonthly = useMemo(
+        () => displayItems.filter(i => i.enabled !== false && !effectiveIsFixed(i)).reduce((s, i) => s + toMonthly(i), 0),
+        [displayItems]
+    );
+    const directSpare = Math.max(0, (target || 0) - totalMonthly);
+    const handleAddTripToRetirementPlan = useCallback((trip, tripTotal, targetYear) => {
+        if (!setInputs || !trip || !(tripTotal > 0)) return;
+        const now = new Date();
+        const eventYear = Number.isFinite(targetYear) && targetYear >= now.getFullYear()
+            ? targetYear
+            : now.getFullYear();
+        const eventMonth = eventYear === now.getFullYear() ? (now.getMonth() + 1) : 6;
+        const newEvent = {
+            id: `trip_${Date.now()}`,
+            type: EVENT_TYPES.ONE_TIME_EXPENSE,
+            description: trip.title || (isHe ? 'חופשה מתוכננת' : 'Planned trip'),
+            amount: Math.round(tripTotal),
+            startDate: { year: eventYear, month: eventMonth },
+            enabled: true,
+        };
+        setInputs(prev => ({
+            ...prev,
+            lifeEvents: [...(prev.lifeEvents || []), newEvent],
+        }));
+    }, [setInputs, isHe]);
     const fullMonthly = useMemo(
         () => displayItems.reduce((s, i) => s + toMonthly(i), 0),
         [displayItems]
@@ -4059,6 +4424,13 @@ Gap vs target and what can be optimized.`;
                 >
                     <Lock size={14} />
                 </button>
+                <button
+                    onClick={() => setShowDirectLocations(true)}
+                    title={isHe ? 'תכנון טיולים ויעדים לפי התקציב' : 'Trip planner & destinations'}
+                    className={`shrink-0 p-2 rounded-xl border transition-colors ${isLight ? 'bg-indigo-50 border-indigo-200 text-indigo-600 hover:bg-indigo-100 hover:border-indigo-300' : 'bg-indigo-500/20 border-indigo-500/40 text-indigo-300 hover:bg-indigo-500/30'}`}
+                >
+                    <Globe size={14} />
+                </button>
             </div>
 
             {/* ── Search results ── */}
@@ -4539,6 +4911,23 @@ Gap vs target and what can be optimized.`;
             defaultRetirementModeStartYear={defaultRetirementModeStartYear}
             retirementEndYear={retirementEndYear}
             getResolvedItemsForYear={getResolvedItemsForYear}
+            onAddToRetirementPlan={handleAddTripToRetirementPlan}
+        />
+        <LocationSuggestModal
+            isOpen={showDirectLocations}
+            onClose={() => setShowDirectLocations(false)}
+            availableAmount={Math.max(0, directSpare + directVariableMonthly)}
+            userMonthlyCost={totalMonthly}
+            monthlySavingsAmount={directSpare}
+            withdrawalMonthlyAmount={target || 0}
+            year={selectedYear}
+            currency={currency}
+            isHe={isHe}
+            isLight={isLight}
+            aiProvider={aiProvider}
+            aiModel={aiModel}
+            apiKeyOverride={apiKeyOverride}
+            onAddToRetirementPlan={handleAddTripToRetirementPlan}
         />
         </>
     );

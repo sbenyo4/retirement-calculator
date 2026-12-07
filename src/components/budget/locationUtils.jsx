@@ -124,7 +124,21 @@ export function countryCodeToFlag(code) {
 }
 
 export function FlagBadge({ code, isLight }) {
+    const [imgFailed, setImgFailed] = useState(false);
+    useEffect(() => { setImgFailed(false); }, [code]);
     if (!code || code.length !== 2) return null;
+    if (imgFailed) {
+        const emoji = countryCodeToFlag(code);
+        return (
+            <span
+                className={`shrink-0 inline-flex items-center justify-center rounded-sm text-xs leading-none ${isLight ? 'bg-slate-100 border border-slate-200 text-slate-700' : 'bg-white/10 border border-white/20 text-white'}`}
+                style={{ width: 30, height: 20 }}
+                title={code.toUpperCase()}
+            >
+                {emoji || code.toUpperCase()}
+            </span>
+        );
+    }
     return (
         <span
             className={`shrink-0 overflow-hidden rounded-sm ${isLight ? 'shadow-sm border border-slate-200' : 'border border-white/20'}`}
@@ -133,6 +147,7 @@ export function FlagBadge({ code, isLight }) {
             <img
                 src={`https://flagcdn.com/w40/${code.toLowerCase()}.png`}
                 alt={code}
+                onError={() => setImgFailed(true)}
                 style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
             />
         </span>
@@ -492,12 +507,16 @@ export async function getParsedAiJson(messages, systemPrompt, aiProvider, aiMode
     }
 }
 
+export function supportsGeminiGrounding(aiModel) {
+    return /gemini-[23]|gemini-exp/i.test(String(aiModel || ''));
+}
+
 export async function getParsedGroundedAiJson(messages, systemPrompt, aiProvider, aiModel, apiKeyOverride, fallbackMessages = null) {
     const envKey = aiProvider === 'gemini' ? 'VITE_GEMINI_API_KEY' : null;
     const geminiKey = aiProvider === 'gemini'
         ? (apiKeyOverride?.trim() || (envKey ? import.meta.env[envKey]?.trim() : ''))
         : '';
-    const supportsGrounding = !!geminiKey && /gemini-2|gemini-exp/.test(aiModel);
+    const supportsGrounding = !!geminiKey && supportsGeminiGrounding(aiModel);
     if (!supportsGrounding) {
         return getParsedAiJson(messages, systemPrompt, aiProvider, aiModel, apiKeyOverride, fallbackMessages);
     }
@@ -610,7 +629,8 @@ export function recalcLocationTrip(loc, availableAmount, useCar) {
         tripOtherCost: loc.tripOtherCost,
     };
     const stayCost = tripLivingCost(costs, selectedTier, tripDays, explicitTripCosts);
-    const fullTripCost = stayCost + roundTrip + carRentalCost;
+    const fixedTripExtras = Math.max(0, Math.round(costs.insurance || 0)) + Math.max(0, Math.round(costs.esim || 0));
+    const fullTripCost = stayCost + roundTrip + carRentalCost + fixedTripExtras;
     const carDailyCost = useCar && carRentalDays > 0 ? Math.ceil(carRentalCost / carRentalDays) : 0;
 
     let daysAffordable = 0;
@@ -623,7 +643,7 @@ export function recalcLocationTrip(loc, availableAmount, useCar) {
             tripEntertainmentCost: loc.tripEntertainmentCost ? Math.round(loc.tripEntertainmentCost * (d / tripDays)) : 0,
             tripOtherCost: loc.tripOtherCost ? Math.round(loc.tripOtherCost * (d / tripDays)) : 0,
         };
-        const candidateCost = roundTrip + tripLivingCost(costs, selectedTier, d, proportionalExplicit) + carDailyCost * carDaysForStay;
+        const candidateCost = roundTrip + tripLivingCost(costs, selectedTier, d, proportionalExplicit) + carDailyCost * carDaysForStay + fixedTripExtras;
         if (candidateCost <= availableAmount) daysAffordable = d;
     }
 
@@ -636,7 +656,7 @@ export function recalcLocationTrip(loc, availableAmount, useCar) {
             tripTransportCost: loc.tripTransportCost ? Math.round(loc.tripTransportCost * (daysAffordable / tripDays)) : 0,
             tripEntertainmentCost: loc.tripEntertainmentCost ? Math.round(loc.tripEntertainmentCost * (daysAffordable / tripDays)) : 0,
             tripOtherCost: loc.tripOtherCost ? Math.round(loc.tripOtherCost * (daysAffordable / tripDays)) : 0,
-        }) + carDailyCost * Math.min(daysAffordable, carRentalDays) : 0);
+        }) + carDailyCost * Math.min(daysAffordable, carRentalDays) + fixedTripExtras : 0);
     const dailyCost = monthFits
         ? Math.ceil(fullTripCost / tripDays)
         : (daysAffordable > 0 ? Math.ceil(affordableTripCost / daysAffordable) : 0);
@@ -807,7 +827,7 @@ export function locationKeyFor(loc) {
 }
 
 export function airfareRegionFor(loc) {
-    const text = `${loc?.city || ''} ${loc?.country || ''}`.toLowerCase();
+    const text = `${loc?.city || ''} ${loc?.country || ''} ${loc?.countryEn || ''} ${loc?.countryEnglish || ''}`.toLowerCase();
     return AIRFARE_REGIONS.find(region => region.re.test(text)) || { minTripDays: 3, flightHours: [3, 5] };
 }
 
@@ -974,11 +994,23 @@ export function sourceMetaForCost(item, key) {
                 ? 'carRental'
                 : '';
     if (!prefix) return null;
-    const name = item?.[`${prefix}SourceName`];
+    const rawUrl = String(item?.[`${prefix}SourceUrl`] || '').trim();
+    let safeUrl = '';
+    let hostFallback = '';
+    if (/^https?:\/\//i.test(rawUrl)) {
+        try {
+            const parsedUrl = new URL(rawUrl);
+            safeUrl = parsedUrl.href;
+            hostFallback = parsedUrl.hostname.replace(/^www\./i, '');
+        } catch {
+            safeUrl = '';
+        }
+    }
+    const name = String(item?.[`${prefix}SourceName`] || '').trim() || hostFallback;
     if (!name) return null;
     return {
         name,
-        url: item?.[`${prefix}SourceUrl`] || '',
+        url: safeUrl,
         originalPrice: numberOrZero(item?.[`${prefix}OriginalPrice`]),
         originalCurrency: item?.[`${prefix}OriginalCurrency`] || '',
         conversionRateSource: item?.[`${prefix}ConversionRateSource`] || '',

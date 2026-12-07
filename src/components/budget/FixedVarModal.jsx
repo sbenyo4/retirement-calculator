@@ -25,7 +25,8 @@ export function FixedVarModal({
     retirementModeByYear,
     defaultRetirementModeStartYear,
     retirementEndYear,
-    getResolvedItemsForYear
+    getResolvedItemsForYear,
+    onAddToRetirementPlan,
 }) {
     const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16, onEscape: onClose });
     const [selectedYear, setSelectedYear] = useState(CURRENT_YEAR);
@@ -328,7 +329,7 @@ export function FixedVarModal({
         <LocationSuggestModal
             isOpen={showLocations}
             onClose={() => setShowLocations(false)}
-            availableAmount={Math.max(0, spare ?? 0)}
+            availableAmount={Math.max(0, (spare ?? 0) + variableTotal)}
             userMonthlyCost={total}
             monthlySavingsAmount={Math.max(0, spare ?? 0)}
             withdrawalMonthlyAmount={activeIncome}
@@ -339,6 +340,7 @@ export function FixedVarModal({
             aiProvider={aiProvider}
             aiModel={aiModel}
             apiKeyOverride={apiKeyOverride}
+            onAddToRetirementPlan={onAddToRetirementPlan}
         />
     )}
     </>
