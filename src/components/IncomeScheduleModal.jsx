@@ -195,7 +195,7 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
         >
             <div
                 data-draggable-modal
-                className={`relative w-full max-w-2xl h-[min(calc(100vh-2rem),760px)] flex flex-col rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-gray-300 text-gray-900' : 'ring-1 ring-white/30 text-white'
+                className={`relative w-full ${budgetPlan.hasBudget ? 'max-w-3xl' : 'max-w-2xl'} h-[min(calc(100vh-2rem),760px)] flex flex-col rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-gray-300 text-gray-900' : 'ring-1 ring-white/30 text-white'
                     }`}
                 style={dragStyle}
             >
@@ -404,11 +404,17 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                     })()}
                 </div>
 
-                <div className={`relative z-10 grid grid-cols-[0.7fr_1fr_1fr_auto] gap-2 px-4 py-2 text-[11px] font-medium border-b ${isLight ? 'text-slate-500 border-slate-200 bg-slate-50' : 'text-gray-400 border-white/10 bg-white/5'
+                <div className={`relative z-10 grid ${budgetPlan.hasBudget ? 'grid-cols-[0.95fr_0.6fr_0.6fr_0.8fr_1fr_auto]' : 'grid-cols-[0.7fr_1fr_1fr_auto]'} gap-2 px-4 py-2 text-[11px] font-medium border-b ${isLight ? 'text-slate-500 border-slate-200 bg-slate-50' : 'text-gray-400 border-white/10 bg-white/5'
                     }`}>
                     <span>{isHe ? 'שנה' : 'Year'}</span>
                     <span>{isHe ? 'מקור' : 'Source'}</span>
+                    {budgetPlan.hasBudget && (
+                        <span>{isHe ? 'תקציב' : 'Budget'}</span>
+                    )}
                     <span>{isHe ? 'הכנסה' : 'Income'}</span>
+                    {budgetPlan.hasBudget && (
+                        <span>{isHe ? 'מול תקציב' : 'Vs. Budget'}</span>
+                    )}
                     <span className="sr-only">{isHe ? 'איפוס' : 'Reset'}</span>
                 </div>
 
@@ -417,15 +423,22 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                             const value = parseFloat(draft[year]) || 0;
                             const changed = Math.abs(value - baseIncome) > 0.001;
                             const yearBudgetRaw = budgetPlan.rawByYear[year];
+                            const budgetDiff = yearBudgetRaw > 0 ? Math.round(value - yearBudgetRaw) : null;
+                            const budgetDiffPct = yearBudgetRaw > 0 ? Math.round(((value - yearBudgetRaw) / yearBudgetRaw) * 1000) / 10 : null;
+                            const budgetDiffColor = budgetDiff === null || budgetDiff === 0
+                                ? (isLight ? 'text-slate-500' : 'text-gray-400')
+                                : budgetDiff > 0
+                                    ? (isLight ? 'text-emerald-700' : 'text-emerald-400')
+                                    : (isLight ? 'text-rose-600' : 'text-rose-400');
                             return (
                                 <div
                                     key={year}
-                                    className={`grid grid-cols-[0.7fr_1fr_1fr_auto] gap-2 items-center rounded-lg px-2 py-1.5 border ${changed
+                                    className={`grid ${budgetPlan.hasBudget ? 'grid-cols-[0.95fr_0.6fr_0.6fr_0.8fr_1fr_auto]' : 'grid-cols-[0.7fr_1fr_1fr_auto]'} gap-2 items-center rounded-lg px-2 py-1.5 border ${changed
                                             ? (isLight ? 'bg-emerald-50 border-emerald-200' : 'bg-emerald-500/10 border-emerald-500/25')
                                             : (isLight ? 'bg-slate-50 border-transparent' : 'bg-white/5 border-transparent')
                                         }`}
                                 >
-                                    <span className="text-xs font-medium">
+                                    <span className="text-xs font-medium whitespace-nowrap">
                                         {year}
                                         {retirementMonthLabels[year] && (
                                             <span className={`ms-1 font-normal ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
@@ -433,14 +446,12 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                                             </span>
                                         )}
                                     </span>
-                                    <div className="flex flex-col leading-tight">
-                                        <span className={`text-xs ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>{format(baseIncome)}</span>
-                                        {yearBudgetRaw > 0 && (
-                                            <span className={`text-[10px] ${isLight ? 'text-emerald-700/80' : 'text-emerald-300/80'}`}>
-                                                {isHe ? `תקציב: ${format(yearBudgetRaw)}` : `Budget: ${format(yearBudgetRaw)}`}
-                                            </span>
-                                        )}
-                                    </div>
+                                    <span className={`text-xs whitespace-nowrap tabular-nums ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>{format(baseIncome)}</span>
+                                    {budgetPlan.hasBudget && (
+                                        <span className={`text-xs whitespace-nowrap tabular-nums ${isLight ? 'text-sky-700' : 'text-sky-300'}`}>
+                                            {yearBudgetRaw > 0 ? format(yearBudgetRaw) : '—'}
+                                        </span>
+                                    )}
                                     <div className="relative">
                                         <span className={`absolute left-2 top-1/2 -translate-y-1/2 text-xs ${isLight ? 'text-gray-400' : 'text-gray-400'}`}>{currency}</span>
                                         <input
@@ -454,6 +465,19 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                                                 }`}
                                         />
                                     </div>
+                                    {budgetPlan.hasBudget && (
+                                        <span
+                                            className={`text-[11px] font-medium whitespace-nowrap tabular-nums ${budgetDiffColor}`}
+                                            dir="ltr"
+                                            title={yearBudgetRaw > 0
+                                                ? (isHe ? `תקציב לשנה זו: ${format(yearBudgetRaw)}` : `Budget for this year: ${format(yearBudgetRaw)}`)
+                                                : undefined}
+                                        >
+                                            {budgetDiff !== null
+                                                ? `${formatSigned(budgetDiff)} (${budgetDiffPct > 0 ? `+${budgetDiffPct}%` : `${budgetDiffPct}%`})`
+                                                : '—'}
+                                        </span>
+                                    )}
                                     <button
                                         onClick={() => resetYear(year)}
                                         disabled={!changed}
