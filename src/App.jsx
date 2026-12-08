@@ -1108,7 +1108,9 @@ function MainApp() {
             </div>
           </div>
 
-          <div className={`${isSummaryFullWidth && settings.calculationMode !== 'planning' ? 'lg:col-span-12' : 'lg:col-span-8'} lg:flex lg:flex-col`} style={{overflow:'hidden', alignSelf:'stretch', marginBottom:'2px'}}>
+          {/* Checklist (planning): h-0 + min-h-full keeps this column out of the row height, so the row follows the
+              parameters column and the checklist scrolls inside instead of stretching the page */}
+          <div className={`${isSummaryFullWidth && settings.calculationMode !== 'planning' ? 'lg:col-span-12' : 'lg:col-span-8'} lg:flex lg:flex-col ${settings.calculationMode === 'planning' ? 'lg:h-0 lg:min-h-full' : ''}`} style={{overflow:'hidden', alignSelf:'stretch', marginBottom:'2px'}}>
             <ErrorBoundary t={t}>
               {validationError && (
                 <div className={`border rounded-xl p-4 mb-4 ${theme === 'light' ? 'bg-red-50 border-red-300 text-red-900' : 'bg-red-900/50 border-red-500 text-white'}`}>
@@ -1136,7 +1138,7 @@ function MainApp() {
                 </div>
               )}
               {results && settings.calculationMode === 'planning' && (
-                <div className={`border rounded-2xl shadow-xl overflow-hidden ${theme === 'light' ? 'bg-white border-slate-200 text-slate-900' : 'bg-white/10 backdrop-blur-md border-white/20'}`} style={{height:'100%'}}>
+                <div className={`border rounded-2xl shadow-xl overflow-hidden lg:flex-1 lg:min-h-0 ${theme === 'light' ? 'bg-white border-slate-200 text-slate-900' : 'bg-white/10 backdrop-blur-md border-white/20'}`} style={{height:'100%'}}>
                   <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-400"></div></div>}>
                     <RetirementChecklist
                       inputs={memoizedDebouncedInputs}

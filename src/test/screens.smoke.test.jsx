@@ -128,6 +128,68 @@ describe('screens render without errors', () => {
         expect(container.textContent.length).toBeGreaterThan(0);
     });
 
+    it('RetirementChecklist: the action plan opens, filters by period and marks items done', async () => {
+        const { default: RetirementChecklist } = await import('../components/RetirementChecklist');
+        const { fireEvent } = await import('@testing-library/react');
+        await renderSettled(
+            <RetirementChecklist inputs={inputs} results={results} language={language} t={t} />
+        );
+        await act(async () => { fireEvent.click(screen.getByText('תוכנית פעולה')); });
+        const dialog = await screen.findByRole('dialog', { name: 'תוכנית פעולה' }, { timeout: 10_000 });
+        expect(dialog).toBeInTheDocument();
+        expect(screen.getByText('הצעדים הבאים')).toBeInTheDocument();
+        const list = screen.getByTestId('plan-list');
+        const doneButtons = () => list.querySelectorAll('button[aria-label^="סמן כבוצע"]');
+        expect(doneButtons().length).toBe(5);
+        expect(screen.getByText('התקדמות לפי נושא')).toBeInTheDocument();
+        // Marking the first step done moves it out of the list and updates the header count
+        const header = () => dialog.querySelector('h3').nextElementSibling.textContent;
+        expect(header()).toMatch(/^0 מתוך/);
+        await act(async () => { fireEvent.click(doneButtons()[0]); });
+        expect(header()).toMatch(/^1 מתוך/);
+        // A period tile lists that period's items
+        const later = screen.getByTestId('plan-bucket-later');
+        await act(async () => { fireEvent.click(later); });
+        expect(later).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText('חזרה לצעדים הבאים')).toBeInTheDocument();
+    });
+
+    it('RetirementChecklist: in-progress and recurring tasks, with their filters and done date', async () => {
+        const { default: RetirementChecklist } = await import('../components/RetirementChecklist');
+        const { fireEvent, within } = await import('@testing-library/react');
+        const { container } = await renderSettled(
+            <RetirementChecklist inputs={inputs} results={results} language={language} t={t} />
+        );
+        // Open the first category so its items render
+        await act(async () => { fireEvent.click(screen.getAllByTestId('checklist-category')[0]); });
+        const items = () => [...container.querySelectorAll('[id^="checklist-item-"]')];
+        expect(items().length).toBeGreaterThan(1);
+        const [first, second] = items();
+        const inProgressFilter = () => screen.getByTestId('checklist-filter-inProgress');
+
+        // In progress: toggle on → badge + filter count
+        await act(async () => { fireEvent.mouseDown(within(first).getByRole('button', { name: 'בטיפול' })); });
+        expect(within(first).getByText('בטיפול', { selector: 'span' })).toBeInTheDocument();
+        expect(inProgressFilter().getAttribute('title')).toBe('בטיפול (1)');
+
+        // Recurring: pick "every 6 months" → starts in progress, recurring filter counts it
+        await act(async () => { fireEvent.mouseDown(within(second).getByRole('button', { name: 'משימה חוזרת' })); });
+        const menu = await screen.findByRole('menu', { name: 'תדירות חזרה' });
+        await act(async () => { fireEvent.mouseDown(within(menu).getByRole('menuitemradio', { name: 'כל 6 חודשים' })); });
+        expect(within(second).getByText('כל 6 חודשים')).toBeInTheDocument();
+        expect(inProgressFilter().getAttribute('title')).toBe('בטיפול (2)');
+        expect(screen.getByTestId('checklist-filter-recurring').getAttribute('title')).toBe('חוזרות (1)');
+
+        // Done: shows today's date and when it comes back; it leaves "in progress"
+        await act(async () => { fireEvent.click(within(second).getByRole('button', { name: 'סמן כבוצע' })); });
+        expect(within(second).getByText(/^בוצע .* · חוזר ב-/)).toBeInTheDocument();
+        expect(inProgressFilter().getAttribute('title')).toBe('בטיפול (1)');
+
+        // The in-progress filter lists only the in-progress item
+        await act(async () => { fireEvent.click(inProgressFilter()); });
+        expect(items().map(el => el.id)).toEqual([first.id]);
+    });
+
     it('RetirementSummaryView', async () => {
         const { default: RetirementSummaryView } = await import('../components/RetirementSummaryView');
         const { container } = await renderSettled(

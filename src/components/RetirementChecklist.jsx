@@ -13,11 +13,23 @@ import {
     AlertTriangle, CheckCircle, ChevronDown, ChevronRight,
     Umbrella, Stethoscope, Building2, FileText, Users,
     Activity, CreditCard, Zap, Star, Info, BadgeAlert, RefreshCw, Landmark, RotateCcw, Search, X, EyeOff, Undo2, Trash2, MessageSquare, Bell, Save, Lock, LockOpen,
-    Clock, Sparkles, ListChecks, Send
+    Clock, Sparkles, ListChecks, Send, Hourglass, Repeat
 } from 'lucide-react';
 import { syncComponentReminders, forgetReminderShown, silenceReminder, nextOccurrenceOf, nextOccurrenceByInterval } from '../hooks/useReminders';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
 import { undismissReminder } from '../utils/db';
+import { getTimingStatus } from '../utils/checklistPlan';
+import {
+    REPEAT_OPTIONS, toDateStr, nextDueDate, formatDateStr, repeatLabel, progressFromArray, progressToArray,
+    applyToggleDone, applyToggleInProgress, applySetRepeat, expireRecurring,
+} from '../utils/checklistProgress';
+const ChecklistActionPlanModal = React.lazy(() => import('./ChecklistActionPlanModal'));
+
+// Stable item key: the item's id, else category + normalized title (same rule as itemKey in the component)
+const checklistItemKey = (catId, item) => {
+    if (item?.id && typeof item.id === 'string' && item.id.trim()) return item.id.trim();
+    return `${catId}-${(item?.title || '').toLowerCase().replace(/s+/g, '-').replace(/[^a-z0-9א-ת-]/g, '')}`;
+};
 
 const PRIORITIES = {
     critical: { en: 'Critical', he: 'קריטי', color: 'bg-red-500', text: 'text-red-500', border: 'border-red-500/30', bg: 'bg-red-500/10', order: 0 },
@@ -646,50 +658,6 @@ const LIGHT_COLOR_MAP = {
 };
 
 // ── Timing helpers ────────────────────────────────────────────────────────
-// timing: { type: 'before'|'after'|'range'|'age'|'ongoing', value: number, valueTo?: number }
-// value for 'before'/'after': years relative to retirement (negative = before)
-// value for 'age': target age
-// value for 'range': start years, valueTo: end years (relative to retirement)
-function getTimingStatus(timing, inputs, checked) {
-    if (!timing) return null;
-    const currentAge = parseFloat(inputs?.currentAge) || 30;
-    const retAge = parseFloat(inputs?.retirementStartAge) || 67;
-    const yearsToRet = retAge - currentAge;
-
-    let yearsUntilDeadline = null; // positive = still time, negative = overdue
-
-    if (timing.type === 'before') {
-        // e.g. value: -5 means "5 years before retirement" → deadline = yearsToRet - 5
-        const deadlineFromNow = yearsToRet + timing.value; // value is negative
-        yearsUntilDeadline = deadlineFromNow;
-    } else if (timing.type === 'after') {
-        // value: 1 means "do in first year of retirement" → deadline = yearsToRet + value
-        yearsUntilDeadline = yearsToRet + timing.value;
-    } else if (timing.type === 'range') {
-        // value = start (years from ret), valueTo = end (years from ret)
-        const startFromNow = yearsToRet + timing.value;
-        const endFromNow = yearsToRet + (timing.valueTo ?? 0);
-        if (currentAge >= retAge + (timing.valueTo ?? 0)) {
-            yearsUntilDeadline = -1; // past the window
-        } else if (currentAge < retAge + timing.value) {
-            yearsUntilDeadline = startFromNow; // before window
-        } else {
-            yearsUntilDeadline = endFromNow; // inside window
-        }
-    } else if (timing.type === 'age') {
-        yearsUntilDeadline = timing.value - currentAge;
-    } else if (timing.type === 'ongoing') {
-        return { status: 'ongoing', years: null };
-    }
-
-    if (yearsUntilDeadline === null) return null;
-    if (checked) return { status: 'done', years: yearsUntilDeadline };
-    if (yearsUntilDeadline < 0) return { status: 'overdue', years: yearsUntilDeadline };
-    if (yearsUntilDeadline <= 1) return { status: 'urgent', years: yearsUntilDeadline };
-    if (yearsUntilDeadline <= 3) return { status: 'soon', years: yearsUntilDeadline };
-    return { status: 'ok', years: yearsUntilDeadline };
-}
-
 function TimingBadge({ timing, inputs, checked, isLight, language }) {
     const isHe = language === 'he';
     const s = getTimingStatus(timing, inputs, checked);
@@ -1023,8 +991,14 @@ function buildItemChatSystemPrompt(item, inputs, results, aiExplanation, languag
     return `You are an expert Israeli retirement advisor helping the user understand and act on a specific retirement checklist item.\n\nUser data:\n${ctx}\n\nTopic:\n${itemInfo}${explainBlock}\n\nReply in English, concisely and practically. Don't repeat what was already explained unless asked. Give actionable advice relevant to this user's specific profile.`;
 }
 
-function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked, onCheck, onConfirmRemove: _onConfirmRemove, onKeepItem: _onKeepItem, isNew, onSeen, onKeepNew, onDismissNew, onManualRemove, onChangeItem, uid, categoryTitle, categoryEmoji, categoryIcon: CatIcon, inputs, results, aiProvider, aiModel, apiKeyOverride, aiExplanation, onSetAiExplanation, isLocked, onToggleLock }) {
+function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked, onCheck, onConfirmRemove: _onConfirmRemove, onKeepItem: _onKeepItem, isNew, onSeen, onKeepNew, onDismissNew, onManualRemove, onChangeItem, uid, categoryTitle, categoryEmoji, categoryIcon: CatIcon, inputs, results, aiProvider, aiModel, apiKeyOverride, aiExplanation, onSetAiExplanation, isLocked, onToggleLock, progress, onToggleInProgress, onSetRepeat }) {
     const p = PRIORITIES[item.priority] || PRIORITIES.medium;
+    const inProgress = !checked && Boolean(progress?.inProgress);
+    const repeatMonths = progress?.repeatMonths > 0 ? progress.repeatMonths : null;
+    const nextDue = checked ? nextDueDate(progress) : null;
+    const [showRepeat, setShowRepeat] = useState(false);
+    const [repeatAnchor, setRepeatAnchor] = useState(null);
+    const repeatBtnRef = useRef(null);
     const isHe = language === 'he';
 
     const [showNote, setShowNote] = useState(false);
@@ -1133,11 +1107,15 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                 {/* Checkbox */}
                 <button
                     onClick={(e) => { e.stopPropagation(); onCheck(); }}
+                    aria-label={checked ? (isHe ? 'בטל סימון בוצע' : 'Mark not done') : (isHe ? 'סמן כבוצע' : 'Mark done')}
                     className={`shrink-0 m-3 mt-3.5 w-4 h-4 rounded border-2 flex items-center justify-center transition-all ${checked
                         ? 'bg-green-500 border-green-500'
-                        : isLight ? 'border-gray-300 hover:border-green-400' : 'border-gray-600 hover:border-green-500'}`}
+                        : inProgress
+                            ? 'border-yellow-500 hover:border-green-400'
+                            : isLight ? 'border-gray-300 hover:border-green-400' : 'border-gray-600 hover:border-green-500'}`}
                 >
                     {checked && <CheckCircle size={10} className="text-white" />}
+                    {inProgress && <span className="w-1.5 h-1.5 rounded-sm bg-yellow-500" />}
                 </button>
                 {/* Expand area */}
                 <div
@@ -1155,6 +1133,25 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                             </span>
                             {!checked && <PriorityBadge priority={item.priority} isLight={isLight} language={language} />}
                             {!checked && item.timing && <TimingBadge timing={item.timing} inputs={inputs} checked={checked} isLight={isLight} language={language} />}
+                            {inProgress && (
+                                <span className={`inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-full font-medium ${isLight ? 'bg-yellow-100 text-yellow-800' : 'bg-yellow-500/20 text-yellow-300'}`}>
+                                    <Hourglass size={9} />{isHe ? 'בטיפול' : 'In progress'}
+                                </span>
+                            )}
+                            {repeatMonths && (
+                                <span
+                                    className={`inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-full font-medium ${isLight ? 'bg-cyan-50 text-cyan-700' : 'bg-cyan-500/15 text-cyan-300'}`}
+                                    title={nextDue ? (isHe ? `חוזר לטיפול ב-${formatDateStr(nextDue, language)}` : `Comes back on ${formatDateStr(nextDue, language)}`) : undefined}
+                                >
+                                    <Repeat size={9} />{repeatLabel(repeatMonths, language)}
+                                </span>
+                            )}
+                            {checked && progress?.doneAt && (
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${isLight ? 'bg-green-50 text-green-700' : 'bg-green-500/15 text-green-300'}`}>
+                                    {isHe ? `בוצע ${formatDateStr(progress.doneAt, language)}` : `Done ${formatDateStr(progress.doneAt, language)}`}
+                                    {nextDue ? (isHe ? ` · חוזר ב-${formatDateStr(nextDue, language)}` : ` · back on ${formatDateStr(nextDue, language)}`) : ''}
+                                </span>
+                            )}
                             {aiProvider && aiModel && !checked && (
                                 <button
                                     onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); setChatOpen(v => !v); }}
@@ -1220,6 +1217,36 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                             AI
                         </button>
                     )}
+                    {onToggleInProgress && (
+                        <button
+                            type="button"
+                            onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onToggleInProgress(); }}
+                            title={inProgress ? (isHe ? 'בטיפול (לחץ לביטול)' : 'In progress (click to clear)') : (isHe ? 'סמן בטיפול' : 'Mark in progress')}
+                            aria-label={isHe ? 'בטיפול' : 'In progress'}
+                            aria-pressed={inProgress}
+                            className={`p-1 rounded transition-colors ${inProgress
+                                ? (isLight ? 'text-yellow-600 bg-yellow-100' : 'text-yellow-400 bg-yellow-500/20')
+                                : (isLight ? 'text-gray-400 hover:text-yellow-600' : 'text-gray-500 hover:text-yellow-400')}`}
+                        >
+                            <Hourglass size={13} />
+                        </button>
+                    )}
+                    {onSetRepeat && (
+                        <button
+                            type="button"
+                            ref={repeatBtnRef}
+                            onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); if (!showRepeat) setRepeatAnchor(repeatBtnRef.current?.getBoundingClientRect()); setShowRepeat(v => !v); setShowReminder(false); setReminderAnchor(null); setShowNote(false); setNoteAnchor(null); }}
+                            title={repeatMonths ? `${isHe ? 'משימה חוזרת' : 'Recurring'}: ${repeatLabel(repeatMonths, language)}` : (isHe ? 'הגדר משימה חוזרת' : 'Make recurring')}
+                            aria-label={isHe ? 'משימה חוזרת' : 'Recurring'}
+                            className={`p-1 rounded transition-colors ${showRepeat
+                                ? (isLight ? 'text-cyan-700 bg-cyan-100' : 'text-cyan-300 bg-cyan-500/20')
+                                : repeatMonths
+                                    ? (isLight ? 'text-cyan-600 hover:text-cyan-700' : 'text-cyan-400 hover:text-cyan-300')
+                                    : (isLight ? 'text-gray-400 hover:text-gray-600' : 'text-gray-500 hover:text-gray-300')}`}
+                        >
+                            <Repeat size={13} />
+                        </button>
+                    )}
                     <button
                         ref={reminderBtnRef}
                         onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); if (!showReminder) { setReminderAnchor(reminderBtnRef.current?.getBoundingClientRect()); } setShowReminder(v => !v); setShowNote(false); setNoteAnchor(null); }}
@@ -1256,6 +1283,46 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                 </div>
             </div>
             {/* Popups via portal to escape overflow-hidden parents */}
+            {showRepeat && repeatAnchor && (
+                <PopupPortal anchorRect={repeatAnchor} align={isHe ? 'left' : 'right'}>
+                    <div
+                        className={`rounded-lg border shadow-xl overflow-hidden ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-white/20'}`}
+                        style={{ width: '200px' }}
+                        dir={isHe ? 'rtl' : 'ltr'}
+                        role="menu"
+                        aria-label={isHe ? 'תדירות חזרה' : 'Repeat interval'}
+                    >
+                        <div className={`flex items-center gap-1.5 px-2.5 py-2 border-b text-[11px] font-semibold ${isLight ? 'bg-cyan-50 border-cyan-100 text-cyan-700' : 'bg-cyan-500/10 border-white/10 text-cyan-300'}`}>
+                            <Repeat size={12} />
+                            {isHe ? 'משימה חוזרת' : 'Recurring task'}
+                        </div>
+                        <div className="p-1">
+                            {[null, ...REPEAT_OPTIONS].map((m) => {
+                                const active = (repeatMonths || null) === m;
+                                return (
+                                    <button
+                                        key={m ?? 'none'}
+                                        type="button"
+                                        role="menuitemradio"
+                                        aria-checked={active}
+                                        onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onSetRepeat(m); setShowRepeat(false); setRepeatAnchor(null); }}
+                                        className={`w-full text-start px-2 py-1 rounded text-xs transition-colors ${active
+                                            ? (isLight ? 'bg-cyan-100 text-cyan-800 font-semibold' : 'bg-cyan-500/20 text-cyan-200 font-semibold')
+                                            : (isLight ? 'text-slate-700 hover:bg-slate-100' : 'text-gray-200 hover:bg-white/10')}`}
+                                    >
+                                        {m ? repeatLabel(m, language) : (isHe ? 'לא חוזרת' : 'Not recurring')}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        <div className={`px-2.5 py-1.5 border-t text-[10px] leading-snug ${isLight ? 'border-slate-100 text-slate-500' : 'border-white/10 text-gray-400'}`}>
+                            {isHe
+                                ? 'משימה חוזרת מתחילה "בטיפול". כשמסמנים אותה כבוצעה היא חוזרת לטיפול בתום התקופה.'
+                                : 'A recurring task starts "in progress". When marked done it comes back at the end of the interval.'}
+                        </div>
+                    </div>
+                </PopupPortal>
+            )}
             {showReminder && reminderAnchor && (
                 <PopupPortal anchorRect={reminderAnchor} align={isHe ? 'left' : 'right'}>
                     <div
@@ -1708,6 +1775,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
             const [timingFilter, setTimingFilter] = useState(null);
             const [searchQuery, setSearchQuery] = useState('');
             const [overviewOpen, setOverviewOpen] = useState(false);
+            const [actionPlanOpen, setActionPlanOpen] = useState(false);
             const [overviewText, setOverviewText] = useState(null);
             const [overviewStale, setOverviewStale] = useState(false);
             const [overviewLoading, setOverviewLoading] = useState(false);
@@ -1718,6 +1786,8 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
             const [overviewPos, setOverviewPos] = useState({x: 0, y: 0 });
             const [aiTimestamp, setAiTimestamp] = useState(null);
             const [checkedItems, setCheckedItems] = useState(new Set());
+            // Per-item progress: { [key]: { inProgress, doneAt, repeatMonths } } (see checklistProgress.js)
+            const [itemProgress, setItemProgress] = useState({});
             const [aiExplanations, setAiExplanations] = useState({ });
     const handleSetAiExplanation = useCallback((itemId, text) => {
                 setAiExplanations(prev => ({ ...prev, [itemId]: text }));
@@ -1746,6 +1816,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
             if (Array.isArray(saved?.checkedItems)) {
                 setCheckedItems(new Set(saved.checkedItems));
             }
+            setItemProgress(progressFromArray(saved?.itemProgress));
             if (Array.isArray(saved?.dismissedItems)) {
                 setDismissedItems(saved.dismissedItems);
             }
@@ -1841,6 +1912,20 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
             // Expose uid to toggleChecked via ref so it doesn't need to be a dep
             const uidRef = useRef(uid);
             uidRef.current = uid;
+
+    // Recurring items whose interval has passed come back as "in progress" (checked on load and whenever progress changes)
+    useEffect(() => {
+        if (!dbLoaded) return;
+        const res = expireRecurring(checkedItems, itemProgress, toDateStr());
+        if (!res.changed) return;
+        setCheckedItems(res.checked);
+        setItemProgress(res.progress);
+        if (uidRef.current) {
+            setChecklistState(uidRef.current, { checkedItems: [...res.checked], itemProgress: progressToArray(res.progress) }).catch(err =>
+                console.error('[Checklist recurring save]', err)
+            );
+        }
+    }, [dbLoaded, checkedItems, itemProgress]);
 
     useEffect(() => {
         const handleScroll = (e) => {
@@ -2354,6 +2439,19 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
         activeCategories ? activeCategories.flatMap(c => c.items).filter(i => i.reminder?.date).length : 0,
             [activeCategories]);
             const dismissedCount = dismissedItems.length;
+    const { inProgressCount, recurringCount } = useMemo(() => {
+        const cats = activeCategories
+            ? activeCategories.map(c => ({ id: c.id, items: c.items }))
+            : staticCategories.map(c => ({ id: c.category, items: c.items.filter(i => i.relevant) }));
+        let inProgress = 0, recurring = 0;
+        for (const c of cats) for (const item of c.items) {
+            const k = checklistItemKey(c.id, item);
+            const pr = itemProgress[k];
+            if (pr?.inProgress && !checkedItems.has(k)) inProgress++;
+            if (pr?.repeatMonths > 0) recurring++;
+        }
+        return { inProgressCount: inProgress, recurringCount: recurring };
+    }, [activeCategories, staticCategories, itemProgress, checkedItems]);
 
     // Timing counts for filter badges
     const timingCounts = useMemo(() => {
@@ -2387,6 +2485,8 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
             const k = (e.item.id && typeof e.item.id === 'string' && e.item.id.trim()) ? e.item.id.trim() : `${e.catId}-${(e.item.title || '').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9א-ת-]/g, '')}`;
             return checkedItems.has(k);
         });
+        else if (filterMode === 'inProgress') result = result.filter(e => { const k = checklistItemKey(e.catId, e.item); return itemProgress[k]?.inProgress && !checkedItems.has(k); });
+        else if (filterMode === 'recurring') result = result.filter(e => itemProgress[checklistItemKey(e.catId, e.item)]?.repeatMonths > 0);
         else if (filterMode) result = result.filter(e => e.item.priority === filterMode);
             if (timingFilter) {
                 result = result
@@ -2402,7 +2502,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                     });
         }
             return result;
-    }, [filterMode, timingFilter, activeCategories, staticCategories, newItemIds, seenNewIds, language, inputs, checkedItems]);
+    }, [filterMode, timingFilter, activeCategories, staticCategories, newItemIds, seenNewIds, language, inputs, checkedItems, itemProgress]);
 
     const searchResults = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
@@ -2488,17 +2588,19 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
             return `${catId}-${(item.title || '').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9א-ת-]/g, '')}`;
     };
 
-    const toggleChecked = (key) => {
-        const next = new Set(checkedItems);
-        if (next.has(key)) next.delete(key);
-        else next.add(key);
-        setCheckedItems(next);
+    // Done / in-progress / repeat all go through here: one state update, one save
+    const applyProgressChange = ({ checked: nextChecked, progress: nextProgress }) => {
+        setCheckedItems(nextChecked);
+        setItemProgress(nextProgress);
         if (uidRef.current) {
-            setChecklistState(uidRef.current, { checkedItems: [...next] }).catch(err =>
+            setChecklistState(uidRef.current, { checkedItems: [...nextChecked], itemProgress: progressToArray(nextProgress) }).catch(err =>
                 console.error('[Checklist checked save]', err)
             );
         }
     };
+    const toggleChecked = (key) => applyProgressChange(applyToggleDone(checkedItems, itemProgress, key, toDateStr()));
+    const toggleInProgress = (key) => applyProgressChange(applyToggleInProgress(checkedItems, itemProgress, key));
+    const setItemRepeat = (key, months) => applyProgressChange(applySetRepeat(checkedItems, itemProgress, key, months));
 
             // Total / done counts for progress bar
             const {totalItems, doneItems} = useMemo(() => {
@@ -2512,6 +2614,25 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
         }));
             return {totalItems: total, doneItems: done };
     }, [activeCategories, staticCategories, checkedItems]);
+
+    // Flat list of the active items for the action plan (same set as the progress bar)
+    const actionPlanEntries = useMemo(() => {
+        const cats = activeCategories
+            ? activeCategories.map(c => ({ id: c.id, title: getCategoryTitle(c, language), items: c.items }))
+            : staticCategories.map(c => ({ id: c.category, title: c.title, items: c.items.filter(i => i.relevant) }));
+        return cats.flatMap(c => c.items.map(item => ({ key: checklistItemKey(c.id, item), item, catId: c.id, categoryTitle: c.title })));
+    }, [activeCategories, staticCategories, language]);
+
+    // From the action plan: clear filters so the item is visible, then reuse the scroll-and-highlight handler
+    const jumpToChecklistItem = useCallback((entry) => {
+        setActionPlanOpen(false);
+        setFilterMode(null);
+        setTimingFilter(null);
+        setSearchQuery('');
+        const id = entry?.item?.id;
+        if (!id) return;
+        setTimeout(() => window.dispatchEvent(new CustomEvent('rc-scroll-to-checklist-item', { detail: { id } })), 50);
+    }, []);
 
     const friendlyError = (raw) => {
         const m = (raw || '').toLowerCase();
@@ -2545,7 +2666,13 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
     useLayoutEffect(() => {
         const el = scrollRef.current;
         if (!el) return;
+        // Desktop (lg): the panel is as tall as the parameters column and the list fills it (flex-1).
+        // Narrow screens: the panel has no fixed height, so cap the list at the bottom of the viewport.
         const update = () => {
+            if (window.matchMedia?.('(min-width: 1024px)').matches) {
+                el.style.maxHeight = '';
+                return;
+            }
             const top = el.getBoundingClientRect().top;
             el.style.maxHeight = (window.innerHeight - top - 2) + 'px';
         };
@@ -2575,6 +2702,14 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                         <span className={`text-sm font-semibold ${isLight ? 'text-gray-900' : 'text-white'}`}>
                             {txt('Retirement Planning Checklist', 'רשימת תכנון לפרישה')}
                         </span>
+                        {totalItems > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setActionPlanOpen(true)}
+                                title={isRtl ? 'תוכנית פעולה: מה לעשות קודם' : 'Action plan: what to do first'}
+                                className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold transition-colors ${isLight ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200' : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'}`}
+                            >{txt('Action plan', 'תוכנית פעולה')}</button>
+                        )}
                         {aiProvider && aiModel && (
                             <button
                                 onClick={handleOpenOverview}
@@ -2619,10 +2754,13 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                             { mode: 'new', icon: Zap, count: newCount, active: 'bg-green-500 text-white ring-1 ring-green-400', inactive: 'text-green-400 hover:bg-green-500/30', badge: 'bg-green-500', tip: txt('New', 'חדש') },
                             { mode: 'hasNote', icon: MessageSquare, count: hasNoteCount, active: 'bg-amber-600 text-white ring-1 ring-amber-500', inactive: 'text-amber-500 hover:bg-amber-500/30', badge: 'bg-amber-600', tip: txt('Notes', 'הערות') },
                             { mode: 'hasReminder', icon: Bell, count: hasReminderCount, active: 'bg-blue-600 text-white ring-1 ring-blue-500', inactive: 'text-blue-500 hover:bg-blue-500/30', badge: 'bg-blue-600', tip: txt('Reminders', 'תזכורות') },
+                            { mode: 'inProgress', icon: Hourglass, count: inProgressCount, active: 'bg-yellow-500 text-white ring-1 ring-yellow-400', inactive: 'text-yellow-500 hover:bg-yellow-500/30', badge: 'bg-yellow-500', tip: txt('In progress', 'בטיפול') },
+                            { mode: 'recurring', icon: Repeat, count: recurringCount, active: 'bg-cyan-600 text-white ring-1 ring-cyan-500', inactive: 'text-cyan-500 hover:bg-cyan-500/30', badge: 'bg-cyan-600', tip: txt('Recurring', 'חוזרות') },
                             { mode: 'dismissed', icon: EyeOff, count: dismissedCount, active: 'bg-gray-500 text-white ring-1 ring-gray-400', inactive: 'text-gray-400 hover:bg-gray-500/30', badge: 'bg-gray-500', tip: txt('Dismissed', 'נדחו') },
                         ].map(({ mode, icon: Icon, count, active, inactive, badge, tip }) => (
                             <button
                                 key={mode}
+                                data-testid={`checklist-filter-${mode}`}
                                 onClick={() => { setFilterMode(f => f === mode ? null : mode); setTimingFilter(null); }}
                                 title={`${tip}${count > 0 ? ` (${count})` : ''}`}
                                 className={`relative p-1.5 rounded-lg transition-all ${filterMode === mode ? active : `${isLight ? 'bg-gray-100' : 'bg-white/5'} ${count === 0 ? 'opacity-30 cursor-default' : inactive}`}`}
@@ -2703,7 +2841,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                 )}
 
                 {/* Scrollable content - dir=ltr forces scrollbar to right side even in RTL mode */}
-                <div ref={scrollRef} className="overflow-y-auto custom-scrollbar scrollbar-right" dir="ltr">
+                <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar scrollbar-right" dir="ltr">
                     <div dir={isRtl ? 'rtl' : 'ltr'}>
 
                         {/* Disclaimer */}
@@ -2769,6 +2907,9 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                                             onToggle={() => toggleItem(key)}
                                             checked={checkedItems.has(key)}
                                             onCheck={() => toggleChecked(key)}
+                                            progress={itemProgress[key]}
+                                            onToggleInProgress={() => toggleInProgress(key)}
+                                            onSetRepeat={(months) => setItemRepeat(key, months)}
                                             onConfirmRemove={() => handleConfirmRemove(catId, item.id)}
                                             onKeepItem={() => handleKeepItem(catId, item.id)}
                                             isNew={newItemIds.has(item.id) && !seenNewIds.has(item.id)}
@@ -2834,6 +2975,9 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                                             onToggle={() => toggleItem(key)}
                                             checked={checkedItems.has(key)}
                                             onCheck={() => toggleChecked(key)}
+                                            progress={itemProgress[key]}
+                                            onToggleInProgress={() => toggleInProgress(key)}
+                                            onSetRepeat={(months) => setItemRepeat(key, months)}
                                             onConfirmRemove={() => handleConfirmRemove(catId, item.id)}
                                             onKeepItem={() => handleKeepItem(catId, item.id)}
                                             isNew={newItemIds.has(item.id) && !seenNewIds.has(item.id)}
@@ -2920,6 +3064,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                                     return (
                                         <div key={cat.id} className={`rounded-xl ring-1 overflow-hidden ${c.ring} ${isLight ? 'bg-white' : 'bg-white/5'}`}>
                                             <button
+                                                data-testid="checklist-category"
                                                 onClick={() => toggleCategory(cat.id)}
                                                 className={`w-full flex items-center gap-3 p-3 text-start transition-colors ${isLight ? 'hover:bg-gray-50' : 'hover:bg-white/5'}`}
                                             >
@@ -2965,6 +3110,9 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                                                                     onToggle={() => toggleItem(normalizedItem.id)}
                                                                     checked={checkedItems.has(key)}
                                                                     onCheck={() => toggleChecked(key)}
+                                                                    progress={itemProgress[key]}
+                                                                    onToggleInProgress={() => toggleInProgress(key)}
+                                                                    onSetRepeat={(months) => setItemRepeat(key, months)}
                                                                     onConfirmRemove={() => handleConfirmRemove(cat.id, normalizedItem.id)}
                                                                     onKeepItem={() => handleKeepItem(cat.id, normalizedItem.id)}
                                                                     isNew={newItemIds.has(normalizedItem.id) && !seenNewIds.has(normalizedItem.id)}
@@ -3005,6 +3153,7 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                                         <div key={cat.category} className={`rounded-xl ring-1 overflow-hidden ${c.ring} ${isLight ? 'bg-white' : 'bg-white/5'}`}>
                                             {/* Category header */}
                                             <button
+                                                data-testid="checklist-category"
                                                 onClick={() => toggleCategory(cat.category)}
                                                 className={`w-full flex items-center gap-3 p-3 text-start transition-colors ${isLight ? 'hover:bg-gray-50' : 'hover:bg-white/5'}`}
                                             >
@@ -3053,6 +3202,9 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                                                                         onToggle={() => toggleItem(item.id)}
                                                                         checked={checkedItems.has(key)}
                                                                         onCheck={() => toggleChecked(key)}
+                                                                        progress={itemProgress[key]}
+                                                                        onToggleInProgress={() => toggleInProgress(key)}
+                                                                        onSetRepeat={(months) => setItemRepeat(key, months)}
                                                                         onChangeItem={(updated, options) => handleChangeItem(cat.category, updated, options)}
                                                                         results={results}
                                                                         aiProvider={aiProvider}
@@ -3131,6 +3283,21 @@ function ChecklistItem({ item, isLight, language, isExpanded, onToggle, checked,
                         </div>
                     </div>,
                     document.body
+                )}
+                {actionPlanOpen && (
+                    <React.Suspense fallback={null}>
+                        <ChecklistActionPlanModal
+                            isOpen={actionPlanOpen}
+                            onClose={() => setActionPlanOpen(false)}
+                            entries={actionPlanEntries}
+                            checkedKeys={checkedItems}
+                            itemProgress={itemProgress}
+                            inputs={inputs}
+                            language={language}
+                            onJumpToItem={jumpToChecklistItem}
+                            onToggleDone={toggleChecked}
+                        />
+                    </React.Suspense>
                 )}
             </div>
             );
