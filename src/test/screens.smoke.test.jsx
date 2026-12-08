@@ -1,6 +1,6 @@
 import React, { Suspense } from 'react';
 import { render, screen, act, cleanup } from '@testing-library/react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { DEFAULT_INPUTS, EVENT_TYPES } from '../constants';
 import { translations } from '../utils/translations';
 import { calculateRetirementProjection } from '../utils/calculator';
@@ -163,6 +163,150 @@ describe('screens render without errors', () => {
             />
         );
         expect(document.body.textContent.length).toBeGreaterThan(0);
+    });
+
+    describe('LocationSuggestModal (trip planner)', () => {
+        const savedPlan = {
+            id: 'plan1',
+            title: 'ליסבון · 5 לילות',
+            countryCode: 'PT',
+            countryCodes: ['PT'],
+            dateLabel: '',
+            request: '5 ימים בליסבון',
+            savedAt: 1,
+            result: {
+                title: 'ליסבון · 5 לילות',
+                summary: 'טיול קצר לליסבון',
+                nights: 5,
+                level: 'medium',
+                countryCode: 'PT',
+                countryCodes: ['PT'],
+                costs: { flights: 1500, housing: 2000 },
+                total: 3500,
+            },
+        };
+
+        async function openWithSavedPlan(onClose = noop) {
+            const db = await import('../utils/db');
+            db.getTripPlans.mockResolvedValueOnce([savedPlan]);
+            const { LocationSuggestModal } = await import('../components/BudgetPlanner');
+            const { fireEvent } = await import('@testing-library/react');
+            await renderSettled(
+                <LocationSuggestModal
+                    isOpen onClose={onClose} availableAmount={12000} userMonthlyCost={9000}
+                    monthlySavingsAmount={3000} withdrawalMonthlyAmount={12000} year={thisYear}
+                    currency="₪" isHe isLight={false}
+                />
+            );
+            const click = async (el) => { await act(async () => { fireEvent.click(el); }); };
+            await click(screen.getByText('תוכניות שמורות'));
+            await click(screen.getByText('ליסבון · 5 לילות'));
+            expect(screen.getByText('טיול קצר לליסבון')).toBeInTheDocument();
+            return { db, fireEvent, click };
+        }
+
+        let fetchSpy;
+        beforeEach(() => { fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline')); });
+        afterEach(() => fetchSpy.mockRestore());
+
+        it('delete needs a second click; the trip stays as an unsaved plan, chat stays reachable, and closing warns', async () => {
+            const onClose = vi.fn();
+            const { db, fireEvent, click } = await openWithSavedPlan(onClose);
+
+            await click(screen.getByLabelText('מחק תוכנית'));
+            expect(db.deleteTripPlan).not.toHaveBeenCalled();
+            await click(screen.getByLabelText('לחץ שוב למחיקה'));
+            expect(db.deleteTripPlan).toHaveBeenCalledWith('smoke-user', 'plan1');
+            expect(screen.getByText('אין עדיין תוכניות שמורות')).toBeInTheDocument();
+            expect(screen.getByText('טיול קצר לליסבון')).toBeInTheDocument();
+            expect(screen.getByTitle('צ׳אט על הנסיעה')).toBeInTheDocument();
+
+            // Closing a never-saved trip asks first; a failed save keeps the window open.
+            await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }); });
+            expect(screen.getByText(/עדיין לא נשמרה/)).toBeInTheDocument();
+            db.saveTripPlan.mockRejectedValueOnce(new Error('network'));
+            await click(screen.getByText('שמור וצא'));
+            expect(onClose).not.toHaveBeenCalled();
+            expect(screen.getByText('שמירת התוכנית נכשלה. נסה שוב.')).toBeInTheDocument();
+
+            await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }); });
+            await click(screen.getByText('שמור וצא'));
+            expect(onClose).toHaveBeenCalledTimes(1);
+        });
+
+        it('find mode: the savings budget shows per-month and per-day amounts, not totals', async () => {
+            const { LocationSuggestModal } = await import('../components/BudgetPlanner');
+            const { fireEvent } = await import('@testing-library/react');
+            await renderSettled(
+                <LocationSuggestModal
+                    isOpen onClose={noop} availableAmount={12000} userMonthlyCost={9000}
+                    monthlySavingsAmount={3000} withdrawalMonthlyAmount={12000} year={thisYear}
+                    currency="₪" isHe isLight={false}
+                />
+            );
+            await act(async () => { fireEvent.click(screen.getByText('מצא יעדים')); });
+            await act(async () => { fireEvent.click(screen.getByText('חיסכון')); });
+            // 3,000/month × 1 month + (12,000 − 3,000)/30 = 300/day × 30 days = 12,000 in total
+            // (₪12.0K also appears in the header as the available amount)
+            expect(screen.getAllByText('₪12.0K')).toHaveLength(2);
+            expect(screen.getByText("₪3.0K×1ח'")).toBeInTheDocument();
+            expect(screen.getByText("₪300×30י'")).toBeInTheDocument();
+        });
+
+        it('a search still running when the window closes does not show its result after reopening', async () => {
+            const { LocationSuggestModal } = await import('../components/BudgetPlanner');
+            const { fireEvent } = await import('@testing-library/react');
+            // Hold every network call until after the reopen
+            const pending = [];
+            fetchSpy.mockImplementation(() => new Promise((_, reject) => { pending.push(reject); }));
+            const modal = (isOpen) => (
+                <LocationSuggestModal
+                    isOpen={isOpen} onClose={noop} availableAmount={12000} userMonthlyCost={9000}
+                    monthlySavingsAmount={3000} withdrawalMonthlyAmount={12000} year={thisYear}
+                    currency="₪" isHe isLight={false}
+                />
+            );
+            const { rerender } = await renderSettled(modal(true));
+            const click = async (el) => { await act(async () => { fireEvent.click(el); }); };
+            await click(screen.getByText('מצא יעדים'));
+            await click(screen.getByText('זול'));
+            await click(screen.getByText('חפש'));
+            expect(screen.getByText('מחפש המלצות...')).toBeInTheDocument();
+
+            // Same wrapper as renderSettled, so the modal stays mounted (as in the app)
+            const wrap = (el) => <Suspense fallback={null}>{el}</Suspense>;
+            await act(async () => { rerender(wrap(modal(false))); });
+            await act(async () => { rerender(wrap(modal(true))); });
+            // The old search now finishes (it fails: no API key in tests)
+            for (let i = 0; i < 8; i++) {
+                await act(async () => {
+                    pending.splice(0).forEach(reject => reject(new Error('offline')));
+                    await new Promise((r) => setTimeout(r, 0));
+                });
+            }
+            await click(screen.getByText('מצא יעדים'));
+            expect(screen.queryByText('מחפש המלצות...')).toBeNull();
+            expect(screen.queryByText('חסר API key לספק ה-AI שנבחר')).toBeNull();
+            expect(screen.getByText('בחר רמת מחיה ולחץ חפש')).toBeInTheDocument();
+        });
+
+        it('a failed delete puts the plan back; a failed recalculation keeps the current plan', async () => {
+            const { db, click } = await openWithSavedPlan();
+
+            db.deleteTripPlan.mockRejectedValueOnce(new Error('network'));
+            await click(screen.getByLabelText('מחק תוכנית'));
+            await click(screen.getByLabelText('לחץ שוב למחיקה'));
+            expect(screen.getByText('מחיקת התוכנית נכשלה. היא נשארה ברשימה.')).toBeInTheDocument();
+            expect(screen.getAllByText('ליסבון · 5 לילות').length).toBeGreaterThan(0);
+
+            // No API key in tests, so the AI call fails.
+            await click(screen.getByText('חשב מחדש'));
+            for (let i = 0; i < 5; i++) {
+                await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+            }
+            expect(screen.getByText('חסר API key לספק ה-AI שנבחר')).toBeInTheDocument();
+            expect(screen.getByText('טיול קצר לליסבון')).toBeInTheDocument();
+        });
     });
 
     it('BudgetStatsModal', async () => {

@@ -11,12 +11,13 @@ import { retirementAdditionMonthly, retirementIncreaseMonthly, effectiveIsFixed 
 import { EVENT_TYPES } from '../constants';
 import {
     normalizeTripDays, normalizeCarRentalDays, fetchIlsRates, ratesLineFor,
-    REGION_PROMPT, WORLD_REGIONS, TIER_META, DEFAULT_TRIP_DAYS, numberOrZero,
+    regionPromptTexts, WORLD_REGIONS, TIER_META, DEFAULT_TRIP_DAYS, numberOrZero,
     getParsedGroundedAiJson, aiErrorMessage, parseAiJsonObject,
     COST_OF_LIVING_PRICE_CONTEXT, PLAN_COST_KEYS, LOCATION_CARD_STYLES,
     countryInitials, flagImageUrlFor, airfareRegionFor, flightHoursLabel,
     tripBreakdownFor, sourceMetaForCost, normalizeRoundTripAirfare, PlanFlags,
     TIP_META, normalizeLocationSuggestions, locationKeyFor, recalcLocationTrip, supportsGeminiGrounding,
+    nightsAffordableFromSavings, MAX_SAVINGS_NIGHTS,
 } from './budget/locationUtils.jsx';
 import { useAuth } from '../contexts/AuthContext';
 import { getBudgetItems, setBudgetItems, getBudgetAiInsight, setBudgetAiInsight, getUserSettings, setUserSettings, getTripPlans, saveTripPlan, deleteTripPlan } from '../utils/db';
@@ -323,7 +324,7 @@ function genId() {
     return `b-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCost, monthlySavingsAmount, withdrawalMonthlyAmount, year, currency, isHe, isLight, aiProvider, aiModel, apiKeyOverride, onAddToRetirementPlan }) {
+export function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCost, monthlySavingsAmount, withdrawalMonthlyAmount, year, currency, isHe, isLight, aiProvider, aiModel, apiKeyOverride, onAddToRetirementPlan }) {
     const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16 });
     const [mode, setMode] = useState('plan');
     const [tier, setTier] = useState(null);
@@ -369,6 +370,12 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
     const [editingCostKey, setEditingCostKey] = useState(null);
     const [editingCostVal, setEditingCostVal] = useState('');
     const [addedToPlanFeedback, setAddedToPlanFeedback] = useState(false);
+    const [pendingDeletePlanId, setPendingDeletePlanId] = useState(null);
+    const pendingDeleteTimerRef = useRef(null);
+    // Bumped by every new search / plan request and on reopen: a response whose id is no longer
+    // current is stale (superseded or from before the window was closed) and is dropped.
+    const searchIdRef = useRef(0);
+    const planRequestIdRef = useRef(0);
     const { currentUser } = useAuth();
 
     useBodyScrollLock(isOpen);
@@ -425,12 +432,12 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
             : `Reference year: ${year}.`;
         const carCtxHe = includeCarRental ? ` שקול שכירת רכב ל-${carRentalDays} ימים רק אם זה באמת מועיל ליעד; אם העיר פקוקה/עירונית עם תחבורה טובה החזר carRental=0.` : ' אל תכלול שכירת רכב.';
         const carCtxEn = includeCarRental ? ` Consider car rental for ${carRentalDays} days only if it is genuinely useful for the destination; for dense city stays with good transport return carRental=0.` : ' Do not include car rental.';
-        const regionTextsHe = [...selectedRegions].map(id => REGION_PROMPT[id]?.he).filter(Boolean);
-        const regionTextsEn = [...selectedRegions].map(id => REGION_PROMPT[id]?.en).filter(Boolean);
-        const nearbyCtxHe = regionTextsHe.length ? regionTextsHe.join(' ') : (tripDays < 10
+        const regionTextHe = regionPromptTexts(selectedRegions, 'he');
+        const regionTextEn = regionPromptTexts(selectedRegions, 'en');
+        const nearbyCtxHe = regionTextHe ? regionTextHe : (tripDays < 10
             ? 'מאחר שהשהייה פחות מ-10 ימים, הצע יעדים קרובים בלבד לפי זמן טיסה ישירה סביר מ-TLV: מזרח תיכון, צפון אפריקה ואירופה קרובה. הסק בעצמך אילו מדינות וערים נכללות לפי גיאוגרפיה וזמינות טיסות ישירות, בלי רשימת מדינות קבועה.'
             : 'הצע יעדים מכל העולם, מאזורים שונים ככל האפשר.');
-        const nearbyCtxEn = regionTextsEn.length ? regionTextsEn.join(' ') : (tripDays < 10
+        const nearbyCtxEn = regionTextEn ? regionTextEn : (tripDays < 10
             ? 'Since the stay is under 10 days, suggest only nearby destinations by reasonable direct-flight time from TLV: Middle East, North Africa, and nearby Europe. Infer included countries and cities yourself from geography and direct-flight availability, without a fixed country list.'
             : 'Suggest destinations from any region worldwide.');
         const nearbyCtxForPrompt = isHe ? nearbyCtxHe : nearbyCtxEn;
@@ -481,8 +488,12 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
         setParsed(prev => prev ? { ...prev, locations: remaining } : prev);
         setOpenCard(null);
         setReplacingLocation(true);
+        const searchId = searchIdRef.current;
         try {
             const replacement = await fetchReplacementLocation(tier, excluded);
+            // A new search started (or the window was reopened) meanwhile: this replacement
+            // was priced for the old tier/nights/budget and must not join the new results.
+            if (searchId !== searchIdRef.current) return;
             if (replacement) {
                 setParsed(prev => {
                     if (!prev) return prev;
@@ -501,9 +512,10 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                 });
             }
         } catch {
+            if (searchId !== searchIdRef.current) return;
             setError(isHe ? 'היעד נמחק, אבל לא הצלחתי להביא חלופה כרגע' : 'Location removed, but no replacement could be loaded right now');
         } finally {
-            setReplacingLocation(false);
+            if (searchId === searchIdRef.current) setReplacingLocation(false);
         }
     }, [parsed, tier, replacingLocation, deletedLocations, fetchReplacementLocation, isHe]);
 
@@ -543,8 +555,9 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
 
     const fetchTripPlan = useCallback(async (preserveContent = false) => {
         if (!tripRequest.trim()) return;
+        const requestId = ++planRequestIdRef.current;
         setPlanLoading(true);
-        setPlannedTrip(null);
+        // Keep the current plan until the new one arrives, so a failed AI call does not wipe it.
         setPlanError(null);
         const nowYear = new Date().getFullYear();
         const yearCtxHe = `שנת הפניה: ${nowYear}.`;
@@ -607,16 +620,14 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
             const groundedFlight = r2raw?.flightSourceName || r2raw?.flightSourceUrl || r2raw?.flightOriginalPrice
                 ? numberOrZero(r2raw?.costs?.flights)
                 : 0;
-            const CORE_COST_KEYS = new Set(['flights', 'housing', 'food', 'transport', 'entertainment', 'insurance', 'esim']);
+            // Average the two answers only when both priced the item; a 0 from one answer means
+            // "not priced", and averaging it in would halve the cost (e.g. car rental, fuel).
             const avgCost = key => {
                 if (key === 'flights' && groundedFlight > 0) return Math.round(groundedFlight);
                 const v1 = Math.max(0, numberOrZero(r1.costs?.[key]));
                 const v2 = Math.max(0, numberOrZero(r2.costs?.[key]));
-                if (CORE_COST_KEYS.has(key)) {
-                    if (v1 > 0 && v2 > 0) return Math.round((v1 + v2) / 2);
-                    return Math.round(v1 || v2);
-                }
-                return Math.round((v1 + v2) / 2);
+                if (v1 > 0 && v2 > 0) return Math.round((v1 + v2) / 2);
+                return Math.round(v1 || v2);
             };
             const costs = Object.fromEntries(
                 ['flights','housing','food','transport','entertainment','carRental','fuel','insurance','esim','other'].map(k => [k, avgCost(k)])
@@ -675,6 +686,8 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                 itinerary,
                 tips,
             };
+            // A newer request, a loaded saved plan or a reopen superseded this one.
+            if (requestId !== planRequestIdRef.current) return;
             const nextPlannedTrip = preserveContent && plannedTrip ? {
                 ...result,
                 itinerary: plannedTrip.itinerary?.length ? plannedTrip.itinerary : result.itinerary,
@@ -693,9 +706,9 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                 setLoadedPlanId(null);
             }
         } catch (err) {
-            setPlanError(aiErrorMessage(err, isHe));
+            if (requestId === planRequestIdRef.current) setPlanError(aiErrorMessage(err, isHe));
         } finally {
-            setPlanLoading(false);
+            if (requestId === planRequestIdRef.current) setPlanLoading(false);
         }
     }, [tripRequest, isHe, aiProvider, aiModel, apiKeyOverride, loadedPlanId, savedPlans, monthlySavingsBudget, variableDailyCost, currency, plannedTrip, pushTripHistory]);
 
@@ -716,8 +729,9 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
     }, []);
 
     const savePlan = useCallback(async () => {
-        if (!plannedTrip || !currentUser?.uid) return;
+        if (!plannedTrip || !currentUser?.uid) return false;
         setSavingPlan(true);
+        setPlanError(null);
         try {
             const effectiveTrip = buildEffectivePlannedTrip(plannedTrip, nightsOverride);
             const now = Date.now();
@@ -731,25 +745,31 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
             const plan = { id: now.toString(), title, countryCode, countryCodes, dateLabel, request: tripRequest, result: effectiveTrip, savedAt: now };
             await saveTripPlan(currentUser.uid, plan);
             setSavedPlans(prev => [...prev, plan]);
+            // The plan on screen is now this saved plan: later edits show as unsaved changes to it.
+            setLoadedPlanId(plan.id);
             if (nightsOverride !== null) {
                 setPlannedTrip(effectiveTrip);
                 setNightsOverride(null);
             }
             setPlanSaved(true);
             setTimeout(() => setPlanSaved(false), 2000);
+            return true;
         } catch (err) {
             console.error('Failed to save trip plan', err);
+            setPlanError(isHe ? 'שמירת התוכנית נכשלה. נסה שוב.' : 'Saving the plan failed. Try again.');
+            return false;
         } finally {
             setSavingPlan(false);
         }
     }, [plannedTrip, nightsOverride, buildEffectivePlannedTrip, tripRequest, isHe, currentUser?.uid]);
 
     const updatePlan = useCallback(async () => {
-        if (!plannedTrip || !loadedPlanId || !currentUser?.uid) return;
+        if (!plannedTrip || !loadedPlanId || !currentUser?.uid) return false;
         setSavingPlan(true);
+        setPlanError(null);
         try {
             const existing = savedPlans.find(p => p.id === loadedPlanId);
-            if (!existing) return;
+            if (!existing) throw new Error('Loaded plan no longer exists');
             const effectiveTrip = buildEffectivePlannedTrip(plannedTrip, nightsOverride);
             const countryCode = effectiveTrip.countryCode || '';
             const countryCodes = effectiveTrip.countryCodes?.length > 0 ? effectiveTrip.countryCodes : (countryCode ? [countryCode] : []);
@@ -766,19 +786,42 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
             }
             setPlanSaved(true);
             setTimeout(() => setPlanSaved(false), 2000);
+            return true;
         } catch (err) {
             console.error('Failed to update trip plan', err);
+            setPlanError(isHe ? 'שמירת השינויים נכשלה. נסה שוב.' : 'Saving the changes failed. Try again.');
+            return false;
         } finally {
             setSavingPlan(false);
         }
     }, [plannedTrip, nightsOverride, buildEffectivePlannedTrip, loadedPlanId, savedPlans, tripRequest, isHe, currentUser?.uid]);
 
+    // Two-step delete: the first click arms the button, a second click within 3s deletes.
     const deletePlan = useCallback(async (planId, e) => {
         e.stopPropagation();
         if (!currentUser?.uid) return;
+        if (pendingDeletePlanId !== planId) {
+            setPendingDeletePlanId(planId);
+            clearTimeout(pendingDeleteTimerRef.current);
+            pendingDeleteTimerRef.current = setTimeout(() => setPendingDeletePlanId(null), 3000);
+            return;
+        }
+        clearTimeout(pendingDeleteTimerRef.current);
+        setPendingDeletePlanId(null);
+        const removed = savedPlans.find(p => p.id === planId);
         setSavedPlans(prev => prev.filter(p => p.id !== planId));
-        await deleteTripPlan(currentUser.uid, planId).catch(() => {});
-    }, [currentUser?.uid]);
+        // The trip stays on screen, now as an unsaved plan.
+        if (planId === loadedPlanId) setLoadedPlanId(null);
+        try {
+            await deleteTripPlan(currentUser.uid, planId);
+        } catch (err) {
+            console.error('Failed to delete trip plan', err);
+            if (removed) setSavedPlans(prev => (prev.some(p => p.id === planId) ? prev : [...prev, removed]));
+            if (planId === loadedPlanId) setLoadedPlanId(planId);
+            setPlanError(isHe ? 'מחיקת התוכנית נכשלה. היא נשארה ברשימה.' : 'Deleting the plan failed. It is still in the list.');
+        }
+    }, [currentUser?.uid, pendingDeletePlanId, savedPlans, loadedPlanId, isHe]);
+    useEffect(() => () => clearTimeout(pendingDeleteTimerRef.current), []);
 
     const updatePlanSort = useCallback((key) => {
         setPlanSort(currentSort => {
@@ -878,7 +921,15 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
         );
     }, [effectivePlannedTrip, loadedSavedPlan, tripRequest]);
 
+    // A computed trip that was never saved (only when the user can save).
+    const isNewUnsavedPlan = !!plannedTrip && !loadedPlanId && !!currentUser?.uid;
+    const hasPendingPlanChanges = hasUnsavedPlanChanges || isNewUnsavedPlan;
+
     const applyLoadPlan = useCallback((plan) => {
+        // A plan request still running would overwrite the loaded plan when it returns.
+        planRequestIdRef.current += 1;
+        setPlanLoading(false);
+        setPlanError(null);
         setTripRequest(plan.request);
         setPlannedTrip(plan.result);
         setTripChatMessages([]);
@@ -892,31 +943,33 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
     }, []);
 
     const loadPlan = useCallback((plan) => {
-        if (hasUnsavedPlanChanges && plan.id !== loadedPlanId) {
+        if (hasPendingPlanChanges && plan.id !== loadedPlanId) {
             setUnsavedConfirmAction({ type: 'load', plan });
             return;
         }
         applyLoadPlan(plan);
-    }, [hasUnsavedPlanChanges, loadedPlanId, applyLoadPlan]);
+    }, [hasPendingPlanChanges, loadedPlanId, applyLoadPlan]);
 
     const handleRequestClose = useCallback(() => {
-        if (hasUnsavedPlanChanges) {
+        if (hasPendingPlanChanges) {
             setUnsavedConfirmAction({ type: 'close' });
             return;
         }
         onClose();
-    }, [hasUnsavedPlanChanges, onClose]);
+    }, [hasPendingPlanChanges, onClose]);
 
     const handleConfirmSaveAndProceed = useCallback(async () => {
         const action = unsavedConfirmAction;
-        await updatePlan();
+        const saved = loadedPlanId ? await updatePlan() : await savePlan();
         setUnsavedConfirmAction(null);
+        // Save failed: stay here with the error shown, so nothing is lost.
+        if (!saved) return;
         if (action?.type === 'load' && action.plan) {
             applyLoadPlan(action.plan);
         } else if (action?.type === 'close') {
             onClose();
         }
-    }, [unsavedConfirmAction, updatePlan, applyLoadPlan, onClose]);
+    }, [unsavedConfirmAction, loadedPlanId, updatePlan, savePlan, applyLoadPlan, onClose]);
 
     const handleConfirmDiscardAndProceed = useCallback(() => {
         const action = unsavedConfirmAction;
@@ -959,6 +1012,7 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
             return;
         }
         setTier(selectedTier);
+        const searchId = ++searchIdRef.current;
         setLoading(true);
         setReplacingLocation(false);
         setDeletedLocations([]);
@@ -984,12 +1038,12 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
         const systemPrompt = `You are a global cost-of-living advisor. Respond ONLY with valid JSON, no markdown, no explanation outside the JSON. All prices must be grounded in current real-world sources. For flights, use live booking/metasearch/airline results from TLV and return the source and original currency fields. Before returning numbers, verify each figure against current source data: accommodation sites, flight sites, local food and transport costs. Treat price verification as a required validation step: direct round-trip scope, taxes/fees, currency conversion, destination/country/source consistency, and total-vs-nightly accommodation must be checked before JSON output. A flight or accommodation price is invalid if its URL/search/listing is for a different destination, island, city, or country than the returned itinerary place. Do not use suspiciously round numbers or guesses — use realistic estimates a real traveler would encounter in ${nowYear}.\n${ratesLine}\n${COST_OF_LIVING_PRICE_CONTEXT}`;
         const carCtxHe = includeCarRental ? ` שקול שכירת רכב ל-${carRentalDays} ימים רק אם זה באמת מועיל ליעד; אם העיר פקוקה/עירונית עם תחבורה טובה החזר carRental=0.` : ' אל תכלול שכירת רכב.';
         const carCtxEn = includeCarRental ? ` Consider car rental for ${carRentalDays} days only if it is genuinely useful for the destination; for dense city stays with good transport return carRental=0.` : ' Do not include car rental.';
-        const regionTextsHe = [...selectedRegions].map(id => REGION_PROMPT[id]?.he).filter(Boolean);
-        const regionTextsEn = [...selectedRegions].map(id => REGION_PROMPT[id]?.en).filter(Boolean);
-        const nearbyCtxHe = regionTextsHe.length ? regionTextsHe.join(' ') : (tripDays < 10
+        const regionTextHe = regionPromptTexts(selectedRegions, 'he');
+        const regionTextEn = regionPromptTexts(selectedRegions, 'en');
+        const nearbyCtxHe = regionTextHe ? regionTextHe : (tripDays < 10
             ? 'מאחר שהשהייה פחות מ-10 ימים, הצע יעדים קרובים בלבד לפי זמן טיסה ישירה סביר מ-TLV: מזרח תיכון, צפון אפריקה ואירופה קרובה. הסק בעצמך אילו מדינות וערים נכללות לפי גיאוגרפיה וזמינות טיסות ישירות, בלי רשימת מדינות קבועה.'
             : 'הצע יעדים מכל העולם, מאזורים שונים ככל האפשר.');
-        const nearbyCtxEn = regionTextsEn.length ? regionTextsEn.join(' ') : (tripDays < 10
+        const nearbyCtxEn = regionTextEn ? regionTextEn : (tripDays < 10
             ? 'Since the stay is under 10 days, suggest only nearby destinations by reasonable direct-flight time from TLV: Middle East, North Africa, and nearby Europe. Infer included countries and cities yourself from geography and direct-flight availability, without a fixed country list.'
             : 'Suggest destinations from any region worldwide.');
         const nearbyCtxForPrompt = isHe ? nearbyCtxHe : nearbyCtxEn;
@@ -1096,17 +1150,23 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                     );
                 }
             }
+            if (searchId !== searchIdRef.current) return;
             setParsed(normalized);
         } catch (err) {
             console.error('Location suggestions failed', err);
-            setError(aiErrorMessage(err, isHe));
+            if (searchId === searchIdRef.current) setError(aiErrorMessage(err, isHe));
         } finally {
-            setLoading(false);
+            if (searchId === searchIdRef.current) setLoading(false);
         }
     }, [withdrawalMonthlyAmount, year, currency, isHe, aiProvider, aiModel, apiKeyOverride, tripDaysInput, includeCarRental, carRentalDaysInput, tripBudgetForDays, selectedRegions]);
 
     useEffect(() => {
         if (!isOpen) return;
+        // Drop anything still in flight from before the window was closed.
+        searchIdRef.current += 1;
+        planRequestIdRef.current += 1;
+        setLoading(false);
+        setPlanLoading(false);
         setMode('plan');
         setTier(null);
         setParsed(null);
@@ -1137,6 +1197,7 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
         setFindSort('fit');
         setEditingCostKey(null);
         setAddedToPlanFeedback(false);
+        setPendingDeletePlanId(null);
         if (!currentUser?.uid) return;
 
         getTripPlans(currentUser.uid).then(plans => setSavedPlans(plans || [])).catch(() => {});
@@ -1312,9 +1373,9 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                                 {fmtAmt(monthlyPart + dailyPart)}
                                             </div>
                                             <div className={`text-[9px] leading-tight mt-0.5 flex justify-end flex-wrap gap-x-1 ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-                                                <span dir="ltr">{fmtAmt(monthlyPart)}×{savingsMonths}{isHe ? 'ח\'' : 'mo'}</span>
+                                                <span dir="ltr">{fmtAmt(monthlySavingsBudget)}×{savingsMonths}{isHe ? 'ח\'' : 'mo'}</span>
                                                 <span>+</span>
-                                                <span dir="ltr">{fmtAmt(dailyPart)}×{days}{isHe ? 'י\'' : 'd'}</span>
+                                                <span dir="ltr">{fmtAmt(variableDailyCost)}×{days}{isHe ? 'י\'' : 'd'}</span>
                                             </div>
                                         </div>
                                     );
@@ -1782,7 +1843,7 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                 onClick={savePlan}
                                 disabled={savingPlan}
                                 title={isHe ? 'שמור תוכנית חדשה' : 'Save as new plan'}
-                                className={`px-3 py-2 rounded-xl text-sm font-semibold transition-colors disabled:opacity-45 inline-flex items-center gap-1.5 ${planSaved && !loadedPlanId
+                                className={`px-3 py-2 rounded-xl text-sm font-semibold transition-colors disabled:opacity-45 inline-flex items-center gap-1.5 ${planSaved
                                     ? (isLight ? 'bg-green-100 text-green-700 border border-green-300' : 'bg-green-500/15 text-green-300 border border-green-500/30')
                                     : (isLight ? 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200' : 'bg-white/5 text-gray-300 hover:bg-white/10 border border-white/10')}`}
                             >
@@ -1895,7 +1956,8 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                             </div>
                         </div>
                     )}
-                    {!tripChatOpen && savedPlans.length > 0 && (
+                    {/* Also shown with no saved plans once a trip exists: the trip-chat button lives in this header. */}
+                    {!tripChatOpen && (savedPlans.length > 0 || plannedTrip) && (
                         <div className={`rounded-xl border flex-1 min-h-0 flex flex-col overflow-hidden ${isLight ? 'bg-white border-slate-200' : 'bg-white/5 border-white/10'}`}>
                             <div className={`flex items-center justify-between px-4 py-2 ${isLight ? 'hover:bg-slate-50' : 'hover:bg-white/5'}`}>
                                 <button
@@ -1976,7 +2038,9 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                             <div className="overflow-y-auto custom-scrollbar scrollbar-right flex-1 min-h-0">
                             {filteredSavedPlans.length === 0 && (
                                 <div className={`px-4 py-5 text-center text-xs ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>
-                                    {isHe ? 'לא נמצאו תוכניות תואמות' : 'No matching saved plans'}
+                                    {savedPlans.length === 0
+                                        ? (isHe ? 'אין עדיין תוכניות שמורות' : 'No saved plans yet')
+                                        : (isHe ? 'לא נמצאו תוכניות תואמות' : 'No matching saved plans')}
                                 </div>
                             )}
                             {filteredSavedPlans.map(plan => {
@@ -2041,10 +2105,20 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                         </div>
                                     </div>
                                     <button
+                                        type="button"
                                         onClick={e => deletePlan(plan.id, e)}
-                                        className={`p-1 rounded transition-colors shrink-0 ${isLight ? 'text-slate-300 hover:text-red-500' : 'text-gray-600 hover:text-red-400'}`}
+                                        onKeyDown={e => e.stopPropagation()}
+                                        title={pendingDeletePlanId === plan.id
+                                            ? (isHe ? 'לחץ שוב למחיקה' : 'Click again to delete')
+                                            : (isHe ? 'מחק תוכנית' : 'Delete plan')}
+                                        aria-label={pendingDeletePlanId === plan.id
+                                            ? (isHe ? 'לחץ שוב למחיקה' : 'Click again to delete')
+                                            : (isHe ? 'מחק תוכנית' : 'Delete plan')}
+                                        className={`p-1 rounded transition-colors shrink-0 ${pendingDeletePlanId === plan.id
+                                            ? (isLight ? 'bg-red-500 text-white' : 'bg-red-500/80 text-white')
+                                            : (isLight ? 'text-slate-300 hover:text-red-500' : 'text-gray-600 hover:text-red-400')}`}
                                     >
-                                        <Trash2 size={12} />
+                                        {pendingDeletePlanId === plan.id ? <Check size={12} /> : <Trash2 size={12} />}
                                     </button>
                                 </div>
                                 );
@@ -2375,13 +2449,15 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                         </div>
                                         {monthlySavingsBudget > 0 && (() => {
                                             const mInput = Math.max(1, parseInt(daysFromMonthsInput) || 1);
-                                            const perNight = nights > 0 ? tripCost / nights : 0;
-                                            const flightCost = numberOrZero(plannedTrip.costs?.flights);
-                                            const perNightVar = nights > 0 ? (tripCost - flightCost) / nights : 0;
-                                            const budgetForDays = mInput * monthlySavingsBudget;
-                                            const daysAffordable = perNightVar > 0
-                                                ? Math.floor(Math.max(0, budgetForDays - flightCost) / perNightVar)
-                                                : (perNight > 0 ? Math.floor(budgetForDays / perNight) : 0);
+                                            // Flights are not scaled by nights (see scaledCosts), so the flight is fixed.
+                                            const flightCost = scaledCosts.flights || 0;
+                                            const daysAffordable = nightsAffordableFromSavings({
+                                                months: mInput,
+                                                monthlySavings: monthlySavingsBudget,
+                                                dailySavings: variableDailyCost,
+                                                flightCost,
+                                                perNightCost: nights > 0 ? (tripCost - flightCost) / nights : 0,
+                                            });
                                             return (
                                                 <div className={`mt-2 pt-2 border-t flex items-center gap-2 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
                                                     <span className={`text-xs shrink-0 ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{isHe ? 'ב-' : 'In '}</span>
@@ -2407,7 +2483,7 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                                     <span className={`text-xs shrink-0 ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{isHe ? 'לילות' : 'nights'}</span>
                                                     {daysFromMonthsInput && (
                                                         <span className={`text-xs font-bold ms-auto ${daysAffordable >= nights ? (isLight ? 'text-green-700' : 'text-green-300') : (isLight ? 'text-amber-700' : 'text-amber-300')}`}>
-                                                            → {daysAffordable} {isHe ? 'לילות' : 'nights'}
+                                                            → {daysAffordable >= MAX_SAVINGS_NIGHTS ? `${MAX_SAVINGS_NIGHTS}+` : daysAffordable} {isHe ? 'לילות' : 'nights'}
                                                         </span>
                                                     )}
                                                 </div>
@@ -2438,13 +2514,18 @@ function LocationSuggestModal({ isOpen, onClose, availableAmount, userMonthlyCos
                                         {isHe ? 'יש שינויים לא שמורים' : 'Unsaved changes'}
                                     </h3>
                                     <p className={`text-xs leading-relaxed ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
-                                        {unsavedConfirmAction.type === 'load'
-                                            ? (isHe
-                                                ? `לתוכנית "${loadedSavedPlan?.title || ''}" יש שינויים שטרם נשמרו. לשמור לפני מעבר לתוכנית אחרת?`
-                                                : `"${loadedSavedPlan?.title || ''}" has unsaved changes. Save before switching plans?`)
-                                            : (isHe
-                                                ? `לתוכנית "${loadedSavedPlan?.title || ''}" יש שינויים שטרם נשמרו. לשמור לפני יציאה?`
-                                                : `"${loadedSavedPlan?.title || ''}" has unsaved changes. Save before closing?`)}
+                                        {(() => {
+                                            const name = loadedSavedPlan?.title || plannedTrip?.title || '';
+                                            const isLoad = unsavedConfirmAction.type === 'load';
+                                            if (!loadedPlanId) {
+                                                return isHe
+                                                    ? `התוכנית "${name}" עדיין לא נשמרה. לשמור לפני ${isLoad ? 'מעבר לתוכנית אחרת' : 'יציאה'}?`
+                                                    : `"${name}" has not been saved yet. Save before ${isLoad ? 'switching plans' : 'closing'}?`;
+                                            }
+                                            return isHe
+                                                ? `לתוכנית "${name}" יש שינויים שטרם נשמרו. לשמור לפני ${isLoad ? 'מעבר לתוכנית אחרת' : 'יציאה'}?`
+                                                : `"${name}" has unsaved changes. Save before ${isLoad ? 'switching plans' : 'closing'}?`;
+                                        })()}
                                     </p>
                                 </div>
                             </div>

@@ -219,6 +219,26 @@ export const REGION_PROMPT = {
     oceania:           { he: 'הצע יעדים מאוקיאניה בלבד. הגדר את הגבולות לפי החלוקה הגיאוגרפית המקובלת של אוקיאניה והאוקיינוס השקט, והסק בעצמך אילו מדינות, טריטוריות וערים נכללות.', en: 'Suggest Oceania destinations only. Define the boundary by the standard geographic concept of Oceania and the Pacific region and infer included countries, territories, and cities yourself.' },
 };
 
+/**
+ * Region instructions for the AI prompt.
+ * A parent region is dropped when one of its sub-regions is selected (the sub-region is the
+ * narrower choice), and several regions are framed as one combined set, because each
+ * instruction on its own says "only".
+ */
+export function regionPromptTexts(selectedRegions, lang) {
+    const selected = new Set(selectedRegions || []);
+    const effective = [...selected].filter(id => {
+        const region = WORLD_REGIONS.find(r => r.id === id);
+        return !region?.sub?.some(s => selected.has(s.id));
+    });
+    const texts = effective.map(id => REGION_PROMPT[id]?.[lang]).filter(Boolean);
+    if (texts.length <= 1) return texts.join(' ');
+    const intro = lang === 'he'
+        ? 'המשתמש בחר כמה אזורים. היעדים יכולים להגיע מכל אחד מהם, ו"בלבד" בכל הוראה מתייחס לכל האזורים האלה יחד. פזר את ההצעות בין האזורים:'
+        : 'The user selected several regions. Destinations may come from any of them; each "only" below refers to all of these regions together. Spread suggestions across the regions:';
+    return `${intro} ${texts.join(' ')}`;
+}
+
 export const TIER_META = {
     cheap:     { labelHe: 'זול',    labelEn: 'Budget',  color: 'green'  },
     medium:    { labelHe: 'בינוני', labelEn: 'Medium',  color: 'blue'   },
@@ -604,11 +624,13 @@ export const AIRFARE_REGIONS = [
 export const CAR_RENTAL_AVOID_RE = /(bangkok|בנגקוק|tokyo|טוקיו|osaka|אוסקה|seoul|סיאול|singapore|סינגפור|hong kong|הונג קונג|taipei|טאיפיי|paris|פריז|london|לונדון|new york|ניו יורק|istanbul|איסטנבול|cairo|קהיר|marrakesh|מרקש|amsterdam|אמסטרדם|berlin|ברלין|madrid|מדריד|barcelona|ברצלונה|rome|רומא|lisbon|ליסבון|athens|אתונה)/i;
 export const CAR_RENTAL_USEFUL_RE = /(larnaca|לרנקה|paphos|פאפוס|cyprus|קפריסין|crete|כרתים|rhodes|רודוס|tuscany|טוסקנה|algarve|אלגרבה|madeira|מדיירה|azores|איים האזוריים|sicily|סיציליה|sardinia|סרדיניה|zanzibar|זנזיבר|mauritius|מאוריציוס|seychelles|סיישל|bali|באלי|phuket|פוקט|chiang mai|צ'יאנג מאי|cape town|קייפטאון|georgia|גאורגיה|tbilisi|טביליסי|montenegro|מונטנגרו|croatia|קרואטיה|slovenia|סלובניה|iceland|איסלנד)/i;
 
+// The AI is asked to decide per destination (carRental=0 where a car is not useful), so its
+// answer is trusted. Only the dense big cities in the avoid list are overridden. The useful
+// list wins over the avoid list (e.g. a Cyprus island stay).
 export function shouldIncludeCarRental(loc) {
     const text = `${loc?.city || ''} ${loc?.country || ''} ${loc?.countryEn || ''}`.toLowerCase();
     if (CAR_RENTAL_USEFUL_RE.test(text)) return true;
-    if (CAR_RENTAL_AVOID_RE.test(text)) return false;
-    return false;
+    return !CAR_RENTAL_AVOID_RE.test(text);
 }
 
 export function recalcLocationTrip(loc, availableAmount, useCar) {
@@ -674,6 +696,22 @@ export function recalcLocationTrip(loc, availableAmount, useCar) {
     };
 }
 
+export const MAX_SAVINGS_NIGHTS = 365;
+
+/**
+ * How many nights a trip budget saved over `months` covers, matching the plan's savings
+ * analysis: the money is the monthly savings × months plus the daily variable spending
+ * saved on every night away; the trip costs the flight plus a per-night cost.
+ * Capped at MAX_SAVINGS_NIGHTS (when each night away saves more than it costs).
+ */
+export function nightsAffordableFromSavings({ months, monthlySavings, dailySavings, flightCost, perNightCost }) {
+    const base = Math.max(0, months) * Math.max(0, monthlySavings) - Math.max(0, flightCost);
+    const netPerNight = Math.max(0, perNightCost) - Math.max(0, dailySavings);
+    if (netPerNight > 0) return base >= 0 ? Math.min(MAX_SAVINGS_NIGHTS, Math.floor(base / netPerNight)) : 0;
+    if (netPerNight < 0) return MAX_SAVINGS_NIGHTS;
+    return base >= 0 ? MAX_SAVINGS_NIGHTS : 0;
+}
+
 export function getLocationTripNights(loc) {
     return loc?.monthFits ? (loc.tripDays || DEFAULT_TRIP_DAYS) : (loc.daysAffordable || 0);
 }
@@ -708,7 +746,12 @@ export function tripBreakdownFor(loc) {
             : Math.ceil((costs[key] || 0) / DEFAULT_TRIP_DAYS) * nights;
     });
     breakdown.flights = costs.flights || 0;
-    breakdown.carRental = loc?.includeCarRental ? (costs.carRental || 0) : 0;
+    // Same car proration as the trip total: when only some nights fit, the car is paid per day for those nights.
+    const carRentalCost = loc?.includeCarRental ? (costs.carRental || 0) : 0;
+    const carRentalDays = loc?.carRentalDays || 0;
+    breakdown.carRental = !carRentalCost || loc?.monthFits || carRentalDays <= 0
+        ? carRentalCost
+        : Math.ceil(carRentalCost / carRentalDays) * Math.min(nights, carRentalDays);
     breakdown.insurance = costs.insurance || 0;
     breakdown.esim = costs.esim || 0;
     return { nights, breakdown };
@@ -826,9 +869,14 @@ export function locationKeyFor(loc) {
         .trim();
 }
 
+// Whole-word matching: plain substring tests put Limassol ("lima") or Perugia ("peru")
+// in South America and Busan ("usa") in North America.
+const AIRFARE_REGION_WORD_RES = AIRFARE_REGIONS.map(region => new RegExp(`\\b(?:${region.re.source})\\b`));
+
 export function airfareRegionFor(loc) {
     const text = `${loc?.city || ''} ${loc?.country || ''} ${loc?.countryEn || ''} ${loc?.countryEnglish || ''}`.toLowerCase();
-    return AIRFARE_REGIONS.find(region => region.re.test(text)) || { minTripDays: 3, flightHours: [3, 5] };
+    const idx = AIRFARE_REGION_WORD_RES.findIndex(re => re.test(text));
+    return idx >= 0 ? AIRFARE_REGIONS[idx] : { minTripDays: 3, flightHours: [3, 5] };
 }
 
 export function normalizeRoundTripAirfare(rawAirfare, costsAirfare) {
@@ -880,7 +928,8 @@ export function normalizeLocationSuggestions(data, selectedTier, availableAmount
             costs.carRental = carRentalCost;
             const fixedTripExtras = (costs.insurance || 0) + (costs.esim || 0);
             const fullTripCost = stayCost + roundTrip + carRentalCost + fixedTripExtras;
-            if (availableAmount && fullTripCost > availableAmount) overBudgetCount += 1;
+            // Same 5% tolerance as monthFits below, so a location shown as fitting is not also counted as over budget.
+            if (availableAmount && fullTripCost > availableAmount * 1.05) overBudgetCount += 1;
             const carDailyCost = carRentalIncluded && requestedCarDays > 0 ? Math.ceil(carRentalCost / requestedCarDays) : 0;
             let daysAffordable = 0;
             for (let d = 1; d <= requestedDays; d += 1) {
