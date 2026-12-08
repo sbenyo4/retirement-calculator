@@ -16,6 +16,7 @@ import {
     Landmark,
     Printer,
     ReceiptText,
+    SlidersHorizontal,
     ShieldAlert,
     ShieldCheck,
     Sliders,
@@ -526,6 +527,7 @@ export default function RetirementSummaryView({
     onOpenPension,
     onOpenAgeHorizon,
     onOpenTaxEfficiency,
+    onOpenLevers,
     onOpenInflation,
     onOpenSensitivity,
     onOpenHeatmap,
@@ -1336,16 +1338,29 @@ export default function RetirementSummaryView({
                 {/* Visual 1: Capital Trajectory, Withdrawals, Rates & Buckets */}
                 <div className={`${cardCls} rounded-xl p-3 flex flex-col gap-2`}>
                     <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                            <TrendingUp size={16} className={isLight ? 'text-blue-600' : 'text-blue-400'} />
-                            <h3 className={`text-[15px] font-bold ${textPrimary}`}>
-                                {isHe ? 'מסלול ההון, משיכות וריביות' : 'Capital, Withdrawals & Rates'}
+                        <div className="flex items-center gap-2 min-w-0">
+                            <TrendingUp size={16} className={`shrink-0 ${isLight ? 'text-blue-600' : 'text-blue-400'}`} />
+                            <h3 className={`text-[15px] font-bold truncate ${textPrimary}`}>
+                                {isHe ? 'מסלול ההון' : 'Capital Path'}
                             </h3>
                         </div>
-                        <button type="button" onClick={onOpenAgeHorizon} className={`${shortcutBtnCls} print:hidden`}>
-                            <span>{isHe ? 'עד גיל 100' : 'To 100'}</span>
-                            <ArrowIcon size={12} />
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0 print:hidden">
+                            {onOpenLevers && (
+                                <button
+                                    type="button"
+                                    onClick={onOpenLevers}
+                                    className={shortcutBtnCls}
+                                    title={isHe ? 'מנופים לשיפור הסכום הסופי' : 'Levers to raise the end balance'}
+                                >
+                                    <SlidersHorizontal size={12} />
+                                    <span>{isHe ? 'מנופים' : 'Levers'}</span>
+                                </button>
+                            )}
+                            <button type="button" onClick={onOpenAgeHorizon} className={shortcutBtnCls}>
+                                <span>{isHe ? 'עד גיל 100' : 'To 100'}</span>
+                                <ArrowIcon size={12} />
+                            </button>
+                        </div>
                     </div>
                     <CapitalTrajectoryChart
                         history={results?.history}

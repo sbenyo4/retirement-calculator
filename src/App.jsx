@@ -47,7 +47,7 @@ import { normalizeInputs } from './utils/profileUtils';
 import { runProjectionWithGoalSeek } from './utils/calculators/goalSeek';
 import { WITHDRAWAL_STRATEGIES } from './constants';
 import { getUserSettings } from './utils/db';
-import { Settings, AlertTriangle, Info, X, MessageCircle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Settings, AlertTriangle, Info, X, MessageCircle, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { ReminderBell } from './components/ReminderBell';
 import { ReminderAlert } from './components/ReminderAlert';
 import { GlobalRemindersSync } from './components/GlobalRemindersSync';
@@ -335,9 +335,11 @@ function MainApp() {
   // Close settings when user session changes (login/logout)
   useEffect(() => { setShowModelsManager(false); }, [currentUser?.uid]);
 
-  // Ref to read current mode without stale closure in the command handler
+  // Refs to read current mode/view without stale closure in the command handler
   const calculationModeRef = useRef(settings.calculationMode);
   useEffect(() => { calculationModeRef.current = settings.calculationMode; }, [settings.calculationMode]);
+  const activeViewRef = useRef(settings.activeView);
+  useEffect(() => { activeViewRef.current = settings.activeView; }, [settings.activeView]);
 
   // Command palette handler (Ctrl+/)
   useEffect(() => {
@@ -370,17 +372,28 @@ function MainApp() {
       if (id === 'open:lifeEvents')   dispatchSettings({ type: SETTINGS_ACTIONS.SET_ACTIVE_VIEW, payload: 'events' });
 
       // Tab commands — ResultsDashboard handles these, but only when mounted (not in planning mode)
-      if (id === 'tab:results' || id === 'tab:insights' || id === 'tab:budget') {
+      if (id === 'tab:results' || id === 'tab:summary' || id === 'tab:insights' || id === 'tab:budget') {
         ensureResultsMode(id);
         // If NOT in planning mode, ResultsDashboard's own listener handles it
       }
 
       // Results-side modals — need ResultsDashboard mounted
-      if (['open:pension', 'open:amortization', 'open:inflationCheck',
+      if (['open:pension', 'open:amortization', 'open:accumulationBreakdown', 'open:levers',
+           'open:taxEfficiency', 'open:strategyComparison', 'open:ageHorizon', 'open:inflationCheck',
            'open:sensitivityRange', 'open:heatmap',
-           'open:budgetAI', 'open:budgetStats'].includes(id)) {
+           'open:budgetAI', 'open:budgetStats', 'open:budgetFixedVar', 'open:budgetLocations'].includes(id)) {
         ensureResultsMode(id);
         // ResultsDashboard's own app:command listener handles the actual modal
+      }
+
+      // Input-side modals — ensure InputForm is mounted (exit planning/events view if needed)
+      if (['open:incomeSchedule', 'open:additionalIncome', 'open:scenario', 'open:variableRates', 'open:safeBucket'].includes(id)) {
+        if (activeViewRef.current === 'events') {
+          dispatchSettings({ type: SETTINGS_ACTIONS.SET_ACTIVE_VIEW, payload: 'inputs' });
+          setTimeout(() => window.dispatchEvent(new CustomEvent('app:command', { detail: id })), 150);
+          return;
+        }
+        ensureResultsMode(id);
       }
 
       // Sensitivity — set flag directly; but ResultsDashboard must be mounted to show it
@@ -911,6 +924,14 @@ function MainApp() {
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-3">
+            <button
+              onClick={() => window.dispatchEvent(new CustomEvent('app:openCommandPalette'))}
+              className={`px-3 py-2 rounded-lg backdrop-blur-sm transition-colors text-sm h-10 ${theme === 'light' ? 'bg-white border border-gray-200 text-slate-700 hover:bg-gray-50 shadow-sm' : 'bg-white/10 hover:bg-white/20 text-white'}`}
+              title={language === 'he' ? 'חיפוש מהיר (Ctrl+Q)' : 'Quick Search (Ctrl+Q)'}
+              aria-label={language === 'he' ? 'חיפוש מהיר' : 'Quick Search'}
+            >
+              <Search size={18} />
+            </button>
             <ReminderBell id="reminder-bell" t={t} language={language} isLight={theme === 'light'} activeProfileId={activeProfileId} />
             {settings.aiProvider && (
               <button

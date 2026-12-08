@@ -17,13 +17,14 @@ import { PensionIncomeButton } from './PensionIncomeButton';
 import { MonthlyBreakEven } from './MonthlyBreakEven';
 import { RetirementIncomeCoverageStatus } from './RetirementIncomeCoverageStatus';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
-import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange, ClipboardList, GripVertical } from 'lucide-react';
+import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange, ClipboardList, GripVertical, SlidersHorizontal } from 'lucide-react';
 import { useDraggable } from '../hooks/useDraggable';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
 const AIInsightsView = React.lazy(() => import('./AIInsightsView'));
 const BudgetPlanner = React.lazy(() => import('./BudgetPlanner'));
 const TaxEfficiencyModal = React.lazy(() => import('./TaxEfficiencyModal'));
+const LeversModal = React.lazy(() => import('./LeversModal'));
 const PensionIncomeModal = React.lazy(() => import('./PensionIncomeModal'));
 const AgeHorizonModal = React.lazy(() => import('./AgeHorizonModal'));
 const RetirementSummaryView = React.lazy(() => import('./RetirementSummaryView'));
@@ -135,6 +136,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
     const [showEndBalanceTargetModal, setShowEndBalanceTargetModal] = useState(false);
     const [showAccumulationBreakdownModal, setShowAccumulationBreakdownModal] = useState(false);
     const [showTaxEfficiencyModal, setShowTaxEfficiencyModal] = useState(false);
+    const [showLeversModal, setShowLeversModal] = useState(false);
 
     const showAiLoadingSpinner = useDelayedFlag(aiLoading);
 
@@ -185,8 +187,13 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
             if (id === 'open:sensitivityRange') setShowSensitivityModal(true);
             if (id === 'open:heatmap')          setShowHeatmapModal(true);
             if (id === 'open:amortization')     setShowAmortizationModal(true);
+            if (id === 'open:accumulationBreakdown') setShowAccumulationBreakdownModal(true);
             if (id === 'open:inflationCheck')   setShowInflationModal(true);
-            if (id === 'open:budgetAI' || id === 'open:budgetStats') {
+            if (id === 'open:levers')           setShowLeversModal(true);
+            if (id === 'open:taxEfficiency')    setShowTaxEfficiencyModal(true);
+            if (id === 'open:strategyComparison') { setActiveTab('numerical'); setShowStrategyComparison(true); }
+            if (id === 'open:ageHorizon')       setShowAgeHorizonModal(true);
+            if (id === 'open:budgetAI' || id === 'open:budgetStats' || id === 'open:budgetFixedVar' || id === 'open:budgetLocations') {
                 setActiveTab('budget');
                 // BudgetPlanner may not be mounted yet — re-fire after it renders
                 setTimeout(() => window.dispatchEvent(new CustomEvent('app:budgetCommand', { detail: id })), 350);
@@ -947,6 +954,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                         onOpenPension={() => setShowPensionModal(true)}
                         onOpenAgeHorizon={() => setShowAgeHorizonModal(true)}
                         onOpenTaxEfficiency={() => setShowTaxEfficiencyModal(true)}
+                        onOpenLevers={() => setShowLeversModal(true)}
                         onOpenInflation={() => setShowInflationModal(true)}
                         onOpenSensitivity={() => setShowSensitivityModal(true)}
                         onOpenHeatmap={() => setShowHeatmapModal(true)}
@@ -1025,15 +1033,29 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                     />
                                 </div>
                                 <div className={`relative px-4 py-2 rounded-lg border ${isLight ? 'bg-white/50 border-slate-200' : 'bg-black/20 border-white/10'}`}>
-                                    {parseFloat(inputs.targetEndBalance) > 0 && (
-                                        <button
-                                            onClick={() => setShowEndBalanceTargetModal(true)}
-                                            className={`absolute top-1 end-1 p-0.5 rounded transition-colors ${isLight ? 'text-slate-300 hover:text-emerald-500 hover:bg-emerald-50' : 'text-white/20 hover:text-emerald-400 hover:bg-emerald-500/15'}`}
-                                            title={language === 'he' ? 'איך להגיע ליעד' : 'How to reach the target'}
-                                        >
-                                            <TrendingUp size={12} />
-                                        </button>
-                                    )}
+                                    {/* Corner actions (absolute, so the card height does not change) */}
+                                    <div className="absolute top-1 end-1 flex items-center gap-0.5">
+                                        {!isCompareMode && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowLeversModal(true)}
+                                                className={`p-0.5 rounded transition-colors ${isLight ? 'text-slate-400 hover:text-indigo-600 hover:bg-indigo-50' : 'text-white/40 hover:text-indigo-300 hover:bg-indigo-500/15'}`}
+                                                title={language === 'he' ? 'מנופים לשיפור הסכום הסופי' : 'Levers to raise the end balance'}
+                                                aria-label={language === 'he' ? 'מנופים לשיפור הסכום הסופי' : 'Levers to raise the end balance'}
+                                            >
+                                                <SlidersHorizontal size={12} />
+                                            </button>
+                                        )}
+                                        {parseFloat(inputs.targetEndBalance) > 0 && (
+                                            <button
+                                                onClick={() => setShowEndBalanceTargetModal(true)}
+                                                className={`p-0.5 rounded transition-colors ${isLight ? 'text-slate-300 hover:text-emerald-500 hover:bg-emerald-50' : 'text-white/20 hover:text-emerald-400 hover:bg-emerald-500/15'}`}
+                                                title={language === 'he' ? 'איך להגיע ליעד' : 'How to reach the target'}
+                                            >
+                                                <TrendingUp size={12} />
+                                            </button>
+                                        )}
+                                    </div>
                                     <div className="flex items-baseline gap-2">
                                         <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('balanceAtEnd')}:</span>
                                         <span className={`text-2xl font-bold ${planFunded ? (isLight ? 'text-slate-900' : 'text-white') : (isLight ? 'text-red-600' : 'text-red-300')}`}>
@@ -1834,6 +1856,17 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 language={language}
                 formatCurrency={formatCurrency}
             />
+            {showLeversModal && (
+                <Suspense fallback={null}>
+                    <LeversModal
+                        isOpen={showLeversModal}
+                        onClose={() => setShowLeversModal(false)}
+                        inputs={analysisInputs}
+                        language={language}
+                        retirementStartYear={startYear}
+                    />
+                </Suspense>
+            )}
             {showTaxEfficiencyModal && (
                 <Suspense fallback={null}>
                     <TaxEfficiencyModal

@@ -118,10 +118,24 @@ export default function InputForm({
             if (id === 'open:scenario') { scenarioSnapshotRef.current = { scenarioEnabled: inputs.scenarioEnabled, scenario: inputs.scenario }; setShowScenario(true); }
             if (id === 'open:additionalIncome') setShowAdditionalIncome(true);
             if (id === 'open:variableRates') setShowVariableRates(true);
+            if (id === 'open:incomeSchedule') setShowIncomeSchedule(true);
+            if (id === 'open:safeBucket') {
+                if (!inputs.enableBuckets) {
+                    setInputs(prev => ({ ...prev, enableBuckets: true }));
+                }
+                safeBucketSnapshotRef.current = {
+                    bucketSafeAmount: inputs.bucketSafeAmount ?? null,
+                    bucketSafeDrawMode: inputs.bucketSafeDrawMode || 'weak',
+                    bucketSafeWeakOrder: inputs.bucketSafeWeakOrder || 'chronological',
+                    bucketSafeRefill: Boolean(inputs.bucketSafeRefill),
+                    bucketSafeRefillTaxable: inputs.bucketSafeRefillTaxable !== false,
+                };
+                setShowSafeBucketAmount(true);
+            }
         };
         window.addEventListener('app:command', handler);
         return () => window.removeEventListener('app:command', handler);
-    }, [inputs.scenarioEnabled, inputs.scenario]);
+    }, [inputs.scenarioEnabled, inputs.scenario, inputs.enableBuckets, inputs.bucketSafeAmount, inputs.bucketSafeDrawMode, inputs.bucketSafeWeakOrder, inputs.bucketSafeRefill, inputs.bucketSafeRefillTaxable, setInputs]);
 
     useEffect(() => {
         const openSafeBucket = () => {
@@ -686,7 +700,8 @@ export default function InputForm({
                             />
                         </div>
 
-                        <div className="grid grid-cols-3 gap-1">
+                        {/* First column is wider: the savings label carries up to two action buttons and must not be truncated */}
+                        <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)] gap-1">
                             <InputGroup language={language}
                                 label={t('currentSavings')}
                                 name="currentSavings"
@@ -715,13 +730,13 @@ export default function InputForm({
                                                     setInputs(prev => ({ ...prev, currentSavings: Math.round(current + neededToday) }));
                                                 }}
                                                 disabled={neededToday <= 0}
-                                                className={`p-1 hover:bg-white/10 rounded transition-colors ${neededToday <= 0
+                                                className={`p-0.5 hover:bg-white/10 rounded transition-colors ${neededToday <= 0
                                                     ? 'text-gray-600 cursor-not-allowed opacity-50'
                                                     : 'text-orange-400 hover:text-orange-300'
                                                     }`}
                                                 title={t('neededToday')}
                                             >
-                                                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
                                                 </svg>
                                             </button>
@@ -733,13 +748,13 @@ export default function InputForm({
                                                     setInputs(prev => ({ ...prev, currentSavings: Math.round(target) }));
                                                 }}
                                                 disabled={(capitalPreservationNeededToday || capitalPreservation) <= 0}
-                                                className={`p-1 hover:bg-white/10 rounded transition-colors ${(capitalPreservationNeededToday || capitalPreservation) <= 0
+                                                className={`p-0.5 hover:bg-white/10 rounded transition-colors ${(capitalPreservationNeededToday || capitalPreservation) <= 0
                                                     ? 'text-gray-600 cursor-not-allowed opacity-50'
                                                     : 'text-emerald-400 hover:text-emerald-300'
                                                     }`}
                                                 title={t('capitalPreservation')}
                                             >
-                                                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                                                 </svg>
                                             </button>
@@ -1456,13 +1471,15 @@ export default function InputForm({
             const isLight = theme === 'light';
 
             return (
-            <div className="flex flex-col gap-0.5">
-                <div className="flex justify-between items-center min-h-6">
-                    <label className={`text-xs font-medium flex items-center gap-1 h-4 whitespace-nowrap ${isLight ? 'text-gray-700' : 'text-gray-200'}`}>
-                        {icon} {label}
+            // min-w-0 everywhere: in a narrow grid column the title actions must not spill into the next column
+            <div className="flex flex-col gap-0.5 min-w-0">
+                <div className="flex justify-between items-center gap-1 min-h-6 min-w-0">
+                    <label className={`text-xs font-medium flex items-center gap-1 h-4 whitespace-nowrap min-w-0 ${isLight ? 'text-gray-700' : 'text-gray-200'}`} title={typeof label === 'string' ? label : undefined}>
+                        {icon && <span className="shrink-0 flex">{icon}</span>}
+                        <span className="truncate">{label}</span>
                     </label>
                     {(extraLabel || titleActions) && (
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-0.5 shrink-0">
                             {extraLabel && (
                                 <span className="text-[10px] text-yellow-400 font-medium">
                                     {extraLabel}

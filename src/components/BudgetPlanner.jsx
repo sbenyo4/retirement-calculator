@@ -2747,8 +2747,10 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
 
     useEffect(() => {
         const handler = (e) => {
-            if (e.detail === 'open:budgetAI')    setAiModalOpen(true);
-            if (e.detail === 'open:budgetStats') setShowStats(true);
+            if (e.detail === 'open:budgetAI')        setAiModalOpen(true);
+            if (e.detail === 'open:budgetStats')     setShowStats(true);
+            if (e.detail === 'open:budgetFixedVar')  setShowFixedVar(true);
+            if (e.detail === 'open:budgetLocations') setShowDirectLocations(true);
         };
         window.addEventListener('app:command', handler);
         window.addEventListener('app:budgetCommand', handler);

@@ -13,23 +13,33 @@ const COMMANDS = [
     { id: 'open:profileHistory', en: 'Profile Change History', he: 'היסטוריית שינויים בפרופיל', kw: 'history היסטוריה changes שינויים versions גרסאות trend מגמה graph גרף timeline ציר זמן' },
     // ── Results tabs ───────────────────────────────────────────────────────────
     { id: 'tab:results', en: 'Numerical Results', he: 'תוצאות מספריות', kw: 'results תוצאות מספרים numerical dashboard' },
+    { id: 'tab:summary', en: 'Retirement Summary', he: 'סיכום פרישה', kw: 'summary סיכום פרישה fire readiness crash resilience overview' },
     { id: 'tab:insights', en: 'AI Insights', he: 'תובנות AI', kw: 'ai insights תובנות ניתוח בינה מלאכותית score readiness' },
     { id: 'tab:budget', en: 'Budget Planner', he: 'תכנון תקציב', kw: 'budget תקציב הוצאות expenses planner' },
     // ── Input-side modals ──────────────────────────────────────────────────────
     { id: 'open:lifeEvents', en: 'Life Events', he: 'אירועי חיים', kw: 'life events אירועי חיים timeline ציר זמן' },
+    { id: 'open:incomeSchedule', en: 'Income by Year (Variable / Budget)', he: 'הכנסה לפי שנים (משיכה משתנה / תקציב)', kw: 'income schedule הכנסה לפי שנים משיכה משתנה תקציב overrides budget buffer' },
     { id: 'open:additionalIncome', en: 'Additional Income', he: 'הכנסה נוספת', kw: 'additional income הכנסה נוספת extra עבודה' },
-    { id: 'open:scenario', en: 'Market Scenario', he: 'תרחיש שוק', kw: 'scenario שוק crash market תרחיש קריסה' },
+    { id: 'open:scenario', en: 'Market Scenario', he: 'תרחיש שוק', kw: 'scenario שוק crash market תרחיש קריסה מפולת' },
     { id: 'open:variableRates', en: 'Variable Return Rates', he: 'שיעורי תשואה משתנים', kw: 'variable rates תשואה שיעורים returns' },
+    { id: 'open:safeBucket', en: 'Safe Bucket Settings', he: 'הגדרות דלי בטוח', kw: 'safe bucket דלי בטוח דליים buckets drawdown refill stress' },
     // ── Results-side modals ────────────────────────────────────────────────────
-    { id: 'open:pension', en: 'Pension Income', he: 'הכנסת פנסיה', kw: 'pension פנסיה income הכנסה annuity ביטוח' },
+    { id: 'open:pension', en: 'Pension Income', he: 'הכנסת פנסיה', kw: 'pension פנסיה income הכנסה annuity ביטוח לאומי מסלקה 161' },
     { id: 'open:amortization', en: 'Year-by-Year Breakdown', he: 'פירוט שנה אחר שנה', kw: 'amortization פירוט שנה לוח year breakdown table' },
-    { id: 'open:inflationCheck', en: 'Inflation Reality Check', he: 'בדיקת אינפלציה', kw: 'inflation אינפלציה reality check בדיקה' },
+    { id: 'open:accumulationBreakdown', en: 'Accumulation Breakdown by Year', he: 'פירוט צבירה לפי שנים', kw: 'accumulation צבירה breakdown פירוט years שנים deposits הפקדות' },
+    { id: 'open:levers', en: 'Levers: raise the end balance', he: 'מנופים לשיפור הסכום הסופי', kw: 'levers מנופים חיסכון savings end balance סכום סופי הוצאות עבודה תשואה' },
+    { id: 'open:taxEfficiency', en: 'Tax Efficiency Analysis', he: 'ניתוח יעילות מס', kw: 'tax מס רווחי הון efficiency יעילות קרן השתלמות exempt פטור' },
+    { id: 'open:strategyComparison', en: 'Withdrawal Strategy Comparison', he: 'השוואת אסטרטגיות משיכה', kw: 'strategy אסטרטגיות comparison השוואה 4% guardrails vpw cape dynamic' },
+    { id: 'open:ageHorizon', en: 'By Age — Balance & Income (to 100)', he: 'לפי גיל — יתרה והכנסה עד גיל 100', kw: 'by age לפי גיל עד 100 יתרה והכנסה age horizon אופק גילאים longevity תוחלת חיים compare השוואה' },
+    { id: 'open:inflationCheck', en: 'Inflation Reality Check', he: 'בדיקת אינפלציה', kw: 'inflation אינפלציה reality check בדיקה כוח קניה' },
     { id: 'open:sensitivityRange', en: 'Sensitivity Range Chart', he: 'ניתוח טווח', kw: 'sensitivity range טווח ניתוח chart גרף' },
     { id: 'open:heatmap', en: 'Sensitivity Heatmap', he: 'מפת חום רגישות', kw: 'heatmap מפת חום sensitivity range טווח' },
     { id: 'open:sensitivity:interest', en: 'Interest Sensitivity', he: 'ניתוח ריבית', kw: 'sensitivity ריבית interest range analysis ניתוח' },
     { id: 'open:sensitivity:income', en: 'Income Sensitivity', he: 'ניתוח הכנסה', kw: 'sensitivity הכנסה income range analysis' },
     { id: 'open:sensitivity:age', en: 'Age Sensitivity', he: 'ניתוח גיל', kw: 'sensitivity גיל age range analysis' },
     // ── Budget ─────────────────────────────────────────────────────────────────
+    { id: 'open:budgetLocations', en: 'Trip Planner & Destinations (Surplus)', he: 'תכנון טיולים ויעדים (לפי התקציב והעודף)', kw: 'travel trip טיול טיולים חופשה יעדים מקומות locations destinations surplus עודף map' },
+    { id: 'open:budgetFixedVar', en: 'Budget: Fixed vs Variable Expenses', he: 'תקציב: הוצאות קבועות מול משתנות', kw: 'fixed variable קבוע משתנה קבועות משתנות budget תקציב surplus עודף' },
     { id: 'open:budgetAI', en: 'Budget AI Insights', he: 'תובנות AI לתקציב', kw: 'budget תקציב ai insights תובנות בינה מלאכותית' },
     { id: 'open:budgetStats', en: 'Budget Statistics', he: 'סטטיסטיקת תקציב', kw: 'budget תקציב stats סטטיסטיקה charts גרפים' },
     // ── Checklist ──────────────────────────────────────────────────────────────
@@ -52,7 +62,7 @@ export default function CommandPalette({ language }) {
     useEffect(() => {
         const handler = (e) => {
             // Ctrl+/ or Ctrl+Q (Israeli keyboard layout maps Q to /)
-            const isSlash = e.key === '/' || e.key === 'Divide' || e.key === 'q' || e.key === 'Q';
+            const isSlash = e.key === '/' || e.key === 'Divide' || e.key === 'q' || e.key === 'Q' || e.code === 'KeyQ' || e.code === 'Slash';
             if ((e.ctrlKey || e.metaKey) && isSlash && !e.shiftKey && !e.altKey) {
                 // Don't trigger if typing in an input/textarea
                 const tag = document.activeElement?.tagName;
@@ -63,8 +73,17 @@ export default function CommandPalette({ language }) {
                 setSelected(0);
             }
         };
+        const openHandler = () => {
+            setOpen(true);
+            setQuery('');
+            setSelected(0);
+        };
         window.addEventListener('keydown', handler, { capture: true });
-        return () => window.removeEventListener('keydown', handler, { capture: true });
+        window.addEventListener('app:openCommandPalette', openHandler);
+        return () => {
+            window.removeEventListener('keydown', handler, { capture: true });
+            window.removeEventListener('app:openCommandPalette', openHandler);
+        };
     }, []);
 
     useEffect(() => {
@@ -169,7 +188,7 @@ export default function CommandPalette({ language }) {
                         <span className="text-[10px]">↑↓ {isHe ? 'ניווט' : 'navigate'}</span>
                         <span className="text-[10px]">↵ {isHe ? 'בחר' : 'select'}</span>
                         <span className="text-[10px]">esc {isHe ? 'סגור' : 'close'}</span>
-                        <span className={`text-[10px] ${isHe ? 'mr-auto' : 'ml-auto'}`}>ctrl+/</span>
+                        <span className={`text-[10px] ${isHe ? 'mr-auto' : 'ml-auto'}`}>ctrl+q</span>
                     </div>
                 </div>
             </div>,
