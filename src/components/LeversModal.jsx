@@ -56,8 +56,8 @@ export default function LeversModal({ isOpen, onClose, inputs, language, retirem
     const inputCls = `w-16 mx-1 rounded-md border px-1.5 py-0.5 text-xs font-semibold tabular-nums text-center outline-none focus:ring-2 focus:ring-indigo-500 ${isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-black/30 border-white/20 text-white'}`;
 
     const fieldLabels = {
-        expenseCut: isHe ? 'הוצאה חודשית נמוכה ב-' : 'Monthly spending cut',
-        extraContribution: isHe ? 'תוספת הפקדה חודשית' : 'Extra monthly saving',
+        expenseCut: isHe ? 'משיכה חודשית נמוכה בפרישה' : 'Monthly withdrawal cut in retirement',
+        extraContribution: isHe ? 'הפקדה חודשית גבוהה עד הפרישה' : 'Extra monthly saving until retirement',
         workIncome: isHe ? 'הכנסה חודשית מעבודה בפרישה' : 'Monthly work income in retirement',
         workYears: isHe ? 'שנות עבודה בפרישה' : 'Years of work in retirement',
         returnBoost: isHe ? 'תוספת תשואה שנתית באחוזים' : 'Extra annual return (%)',
@@ -121,7 +121,7 @@ export default function LeversModal({ isOpen, onClose, inputs, language, retirem
         switch (row.kind) {
             case 'expense':
                 return {
-                    title: <>{isHe ? 'הוצאה חודשית נמוכה ב-' : 'Spend '}{numberField('expenseCut')}{isHe ? '₪ בפרישה' : '₪/month less in retirement'}</>,
+                    title: <>{isHe ? 'משיכה חודשית נמוכה בפרישה ב-' : 'Withdraw '}{numberField('expenseCut')}{isHe ? '₪' : '₪/month less in retirement'}</>,
                     detail: isHe ? `לכל ${retirementYears} שנות הפרישה` : `For all ${retirementYears} retirement years`,
                     note: analysis?.spendingHasNoEffect
                         ? (isHe ? 'באסטרטגיית המשיכה הנוכחית המשיכה מהתיק לא תלויה בהוצאה, ולכן אין השפעה.' : 'With the current withdrawal strategy the portfolio draw does not depend on spending, so there is no effect.')
@@ -129,7 +129,7 @@ export default function LeversModal({ isOpen, onClose, inputs, language, retirem
                 };
             case 'contribution':
                 return {
-                    title: <>{isHe ? 'הפקדה חודשית גבוהה ב-' : 'Save '}{numberField('extraContribution')}{isHe ? '₪' : '₪/month more'}</>,
+                    title: <>{isHe ? 'הפקדה חודשית גבוהה עד הפרישה ב-' : 'Save '}{numberField('extraContribution')}{isHe ? '₪' : '₪/month more until retirement'}</>,
                     detail: isHe ? `עד הפרישה (${+yearsToRetirement.toFixed(1)} שנים)` : `Until retirement (${+yearsToRetirement.toFixed(1)} years)`,
                 };
             case 'work':
@@ -157,7 +157,7 @@ export default function LeversModal({ isOpen, onClose, inputs, language, retirem
     const perUnit = analysis?.perUnit || [];
     const maxPerUnit = Math.max(1, ...perUnit.map(p => Math.abs(p.delta)));
     const perUnitLabel = (id) => {
-        if (id === 'expense') return isHe ? `הוצאה נמוכה בפרישה (${retirementYears} שנים)` : `Spend less in retirement (${retirementYears} yrs)`;
+        if (id === 'expense') return isHe ? `משיכה נמוכה בפרישה (${retirementYears} שנים)` : `Withdraw less in retirement (${retirementYears} yrs)`;
         if (id === 'contribution') return isHe ? `הפקדה גבוהה עד הפרישה (${+yearsToRetirement.toFixed(1)} שנים)` : `Save more until retirement (${+yearsToRetirement.toFixed(1)} yrs)`;
         return isHe ? `עבודה בפרישה (${settings.workYears} שנים)` : `Work in retirement (${settings.workYears} yrs)`;
     };

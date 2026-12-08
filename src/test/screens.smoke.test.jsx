@@ -165,20 +165,6 @@ describe('screens render without errors', () => {
         expect(document.body.textContent.length).toBeGreaterThan(0);
     });
 
-    it('ResultsDashboard: the end-balance card opens the levers window', async () => {
-        const { ResultsDashboard } = await import('../components/ResultsDashboard');
-        const { fireEvent } = await import('@testing-library/react');
-        await renderSettled(
-            <ResultsDashboard
-                results={results} inputs={inputs} setInputs={noop} t={t} language={language}
-                calculationMode="math" profiles={[]} selectedProfileIds={[]} setSelectedProfileIds={noop}
-                profileResults={[]} setShowInterestSensitivity={noop} setShowIncomeSensitivity={noop} setShowAgeSensitivity={noop}
-            />
-        );
-        await act(async () => { fireEvent.click(screen.getByLabelText('מנופים לשיפור הסכום הסופי')); });
-        expect(await screen.findByRole('dialog', { name: 'מנופים לשיפור הסכום הסופי' }, { timeout: 10_000 })).toBeInTheDocument();
-    }, 20_000);
-
     it('LeversModal: lists the levers and recalculates when an amount changes', async () => {
         const { default: LeversModal } = await import('../components/LeversModal');
         const { fireEvent } = await import('@testing-library/react');
@@ -191,7 +177,7 @@ describe('screens render without errors', () => {
         expect(screen.getByText('בלי "רכב"')).toBeInTheDocument();
         const expenseRow = screen.getByTestId('lever-expense');
         const before = expenseRow.textContent;
-        await act(async () => { fireEvent.change(screen.getByLabelText('הוצאה חודשית נמוכה ב-'), { target: { value: '2000' } }); });
+        await act(async () => { fireEvent.change(screen.getByLabelText('משיכה חודשית נמוכה בפרישה'), { target: { value: '2000' } }); });
         for (let i = 0; i < 3; i++) {
             await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
         }
@@ -210,7 +196,7 @@ describe('screens render without errors', () => {
         await act(async () => { fireEvent.keyDown(ret, { key: 'ArrowUp' }); });
         await act(async () => { fireEvent.keyDown(ret, { key: 'ArrowUp' }); });
         expect(ret.value).toBe(String(Number((start + 0.2).toFixed(1))));
-        const exp = screen.getByLabelText('הוצאה חודשית נמוכה ב-');
+        const exp = screen.getByLabelText('משיכה חודשית נמוכה בפרישה');
         const expStart = Number(exp.value);
         await act(async () => { fireEvent.keyDown(exp, { key: 'ArrowDown' }); });
         expect(Number(exp.value)).toBe(expStart - 100);

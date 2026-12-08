@@ -924,6 +924,7 @@ function MainApp() {
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-3">
+            <ReminderBell id="reminder-bell" t={t} language={language} isLight={theme === 'light'} activeProfileId={activeProfileId} />
             <button
               onClick={() => window.dispatchEvent(new CustomEvent('app:openCommandPalette'))}
               className={`px-3 py-2 rounded-lg backdrop-blur-sm transition-colors text-sm h-10 ${theme === 'light' ? 'bg-white border border-gray-200 text-slate-700 hover:bg-gray-50 shadow-sm' : 'bg-white/10 hover:bg-white/20 text-white'}`}
@@ -932,7 +933,6 @@ function MainApp() {
             >
               <Search size={18} />
             </button>
-            <ReminderBell id="reminder-bell" t={t} language={language} isLight={theme === 'light'} activeProfileId={activeProfileId} />
             {settings.aiProvider && (
               <button
                 onClick={() => setChatOpen(v => !v)}

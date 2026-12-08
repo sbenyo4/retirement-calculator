@@ -17,7 +17,7 @@ import { PensionIncomeButton } from './PensionIncomeButton';
 import { MonthlyBreakEven } from './MonthlyBreakEven';
 import { RetirementIncomeCoverageStatus } from './RetirementIncomeCoverageStatus';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
-import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange, ClipboardList, GripVertical, SlidersHorizontal } from 'lucide-react';
+import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange, ClipboardList, GripVertical } from 'lucide-react';
 import { useDraggable } from '../hooks/useDraggable';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
@@ -1033,29 +1033,15 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                     />
                                 </div>
                                 <div className={`relative px-4 py-2 rounded-lg border ${isLight ? 'bg-white/50 border-slate-200' : 'bg-black/20 border-white/10'}`}>
-                                    {/* Corner actions (absolute, so the card height does not change) */}
-                                    <div className="absolute top-1 end-1 flex items-center gap-0.5">
-                                        {!isCompareMode && (
-                                            <button
-                                                type="button"
-                                                onClick={() => setShowLeversModal(true)}
-                                                className={`p-0.5 rounded transition-colors ${isLight ? 'text-slate-400 hover:text-indigo-600 hover:bg-indigo-50' : 'text-white/40 hover:text-indigo-300 hover:bg-indigo-500/15'}`}
-                                                title={language === 'he' ? 'מנופים לשיפור הסכום הסופי' : 'Levers to raise the end balance'}
-                                                aria-label={language === 'he' ? 'מנופים לשיפור הסכום הסופי' : 'Levers to raise the end balance'}
-                                            >
-                                                <SlidersHorizontal size={12} />
-                                            </button>
-                                        )}
-                                        {parseFloat(inputs.targetEndBalance) > 0 && (
-                                            <button
-                                                onClick={() => setShowEndBalanceTargetModal(true)}
-                                                className={`p-0.5 rounded transition-colors ${isLight ? 'text-slate-300 hover:text-emerald-500 hover:bg-emerald-50' : 'text-white/20 hover:text-emerald-400 hover:bg-emerald-500/15'}`}
-                                                title={language === 'he' ? 'איך להגיע ליעד' : 'How to reach the target'}
-                                            >
-                                                <TrendingUp size={12} />
-                                            </button>
-                                        )}
-                                    </div>
+                                    {parseFloat(inputs.targetEndBalance) > 0 && (
+                                        <button
+                                            onClick={() => setShowEndBalanceTargetModal(true)}
+                                            className={`absolute top-1 end-1 p-0.5 rounded transition-colors ${isLight ? 'text-slate-300 hover:text-emerald-500 hover:bg-emerald-50' : 'text-white/20 hover:text-emerald-400 hover:bg-emerald-500/15'}`}
+                                            title={language === 'he' ? 'איך להגיע ליעד' : 'How to reach the target'}
+                                        >
+                                            <TrendingUp size={12} />
+                                        </button>
+                                    )}
                                     <div className="flex items-baseline gap-2">
                                         <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('balanceAtEnd')}:</span>
                                         <span className={`text-2xl font-bold ${planFunded ? (isLight ? 'text-slate-900' : 'text-white') : (isLight ? 'text-red-600' : 'text-red-300')}`}>
