@@ -440,8 +440,10 @@ function BudgetVsTargetBars({ yearlyComparison, isLight, isHe, fmt, compact }) {
                     const tH = Math.max(6, Math.round((r.targetMonthly / maxVal) * 100));
                     const isDeficit = r.diff < 0;
                     const tip = isHe
-                        ? `${r.year} · ${r.months === 1 ? 'חודש פרישה אחד' : `${r.months} חודשי פרישה`}: תקציב ${fmt(r.budgetMonthly)} מול יעד ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})`
-                        : `${r.year} · ${r.months} retirement ${r.months === 1 ? 'month' : 'months'}: Budget ${fmt(r.budgetMonthly)} vs Target ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})`;
+                        ? `${r.year} · ${r.months === 1 ? 'חודש פרישה אחד' : `${r.months} חודשי פרישה`}: תקציב ${fmt(r.budgetMonthly)} מול יעד ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})${r.cumulativeDiff != null ? `
+מצטבר עד סוף השנה: ${r.cumulativeDiff >= 0 ? '+' : ''}${fmt(r.cumulativeDiff)}` : ''}`
+                        : `${r.year} · ${r.months} retirement ${r.months === 1 ? 'month' : 'months'}: Budget ${fmt(r.budgetMonthly)} vs Target ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})${r.cumulativeDiff != null ? `
+Cumulative by year end: ${r.cumulativeDiff >= 0 ? '+' : ''}${fmt(r.cumulativeDiff)}` : ''}`;
                     return (
                         <div key={r.year} className="flex-1 flex flex-col items-center gap-1 h-full justify-end min-w-0" title={tip}>
                             <div className="w-full flex items-end justify-center gap-[2px] flex-1">
@@ -679,6 +681,23 @@ export default function RetirementSummaryView({
         () => summarizeBudgetData(budgetRaw, inputs),
         [budgetRaw, inputs]
     );
+    // Year-by-year: what the budget leaves over vs the target, and the running total (nominal, no returns)
+    const budgetSavingsTooltip = budgetSummary.hasData && budgetSummary.yearlyComparison.length > 0
+        ? [
+            isHe ? 'חיסכון מול היעד לפי שנה (ללא תשואה):' : 'Savings vs target by year (no returns):',
+            ...budgetSummary.yearlyComparison.map((r) => {
+                const sign = (v) => `${v >= 0 ? '+' : '−'}${fmt(Math.abs(v))}`;
+                return isHe
+                    ? `${r.year}: ${sign(r.yearDiff)} · מצטבר ${sign(r.cumulativeDiff)}`
+                    : `${r.year}: ${sign(r.yearDiff)} · cumulative ${sign(r.cumulativeDiff)}`;
+            }),
+            ...(budgetSummary.deficitYearsCount > 0 && budgetSummary.worstYear
+                ? [isHe
+                    ? `שיא החריגה: ${fmt(Math.abs(budgetSummary.worstYear.diff))} לחודש ב-${budgetSummary.worstYear.year}`
+                    : `Worst deficit: ${fmt(Math.abs(budgetSummary.worstYear.diff))}/mo in ${budgetSummary.worstYear.year}`]
+                : [isHe ? `מכוסה בכל ${budgetSummary.yearsCount} השנים` : `Covered in all ${budgetSummary.yearsCount} years`]),
+        ].join('\n')
+        : '';
 
     // Checklist summary
     const checklistSummary = useMemo(
@@ -1451,10 +1470,10 @@ export default function RetirementSummaryView({
                                     : (isHe ? `יעד קבוע: ${fmt(desiredMonthly)}` : `Target: ${fmt(desiredMonthly)}`)}
                             </span>
                             {budgetSummary.hasData && (
-                                <span className={budgetSummary.deficitYearsCount > 0 ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold') : (isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold')}>
+                                <span title={budgetSavingsTooltip || undefined} className={budgetSummary.deficitYearsCount > 0 ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold') : (isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold')}>
                                     {budgetSummary.deficitYearsCount > 0
-                                        ? (isHe ? `חריגה ב-${budgetSummary.deficitYearsCount} ש׳` : `${budgetSummary.deficitYearsCount}y deficit`)
-                                        : (isHe ? `מכוסה בכל ${budgetSummary.yearsCount} השנים` : `Covered all ${budgetSummary.yearsCount}y`)}
+                                        ? (isHe ? `חריגה ב-${budgetSummary.deficitYearsCount} ש׳ · סה״כ ${fmtSignedShort(budgetSummary.totalDiff)}` : `${budgetSummary.deficitYearsCount}y deficit · total ${fmtSignedShort(budgetSummary.totalDiff)}`)
+                                        : (isHe ? `חיסכון כולל ${fmtSignedShort(budgetSummary.totalDiff)}` : `Total savings ${fmtSignedShort(budgetSummary.totalDiff)}`)}
                                 </span>
                             )}
                         </div>

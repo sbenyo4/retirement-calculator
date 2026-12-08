@@ -307,6 +307,10 @@ describe('retirementSummary utilities', () => {
         // 11 + 12 + 1 months, month-weighted
         expect(summary.budgetAvg).toBe(Math.round((12000 * 11 + 9000 * 12 + 6000) / 24));
         expect(summary.deficitYearsCount).toBe(1); // only 2030 is above the 10K target
+        // Left over per year = (target − budget) × months, plus a running total
+        expect(summary.yearlyComparison.map(r => r.yearDiff)).toEqual([-2000 * 11, 1000 * 12, 4000]);
+        expect(summary.yearlyComparison.map(r => r.cumulativeDiff)).toEqual([-22000, -10000, -6000]);
+        expect(summary.totalDiff).toBe(-6000);
         // Years without a saved total fall back to the items themselves
         const partial = summarizeBudgetData({ ...budgetData, retirementYearTotals: { 2030: 12000 } }, inputs, baseYear, 1);
         expect(partial.yearlyComparison.map(r => r.budgetMonthly)).toEqual([12000, 8000, 8000]);

@@ -883,6 +883,8 @@ export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, base
     let monthsCount = 0;
     let targetTotal = 0;
     let budgetTotal = 0;
+    // Running total of (target − budget) × months: the money left over (or missing) by the end of each year, without returns
+    let cumulativeDiff = 0;
     for (const [y, months] of monthsByYear) {
         const ovVal = parseFloat(overrides[y]);
         const hasOverride = Number.isFinite(ovVal) && ovVal > 0 && Math.abs(ovVal - baseTarget) > 0.5;
@@ -898,12 +900,16 @@ export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, base
         monthsCount += months;
         targetTotal += targetAmount * months;
         budgetTotal += budgetAmount * months;
+        const yearDiff = (targetMonthly - budgetMonthly) * months;
+        cumulativeDiff += yearDiff;
         yearlyComparison.push({
             year: y,
             months,
             budgetMonthly,
             targetMonthly,
             diff: targetMonthly - budgetMonthly,
+            yearDiff,
+            cumulativeDiff,
             hasIncomeOverride: hasOverride,
         });
     }
@@ -958,6 +964,8 @@ export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, base
         hasVariableIncome: overrideYearsCount > 0 || (targetMax - targetMin) > 50,
         overrideYearsCount,
         avgDiff,
+        // Total over the whole retirement, nominal (no returns); negative = more spending than the target
+        totalDiff: cumulativeDiff,
         deficitYearsCount: deficitYears.length,
         worstYear,
         firstYear: yearlyComparison[0] || null,
