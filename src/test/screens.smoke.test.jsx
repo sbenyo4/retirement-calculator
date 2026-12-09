@@ -244,7 +244,12 @@ describe('screens render without errors', () => {
         await renderSettled(<RetirementSummaryView inputs={inputs} results={results} accountResults={results} language={language} t={t} />);
         const badge = await screen.findByTestId('summary-code-score', {}, { timeout: 20000 });
         expect(badge.parentElement.textContent).toMatch(/\d+\/100/);
-        expect(badge.parentElement.getAttribute('title')).toContain('מונטה קרלו');
+        // A click opens the criteria comparison window
+        const { fireEvent } = await import('@testing-library/react');
+        await act(async () => { fireEvent.click(screen.getByTestId('summary-code-score-button')); });
+        const win = screen.getByTestId('score-compare-window');
+        expect(win.textContent).toContain('מונטה קרלו');
+        expect(screen.getByTestId('score-compare-code').textContent).toMatch(/\d+/);
     }, 30000);
 
     it('RetirementSummaryView', async () => {
@@ -709,9 +714,12 @@ describe('screens render without errors', () => {
         const insightsData = {
             readinessScore: 95,
             executiveSummary: 'סיכום',
-            retirementAgeRecommendation: { recommendedAge: 63, reasoning: 'נימוק' },
+            retirementAgeRecommendation: { recommendedAge: 63, expectedScore: 90, reasoning: 'נימוק', firstAge: 56, firstExpectedScore: 52 },
+            scoreBreakdown: [{ key: 'crashes', points: 20, max: 25, note: '5 מתוך 5' }],
             codeReadiness: {
                 score: 100, threshold: 85, recommendedAge: 52.7, recommendedAgeScore: 100, strong: true,
+                aiAgeCheck: { age: 63, score: 43 },
+                aiFirstAgeCheck: { age: 56, score: 30 },
                 components: [{ key: 'crashes', he: 'עמידה במשברים', en: 'Crashes', points: 25, max: 25, detailHe: '5/5', detailEn: '5/5' }],
                 checked: [
                     { age: 51.7, score: 80, endBalance: 250000, ranOutAtAge: null, current: false },
@@ -723,8 +731,33 @@ describe('screens render without errors', () => {
         await renderSettled(<AIInsightsView inputs={inputs} results={results} language={language} t={t} insightsData={insightsData} />);
         expect(screen.getByTestId('code-readiness-score').textContent).toContain('100');
         expect(screen.getByTestId('code-readiness-score').textContent).toContain('AI 95');
-        expect(screen.getByTestId('code-readiness-score').getAttribute('title')).toContain('עמידה במשברים');
+        // A click opens the comparison window: computed vs AI points per criterion
+        {
+            const { fireEvent } = await import('@testing-library/react');
+            await act(async () => { fireEvent.click(screen.getByTestId('code-readiness-score')); });
+            const row = screen.getByTestId('score-row-crashes');
+            expect(row.textContent).toContain('עמידה במשברים');
+            expect(row.textContent).toContain('25/25');
+            expect(row.textContent).toContain('20/25');
+            expect(row.textContent).toContain('5 מתוך 5');
+            expect(screen.getByTestId('score-compare-ai').textContent).toBe('95');
+            // Gap 95 − 100 = −5: its points (20/25 → 80) explain −20, and +15 is not explained by its own points
+            const explain = screen.getByTestId('score-gap-explain').textContent;
+            expect(explain).toContain('−20');
+            expect(explain).toContain('+15');
+            expect(explain).toContain('ה-AI לא עקבי');
+            await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }); });
+            expect(screen.queryByTestId('score-compare-window')).toBeNull();
+        }
         expect(screen.getByTestId('code-recommended-age').textContent).toContain('52.7');
+        // The AI's own age is checked with the computed score, next to the score the AI expected
+        const check = screen.getByTestId('ai-age-check');
+        expect(check.textContent).toContain('43');
+        expect(check.textContent).toContain('AI ציפה 90');
+        expect(check.className).toContain('rose');
+        // After the check round: the first age and its computed score
+        expect(screen.getByTestId('ai-age-revised').textContent).toContain('תוקן מ-56');
+        expect(screen.getByTestId('ai-age-revised').textContent).toContain('30');
         // Full age table: age, score and end balance per age, no truncation
         const table = screen.getByTestId('code-age-table');
         expect(table.textContent).toContain('51.7');
@@ -741,6 +774,28 @@ describe('screens render without errors', () => {
         expect(win.textContent).toContain('התוכנית הנוכחית');
         await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }); });
         expect(screen.queryByTestId('code-age-window')).toBeNull();
+    });
+
+    it('AIInsightsView: an AI age at the plan end age is marked outside the plan', async () => {
+        const { default: AIInsightsView } = await import('../components/AIInsightsView');
+        const insightsData = {
+            readinessScore: 16,
+            executiveSummary: 'סיכום',
+            retirementAgeRecommendation: { recommendedAge: 85, expectedScore: 90, reasoning: 'נימוק', firstAge: 85, firstExpectedScore: 88 },
+            codeReadiness: {
+                score: 15, threshold: 85, recommendedAge: 62, recommendedAgeScore: 89, strong: true,
+                aiAgeCheck: null, aiAgeOutOfPlan: true, aiAgeRounds: 2,
+                aiFirstAgeCheck: { age: 85, score: null, outOfPlan: true },
+                components: [],
+                checked: [{ age: 62, score: 89, endBalance: 4000000, ranOutAtAge: null, current: false }],
+            },
+        };
+        await renderSettled(<AIInsightsView inputs={inputs} results={results} language={language} t={t} insightsData={insightsData} />);
+        const mark = screen.getByTestId('ai-age-out-of-plan');
+        expect(mark.textContent).toContain('מחוץ לטווח התכנית');
+        expect(mark.textContent).toContain('נבדק 2 פעמים');
+        expect(screen.getByTestId('ai-age-revised').textContent).toContain('מחוץ לתכנית');
+        expect(screen.getByTestId('code-recommended-age').textContent).toContain('· מחושב: 62');
     });
 
     it('AIInsightsView: the age strip shows the current plan, then from a score of 80 up to 100', async () => {
@@ -764,11 +819,11 @@ describe('screens render without errors', () => {
         const aiInsightsData = {
             readinessScore: 90,
             retirementAgeRecommendation: { recommendedAge: 58 },
-            codeReadiness: { score: 88, recommendedAge: 56, checked: [{ age: 55, score: 80 }, { age: 56, score: 90 }, { age: 57, score: 100 }] },
+            codeReadiness: { score: 88, recommendedAge: 56, aiAgeCheck: { age: 58, score: 95 }, checked: [{ age: 55, score: 80 }, { age: 56, score: 90 }, { age: 57, score: 100 }] },
         };
         await renderSettled(<RetirementSummaryView inputs={inputs} results={results} language={language} t={t} aiInsightsData={aiInsightsData} />);
         const pill = screen.getByTestId('summary-ai-age');
-        expect(pill.textContent).toContain('גיל מומלץ AI: 58');
+        expect(pill.textContent).toContain('גיל מומלץ AI: 58 (ציון 95)');
         expect(pill.textContent).toContain('מחושב: 56');
         expect(pill.textContent).toContain('100 בגיל 57');
     }, 30000);

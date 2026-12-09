@@ -54,7 +54,8 @@ import {
     summarizeBudgetData,
 } from './retirementSummary';
 import { getBudgetTargetRatio, getDisplayPref } from './displayPrefs';
-import { STRONG_SCORE, findRecommendedRetirementAge } from './readinessScore';
+import { cleanHebrewDeep } from './hebrewText';
+import { STRONG_SCORE, computeOneYearDelayCriteria, readinessScoreCap, scoreAtRetirementAge, scoreFromBreakdown, describeReadinessRubric, findRecommendedRetirementAge } from './readinessScore';
 
 /**
  * Computes the same stress-test, Monte Carlo, pension floor, bucket health, budget,
@@ -66,6 +67,7 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
     let monteCarlo = null;
     let fireMetrics = null;
     let oneMoreYear = null;
+    let delayCriteria = null;
     let bucketHealth = null;
     let budgetSummary = null;
     let pensionFloor = null;
@@ -148,6 +150,12 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
     } catch (err) {
         logger.warn('AI readiness One-More-Year skipped:', err);
     }
+    // How one year of delay moves each scoring criterion (same monthly withdrawal) — data to reason about the age
+    try {
+        delayCriteria = computeOneYearDelayCriteria(inputs, results, budgetData);
+    } catch (err) {
+        logger.warn('AI readiness delay criteria skipped:', err);
+    }
     try {
         bucketHealth = computeBucketHealthSummary(inputs, results, crashSummary);
     } catch (err) {
@@ -166,6 +174,7 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
         monteCarlo,
         fireMetrics,
         oneMoreYear,
+        delayCriteria,
         bucketHealth,
         budgetSummary,
         pensionFloor,
@@ -175,75 +184,12 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
 }
 
 /**
- * Deterministic upper bound for readinessScore so the AI can never hand out an
- * inflated score (e.g. 85/100) when stress tests fail, withdrawal rate is aggressive,
- * budget is in deficit, or the safety buffer is razor-thin.
+ * Hard ceiling for the AI's readinessScore: the same caps as the computed score (runs out → 45, capital below the
+ * required capital → 55, Monte Carlo below the strong minimum → just under the strong band). Everything else (crashes,
+ * withdrawal rate, buffer, margin, budget) is scored by the rubric's points, not capped, as in the computed score.
  */
 export function computeMaxAllowedReadinessScore(context, results) {
-    let cap = 100;
-
-    const endBalance = Number(results?.balanceAtEnd) || 0;
-    const ranOut = Boolean(results?.ranOutAtAge) || endBalance <= 0;
-    if (ranOut) {
-        cap = Math.min(cap, 45);
-    }
-
-    if ((context?.fundingGap ?? 0) < 0) {
-        cap = Math.min(cap, 55);
-    }
-
-    const crash = context?.crashSummary;
-    if (crash && crash.totalCount > 0) {
-        const survived = crash.survivedCount;
-        const total = crash.totalCount;
-        const ratio = survived / total;
-        if (survived === 0) cap = Math.min(cap, 52);
-        else if (ratio <= 0.4) cap = Math.min(cap, 65);
-        else if (ratio <= 0.6) cap = Math.min(cap, 76);
-        else if (ratio < 1) cap = Math.min(cap, 86);
-    }
-
-    const mc = context?.monteCarlo;
-    if (mc && Number.isFinite(mc.successRatePct)) {
-        if (mc.successRatePct < 20) cap = Math.min(cap, 42);
-        else if (mc.successRatePct < 40) cap = Math.min(cap, 52);
-        else if (mc.successRatePct < 60) cap = Math.min(cap, 64);
-        else if (mc.successRatePct < 75) cap = Math.min(cap, 76);
-        else if (mc.successRatePct < 85) cap = Math.min(cap, 85);
-    }
-
-    const monthsBuf = context?.endBalanceMonthsOfSpending;
-    if (monthsBuf !== null && monthsBuf !== undefined) {
-        if (monthsBuf < 6) cap = Math.min(cap, 50);
-        else if (monthsBuf < 12) cap = Math.min(cap, 60);
-        else if (monthsBuf < 24) cap = Math.min(cap, 72);
-    }
-
-    const margin = context?.fireMetrics?.returnMarginOfSafety;
-    if (margin !== null && margin !== undefined) {
-        if (margin < 0) cap = Math.min(cap, 45);
-        else if (margin < 0.5) cap = Math.min(cap, 60);
-        else if (margin < 1.0) cap = Math.min(cap, 72);
-    }
-
-    const swrStatus = context?.fireMetrics?.swrStatus;
-    const swrGrossPct = context?.fireMetrics?.swrGrossPct;
-    if (swrStatus === 'aggressive' && Number.isFinite(swrGrossPct)) {
-        if (swrGrossPct > 8.0) cap = Math.min(cap, 55);
-        else if (swrGrossPct > 6.0) cap = Math.min(cap, 65);
-        else cap = Math.min(cap, 72);
-    } else if (swrStatus === 'bridge_ok') {
-        cap = Math.min(cap, 84);
-    }
-
-    const bs = context?.budgetSummary;
-    if (bs?.hasData && bs.yearsCount > 0 && bs.deficitYearsCount > 0) {
-        const deficitRatio = bs.deficitYearsCount / bs.yearsCount;
-        if (deficitRatio >= 0.5) cap = Math.min(cap, 62);
-        else cap = Math.min(cap, 75);
-    }
-
-    return Math.max(0, Math.min(100, Math.round(cap)));
+    return Math.max(0, Math.min(100, Math.round(readinessScoreCap(context, results))));
 }
 
 const INSIGHT_RETRY_OPTIONS = {
@@ -262,8 +208,6 @@ export const generateInsightPrompt = (inputs, results, language, precomputedCont
     const isHebrew = language === 'he';
     const currency = isHebrew ? '₪' : '$';
     const readinessContext = precomputedContext || computeAIReadinessContext(inputs, results);
-    const maxAllowedScore = computeMaxAllowedReadinessScore(readinessContext, results);
-
     // Format Life Events if they exist (only active ones)
     let lifeEventsText = "None";
     const activeEvents = (inputs.lifeEvents || []).filter(event => event.enabled !== false);
@@ -658,11 +602,27 @@ ${milestoneLines}
         }
         const bs = readinessContext.budgetSummary;
         if (bs?.hasData) {
-            lines.push(`- Detailed Budget vs Target (${bs.monthsCount} retirement months): Avg budget ${currency}${Math.round(bs.budgetAvg).toLocaleString()}/mo (${bs.pctOfTarget}% of target) | Calendar years with a deficit: ${bs.deficitYearsCount}/${bs.yearsCount} | Years above the user's ${Math.round((bs.targetRatio ?? 0.75) * 100)}% spending goal (expenses as a share of the withdrawal): ${bs.ratioOverYearsCount ?? 0}/${bs.yearsCount}${bs.firstRatioOverYear ? ` (from ${bs.firstRatioOverYear})` : ''}${bs.worstYear && bs.deficitYearsCount > 0 ? ` (worst deficit ${currency}${Math.round(Math.abs(bs.worstYear.diff)).toLocaleString()}/mo in ${bs.worstYear.year})` : ''}`);
+            lines.push(`- Detailed Budget vs Target (${bs.monthsCount} retirement months): Avg budget ${currency}${Math.round(bs.budgetAvg).toLocaleString()}/mo (${bs.pctOfTarget}% of target) | Calendar years with a deficit: ${bs.deficitYearsCount}/${bs.yearsCount} | Spending goal (expenses at most ${Math.round((bs.targetRatio ?? 0.75) * 100)}% of the withdrawal): met in ${bs.yearsCount - (bs.ratioOverYearsCount ?? 0)} of ${bs.yearsCount} years, exceeded in ${bs.ratioOverYearsCount ?? 0}${bs.firstRatioOverYear ? ` (from ${bs.firstRatioOverYear})` : ''}${bs.worstYear && bs.deficitYearsCount > 0 ? ` (worst deficit ${currency}${Math.round(Math.abs(bs.worstYear.diff)).toLocaleString()}/mo in ${bs.worstYear.year})` : ''}`);
         }
         const omy = readinessContext.oneMoreYear;
         if (omy) {
             lines.push(`- "One More Year" (+1 yr delay ${omy.currentRetAge}→${omy.delayedRetAge}): +${currency}${Math.round(omy.endBalanceGain || 0).toLocaleString()} end balance | Crash survival: ${omy.survivedBefore}/${omy.totalCrashes} → ${omy.survivedAfter}/${omy.totalCrashes}`);
+        }
+        const dc = readinessContext.delayCriteria;
+        if (dc) {
+            const arrow = (a, b, unit = '') => (a == null && b == null ? null : `${a ?? '?'}${unit} → ${b ?? '?'}${unit}`);
+            const parts = [
+                ['crashes survived', dc.now.crashesTotal ? arrow(`${dc.now.crashesSurvived}/${dc.now.crashesTotal}`, `${dc.delayed.crashesSurvived}/${dc.delayed.crashesTotal}`) : null],
+                ['Monte Carlo', arrow(dc.now.monteCarloPct, dc.delayed.monteCarloPct, '%')],
+                ['gross withdrawal rate', arrow(dc.now.swrGrossPct, dc.delayed.swrGrossPct, '%')],
+                ['end buffer', arrow(dc.now.bufferMonths, dc.delayed.bufferMonths, ' months')],
+                ['return margin', arrow(dc.now.returnMargin, dc.delayed.returnMargin, '%')],
+                ['funding gap at retirement', arrow(`${currency}${dc.now.fundingGap.toLocaleString()}`, `${currency}${dc.delayed.fundingGap.toLocaleString()}`)],
+                ['runs out', arrow(dc.now.ranOut ? 'yes' : 'no', dc.delayed.ranOut ? 'yes' : 'no')],
+                ['budget deficit years', dc.now.budgetYears ? arrow(`${dc.now.deficitYears}/${dc.now.budgetYears}`, `${dc.delayed.deficitYears}/${dc.delayed.budgetYears}`) : null],
+                ['years meeting the spending goal', dc.now.budgetYears ? arrow(`${dc.now.budgetYears - dc.now.overGoalYears}/${dc.now.budgetYears}`, `${dc.delayed.budgetYears - dc.delayed.overGoalYears}/${dc.delayed.budgetYears}`) : null],
+            ].filter(([, v]) => v).map(([k, v]) => `${k} ${v}`);
+            lines.push(`- Scoring criteria at retirement age ${dc.age} → ${dc.delayedAge} (same monthly withdrawal, end-balance target ignored): ${parts.join(' | ')}`);
         }
         return lines.length > 0 ? lines.join('\n    ') : 'Unavailable';
     })()}
@@ -670,24 +630,27 @@ ${milestoneLines}
     Sensitivity Analysis (Impact of changes on Final Balance):
     ${sensitivityText}
     
-    STRICT READINESS SCORE RUBRIC (0-100) — YOU MUST FOLLOW THIS:
-    - Do NOT award a high score just because the base case barely stays above ${currency}0! Surviving the base case with a tiny buffer while failing crash tests, Monte Carlo, or exceeding the 4% withdrawal rule is a FRAGILE plan, NOT a ready plan.
-    - 85–100 (Strong/Bulletproof): Survives 5/5 crashes (or 4/5 with a strong buffer), Monte Carlo ≥ 90% (never 85+ below 85%), gross withdrawal ≤ 3.5%, end-balance buffer ≥ 48 months of spending, return margin of safety ≥ 2.5%, no budget deficit years, and spending within the user's spending goal (${Math.round(getBudgetTargetRatio() * 100)}% of the withdrawal) in most years.
-    - 70–84 (Good with minor risks): Survives 3–4/5 crashes, Monte Carlo 70–84%, withdrawal rate ≤ 5% (or bridge_ok), moderate buffer (12–24 months of spending).
-    - 50–69 (Fragile / Tight margin): Base case funded, but survives only 1–2/5 crashes, OR Monte Carlo 40–69%, OR aggressive withdrawal rate (> 5–6% gross), OR razor-thin buffer (< 12 months of spending), OR return margin of safety < 1%.
-    - 0–49 (High Risk / Not Ready): Base case runs out of money, OR 0/5 crashes survive with low Monte Carlo (< 40%) or < 6 months safety buffer or very high withdrawal rate (> 8% gross).
-    - Hard ceiling for THIS scenario based on objective stress tests & 4% rule: readinessScore MUST NOT exceed ${maxAllowedScore}.
+    READINESS SCORE RUBRIC (0-100) — the same rules the app's own computed score uses, so the two can be compared:
+    ${describeReadinessRubric(Math.round(getBudgetTargetRatio() * 100)).join('\n    ')}
+    - Work out each criterion's points from the data above yourself, then the total. You may move the total by at most 5 points for risks the criteria do not cover (e.g. pension floor, bucket health, concentration), and say which.
+    - Do NOT award a high score just because the base case barely stays above ${currency}0.
     - Always explicitly mention the user's gross/net withdrawal rate vs the 4% Rule in your executiveSummary or weaknesses/strengths.
 
     Your Output Requirements:
-    1. **Language**: The response MUST be in ${isHebrew ? 'Hebrew (Modern, professional yet accessible)' : 'English'}.
+    1. **Language**: The response MUST be in ${isHebrew ? 'Hebrew (Modern, professional yet accessible), written in Hebrew letters only — no Arabic letters' : 'English'}.
     2. **Format**: Return a strict JSON object with the following structure:
     {
-        "readinessScore": number, // 0-${maxAllowedScore} score strictly following the rubric above (incorporating crash resilience, Monte Carlo, and safety buffer)
+        "scoreBreakdown": [ // Your points for EVERY rubric criterion that has data above (budget and budgetRatio too when the Detailed Budget line is present — zero deficit years is data that earns full points, not missing data). key is one of: crashes, monteCarlo, withdrawalRate, buffer, returnMargin, budget, budgetRatio
+            { "key": "string", "points": number, "max": number, "note": "string" } // note: the value you used and how it scored, written in ${isHebrew ? 'HEBREW (e.g. "מונטה קרלו 92% — קרוב לניקוד מלא")' : 'English (e.g. "Monte Carlo 92% — close to full points")'}
+        ],
+        "scoreAdjustment": { "points": number, "reason": "string" }, // Your judgement adjustment (−5…+5, 0 if none) and why, written in ${isHebrew ? 'HEBREW' : 'English'}
+        // readinessScore MUST equal round(sum of scoreBreakdown points / sum of their max × 100) + scoreAdjustment.points — consistent with your own breakdown
+        "readinessScore": number, // 0-100: written AFTER the breakdown above, and equal to it (sum of points / sum of max × 100 + adjustment)
         "executiveSummary": "string", // 2-3 sentences with specific numbers: current savings, projected balance at retirement, balance at end, monthly income vs required
         "retirementAgeRecommendation": {
-            "recommendedAge": number, // The EARLIEST retirement age at which this plan (same monthly spending) would meet the 85–100 band above. If the current plan already meets it, this is the current age or earlier — never later. If it does not, the age at which it would.
-            "reasoning": "string" // Must include exact amounts: e.g. "Retiring at 65 leaves a ${currency}200,000 deficit; 2 more years close it via ${currency}X compounding + ${currency}Y extra contributions"
+            "reasoning": "string", // Write this FIRST, before choosing the age. Must show the check: at the recommended age, the estimated value of the criteria that limited the score (e.g. Monte Carlo, buffer months, withdrawal rate) and why they reach the ${STRONG_SCORE}+ band there but not one year earlier. Exact amounts and percentages.
+            "expectedScore": number, // The readinessScore you expect this plan to get at recommendedAge under the rubric above (the app checks it against its own computed score for that age). It must be ${STRONG_SCORE}+: if your estimate for an age is below that, that age is NOT the answer — move later and re-estimate, year by year. Do not settle for a nearer age because it is "an improvement". Only if no age before the end age reaches ${STRONG_SCORE}, give the age with your highest expected score and say so in the reasoning.
+            "recommendedAge": number // The EARLIEST retirement age — not below the current age (${inputs.currentAge}), below the end age (${inputs.retirementEndAge}) — at which this plan, with the SAME monthly withdrawal, would score ${STRONG_SCORE}+ under the rubric above, and keep scoring ${STRONG_SCORE}+ at later ages. The end age is when the pensions start — it is not a candidate retirement age: the answer is when to stop working and live on the savings until then, so go through the ages between the current plan and the end age year by year. Estimate how each criterion moves per year of delay (use the "Scoring criteria at retirement age … → …" line, the contributions, the return and the shorter drawdown; effects are not linear: Monte Carlo and the buffer usually improve faster at first). If the current plan already scores ${STRONG_SCORE}+, consider earlier ages too.
         },
         "analysis": {
             "strengths": ["string", "string"], // List of 2-3 strong points
@@ -1063,8 +1026,8 @@ export async function getAIInsights(inputs, results, provider, model, apiKeyOver
 
         const onRetry = null;
 
-        // The AI request runs while the deterministic score / recommended age are computed locally
-        const aiPromise = (async () => {
+        // One request to the chosen model (also used for the age check round)
+        const callModel = async (promptText) => {
         let responseText = "";
         if (provider === 'gemini') {
             const { GoogleGenerativeAI } = await import("@google/generative-ai");
@@ -1076,7 +1039,7 @@ export async function getAIInsights(inputs, results, provider, model, apiKeyOver
                     generationConfig: { responseMimeType: "application/json", temperature: 0 }
                 });
                 // Pass the abort signal so aborting actually cancels the in-flight request.
-                const result = await genModel.generateContent(prompt, { signal });
+                const result = await genModel.generateContent(promptText, { signal });
                 const response = await result.response;
                 return response.text();
             }, { onRetry, ...INSIGHT_RETRY_OPTIONS });
@@ -1087,7 +1050,7 @@ export async function getAIInsights(inputs, results, provider, model, apiKeyOver
 
             const completion = await withRetry(async () => {
                 return openai.chat.completions.create({
-                    messages: [{ role: "user", content: prompt }],
+                    messages: [{ role: "user", content: promptText }],
                     model: model,
                     temperature: 0,
                     response_format: { type: "json_object" }
@@ -1105,14 +1068,16 @@ export async function getAIInsights(inputs, results, provider, model, apiKeyOver
                     model: model,
                     max_tokens: 4096,
                     temperature: 0,
-                    messages: [{ role: "user", content: prompt }]
+                    messages: [{ role: "user", content: promptText }]
                 }, { signal });
             }, { onRetry, ...INSIGHT_RETRY_OPTIONS });
 
             responseText = message.content[0].text;
         }
         return responseText;
-        })();
+        };
+        // The AI request runs while the deterministic score / recommended age are computed locally
+        const aiPromise = callModel(prompt);
         aiPromise.catch(() => {}); // handled when awaited below
 
         // Deterministic score + recommended age from the same criteria, for comparison with the AI
@@ -1128,21 +1093,136 @@ export async function getAIInsights(inputs, results, provider, model, apiKeyOver
         // Check if aborted while waiting for response
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-        // Parse JSON and enforce objective stress-test ceiling on readinessScore
-        const parsed = parseAiJson(responseText);
+        // Parse JSON and enforce objective stress-test ceiling on readinessScore.
+        // Hebrew answers: stray Arabic letters (e.g. "و" for "ו") are mapped/removed before display
+        const parsedRaw = parseAiJson(responseText);
+        const parsed = language === 'he' ? cleanHebrewDeep(parsedRaw) : parsedRaw;
         if (parsed && typeof parsed.readinessScore === 'number' && Number.isFinite(parsed.readinessScore)) {
             parsed.readinessScore = Math.max(0, Math.min(maxAllowedScore, Math.round(parsed.readinessScore)));
+        }
+        // The score follows the AI's own breakdown (the rule it was given): when the number it wrote differs,
+        // it is kept as aiStatedScore and the score is recomputed from its points + adjustment
+        if (parsed) {
+            const fromPoints = scoreFromBreakdown(parsed.scoreBreakdown, parsed.scoreAdjustment?.points, maxAllowedScore);
+            if (fromPoints != null) {
+                if (Number.isFinite(parsed.readinessScore) && parsed.readinessScore !== fromPoints) {
+                    parsed.aiStatedScore = parsed.readinessScore;
+                }
+                parsed.readinessScore = fromPoints;
+            }
         }
         if (parsed && codeReadiness) {
             parsed.codeReadiness = {
                 score: codeReadiness.currentScore,
                 components: codeReadiness.currentComponents,
+                cap: codeReadiness.currentCap,
                 recommendedAge: codeReadiness.age,
                 recommendedAgeScore: codeReadiness.score,
                 strong: codeReadiness.strong,
                 threshold: STRONG_SCORE,
                 checked: codeReadiness.checked,
             };
+            // Check the AI's own recommended age against the definition, with the app's calculator:
+            // before the plan's end age, scoring in the strong band, and the EARLIEST such age (one year earlier is not strong).
+            // When it fails, the AI gets only the facts about ITS age (criteria + score there) and revises — at most MAX_AGE_ROUNDS times.
+            const MAX_AGE_ROUNDS = 2;
+            const planEndAge = parseFloat(inputs?.retirementEndAge);
+            const planCurrentAge = parseFloat(inputs?.currentAge);
+            const scoredCache = new Map();
+            const scoreAgeFull = (age) => {
+                const key = Math.round(age * 100) / 100;
+                if (!scoredCache.has(key)) {
+                    let scored = null;
+                    try { scored = scoreAtRetirementAge(inputs, results, key, budgetData); } catch (err) { logger.warn('AI age check skipped:', err); }
+                    scoredCache.set(key, scored);
+                }
+                return scoredCache.get(key);
+            };
+            const scoreOfAge = (age) => {
+                const row = codeReadiness.checked.find((r) => Math.abs(r.age - age) < 0.005);
+                if (row) return { age: row.age, score: row.score };
+                const scored = scoreAgeFull(age);
+                return scored ? { age: scored.age, score: scored.score } : null;
+            };
+            const criteriaTextAt = (age) => (scoreAgeFull(age)?.components || [])
+                .map((c) => `${c.en} ${c.detailEn} → ${c.points}/${c.max}`)
+                .join('; ');
+            // → { age, check: {age, score} | null, problem: null | 'end' | 'low' | 'late', earlier?: {age, score} }
+            const verifyAge = (age) => {
+                if (Number.isFinite(planEndAge) && age >= planEndAge) return { age, check: null, problem: 'end' };
+                const check = scoreOfAge(age);
+                if (!check) return { age, check: null, problem: null };
+                if (!codeReadiness.strong) return { age, check, problem: null };
+                if (check.score < STRONG_SCORE) return { age, check, problem: 'low' };
+                const earlierAge = Math.round((age - 1) * 100) / 100;
+                if (!Number.isFinite(planCurrentAge) || earlierAge >= planCurrentAge) {
+                    const earlier = scoreOfAge(earlierAge);
+                    if (earlier && earlier.score >= STRONG_SCORE) return { age, check, problem: 'late', earlier };
+                }
+                return { age, check, problem: null };
+            };
+            const feedbackFor = (v) => {
+                if (v.problem === 'end') {
+                    return `Age ${v.age} is at or after the plan's end age (${inputs.retirementEndAge}): no retirement years would be left in the plan, so it is not a valid answer. The end age is when the pensions start, not a retirement age: the question is when to stop working and draw on the savings until then.`;
+                }
+                const here = `Check by the app's calculator of age ${v.check.age} (same monthly withdrawal): ${criteriaTextAt(v.check.age)}. Computed score at that age: ${v.check.score}`;
+                if (v.problem === 'low') return `${here} — below the ${STRONG_SCORE}+ band, so this age does not meet the definition.`;
+                return `${here}. One year earlier, at ${v.earlier.age}: ${criteriaTextAt(v.earlier.age)}. Computed score there: ${v.earlier.score} — also ${STRONG_SCORE}+, so ${v.check.age} is not the EARLIEST age that meets the definition.`;
+            };
+
+            const firstRec = parsed.retirementAgeRecommendation;
+            const firstAge = parseFloat(firstRec?.recommendedAge);
+            if (Number.isFinite(firstAge)) {
+                let current = verifyAge(firstAge);
+                const firstVerdict = current;
+                const history = []; // previous answers + their checks, so the AI does not go back and forth
+                let rounds = 0;
+                while (current.problem && rounds < MAX_AGE_ROUNDS) {
+                    rounds += 1;
+                    history.push({ answer: parsed.retirementAgeRecommendation, feedback: feedbackFor(current) });
+                    let revised = null;
+                    try {
+                        const checkPrompt = `${prompt}
+
+    ---
+    Your previous answers on the retirement age, and the app's check of each:
+    ${history.map((h, i) => `${i + 1}. ${JSON.stringify({ reasoning: h.answer?.reasoning, expectedScore: h.answer?.expectedScore, recommendedAge: h.answer?.recommendedAge })}
+       Check: ${h.feedback}`).join('\n    ')}
+
+    Revise only the retirement age recommendation, with the same rules (reasoning first, then expectedScore, then recommendedAge): the EARLIEST age, not below the current age (${inputs.currentAge}) and below the end age (${inputs.retirementEndAge}), that scores ${STRONG_SCORE}+. Use the checks above as known points and estimate again how the criteria move with each year between them.
+    Return a strict JSON object: { "retirementAgeRecommendation": { "reasoning": "string", "expectedScore": number, "recommendedAge": number } } — reasoning in ${language === 'he' ? 'HEBREW' : 'English'}.`;
+                        const revisedText = await callModel(checkPrompt);
+                        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+                        const revisedRaw = parseAiJson(revisedText)?.retirementAgeRecommendation;
+                        revised = language === 'he' ? cleanHebrewDeep(revisedRaw) : revisedRaw;
+                    } catch (err) {
+                        if (err?.name === 'AbortError') throw err;
+                        logger.warn('AI age check round skipped:', err);
+                        break;
+                    }
+                    const revisedAge = parseFloat(revised?.recommendedAge);
+                    if (!Number.isFinite(revisedAge)) break;
+                    const next = verifyAge(revisedAge);
+                    // An age outside the plan is never shown as the answer: keep the previous one if the last round still gives one
+                    if (next.problem === 'end' && rounds >= MAX_AGE_ROUNDS) break;
+                    parsed.retirementAgeRecommendation = { ...firstRec, ...revised, recommendedAge: revisedAge };
+                    current = next;
+                }
+                if (parsed.retirementAgeRecommendation !== firstRec) {
+                    parsed.retirementAgeRecommendation = {
+                        ...parsed.retirementAgeRecommendation,
+                        firstAge,
+                        firstExpectedScore: firstRec?.expectedScore,
+                    };
+                    parsed.codeReadiness.aiFirstAgeCheck = firstVerdict.problem === 'end'
+                        ? { age: firstAge, score: null, outOfPlan: true }
+                        : (firstVerdict.check || null);
+                }
+                parsed.codeReadiness.aiAgeCheck = current.check || null;
+                parsed.codeReadiness.aiAgeRounds = rounds;
+                // Still at/after the plan's end age after the check rounds → shown as invalid, beside the computed age
+                parsed.codeReadiness.aiAgeOutOfPlan = current.problem === 'end';
+            }
         }
         return parsed;
 

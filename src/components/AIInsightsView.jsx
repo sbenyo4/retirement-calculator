@@ -1,13 +1,13 @@
 
-import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
-import { createPortal } from 'react-dom';
-import { Sparkles, AlertTriangle, CheckCircle, TrendingUp, Shield, Target, Brain, List, X } from 'lucide-react';
-import { useDraggable } from '../hooks/useDraggable';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { Sparkles, AlertTriangle, CheckCircle, TrendingUp, Shield, Target, Brain, List } from 'lucide-react';
+import { DraggableWindow } from './common/DraggableWindow';
+import { ScoreCompareWindow } from './ScoreCompareWindow';
 import { getAIInsights } from '../utils/ai-insights';
+import { cleanHebrewDeep } from '../utils/hebrewText';
 import { getBudgetItems } from '../utils/db';
 
 
@@ -116,100 +116,54 @@ function AgeScoreStrip({ rows, threshold, recommendedAge, isHebrew, isLight, tex
     );
 }
 
-/** Every checked age (up to the first full score) in a window — same frame and behaviour as the app's other windows */
+/** Every checked age (up to the first full score) in a window */
 function AgeScoresWindow({ rows, threshold, recommendedAge, isHebrew, isLight, onClose }) {
-    useBodyScrollLock(true);
-    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(true, {
-        constrainToViewport: true,
-        viewportMargin: 16,
-        onEscape: onClose,
-    });
     const cell = 'px-3 py-1.5 tabular-nums';
-    return createPortal(
-        <div
-            className="fixed inset-0 z-[100000] flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
-            style={overlayStyle}
-            onClick={onClose}
-            data-testid="code-age-window"
+    return (
+        <DraggableWindow
+            testId="code-age-window"
+            title={isHebrew ? 'ציון מחושב לפי גיל פרישה' : 'Computed score by retirement age'}
+            subtitle={isHebrew
+                ? `אותה משיכה חודשית בכל גיל · חזק: ${threshold}+ · עד הציון 100`
+                : `Same monthly withdrawal at every age · strong: ${threshold}+ · up to a score of 100`}
+            icon={TrendingUp}
+            isLight={isLight}
+            dir={isHebrew ? 'rtl' : 'ltr'}
+            closeLabel={isHebrew ? 'סגור' : 'Close'}
+            onClose={onClose}
         >
-            <div
-                data-draggable-modal
-                role="dialog"
-                aria-modal="true"
-                style={dragStyle}
-                dir={isHebrew ? 'rtl' : 'ltr'}
-                onClick={(e) => e.stopPropagation()}
-                className={`relative w-full max-w-lg max-h-[90vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden ${isLight
-                    ? 'bg-white ring-1 ring-slate-200 text-slate-900'
-                    : 'bg-slate-900 ring-1 ring-white/15 text-white'}`}
-            >
-                {/* Header (drag handle) */}
-                <div
-                    onMouseDown={onDragMouseDown}
-                    className={`flex items-center justify-between gap-2 px-5 py-3 border-b cursor-grab active:cursor-grabbing select-none ${isLight
-                        ? 'bg-slate-50 border-slate-200'
-                        : 'bg-white/5 border-white/10'}`}
-                >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                        <div className={`p-2 rounded-xl ${isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/20 text-blue-300'}`}>
-                            <TrendingUp size={18} />
-                        </div>
-                        <div className="min-w-0">
-                            <h2 className="text-sm sm:text-base font-bold">{isHebrew ? 'ציון מחושב לפי גיל פרישה' : 'Computed score by retirement age'}</h2>
-                            <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-                                {isHebrew
-                                    ? `אותה משיכה חודשית בכל גיל · חזק: ${threshold}+ · עד הציון 100`
-                                    : `Same monthly withdrawal at every age · strong: ${threshold}+ · up to a score of 100`}
-                            </p>
-                        </div>
-                    </div>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.stopPropagation()}
-                        onClick={onClose}
-                        aria-label={isHebrew ? 'סגור' : 'Close'}
-                        className={`p-1.5 rounded-lg transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-white/10 text-gray-400'}`}
-                    >
-                        <X size={18} />
-                    </button>
-                </div>
-
-                {/* Body */}
-                <div className="flex-1 overflow-y-auto custom-scrollbar scrollbar-right p-3 sm:p-4">
-                    <table className="w-full text-sm">
-                        <thead>
-                            <tr className={isLight ? 'text-slate-500' : 'text-gray-400'}>
-                                <th className="px-3 py-1 text-start font-medium">{isHebrew ? 'גיל' : 'Age'}</th>
-                                <th className="px-3 py-1 text-start font-medium">{isHebrew ? 'ציון' : 'Score'}</th>
-                                <th className="px-3 py-1 text-start font-medium">{isHebrew ? 'יתרה בסוף' : 'End balance'}</th>
-                                <th className="px-3 py-1 text-start font-medium" />
+            <table className="w-full text-sm">
+                <thead>
+                    <tr className={isLight ? 'text-slate-500' : 'text-gray-400'}>
+                        <th className="px-3 py-1 text-start font-medium">{isHebrew ? 'גיל' : 'Age'}</th>
+                        <th className="px-3 py-1 text-start font-medium">{isHebrew ? 'ציון' : 'Score'}</th>
+                        <th className="px-3 py-1 text-start font-medium">{isHebrew ? 'יתרה בסוף' : 'End balance'}</th>
+                        <th className="px-3 py-1 text-start font-medium" />
+                    </tr>
+                </thead>
+                <tbody>
+                    {rows.map((r) => {
+                        const isRec = recommendedAge != null && r.age === recommendedAge;
+                        const notes = [
+                            r.current ? (isHebrew ? 'התוכנית הנוכחית' : 'Current plan') : null,
+                            isRec ? (isHebrew ? 'מומלץ' : 'Recommended') : null,
+                            r.ranOutAtAge ? (isHebrew ? `נגמר בגיל ${fmtAge(r.ranOutAtAge)}` : `Runs out at ${fmtAge(r.ranOutAtAge)}`) : null,
+                        ].filter(Boolean).join(' · ');
+                        return (
+                            <tr key={r.age} className={`border-t ${isLight ? 'border-slate-100' : 'border-white/5'} ${r.current ? (isLight ? 'bg-slate-50' : 'bg-white/5') : ''}`}>
+                                <td className={`${cell} font-semibold`}>{fmtAge(r.age)}</td>
+                                <td className={`${cell} font-bold ${scoreClass(r.score, threshold, isLight)}`}>{r.score}</td>
+                                <td className={cell} dir="ltr" style={{ textAlign: isHebrew ? 'right' : 'left' }}>₪{Math.round(r.endBalance).toLocaleString()}</td>
+                                <td className={`px-3 py-1.5 text-xs ${isRec ? 'text-blue-500 font-semibold' : (isLight ? 'text-slate-500' : 'text-gray-400')}`}>{notes}</td>
                             </tr>
-                        </thead>
-                        <tbody>
-                            {rows.map((r) => {
-                                const isRec = recommendedAge != null && r.age === recommendedAge;
-                                const notes = [
-                                    r.current ? (isHebrew ? 'התוכנית הנוכחית' : 'Current plan') : null,
-                                    isRec ? (isHebrew ? 'מומלץ' : 'Recommended') : null,
-                                    r.ranOutAtAge ? (isHebrew ? `נגמר בגיל ${fmtAge(r.ranOutAtAge)}` : `Runs out at ${fmtAge(r.ranOutAtAge)}`) : null,
-                                ].filter(Boolean).join(' · ');
-                                return (
-                                    <tr key={r.age} className={`border-t ${isLight ? 'border-slate-100' : 'border-white/5'} ${r.current ? (isLight ? 'bg-slate-50' : 'bg-white/5') : ''}`}>
-                                        <td className={`${cell} font-semibold`}>{fmtAge(r.age)}</td>
-                                        <td className={`${cell} font-bold ${scoreClass(r.score, threshold, isLight)}`}>{r.score}</td>
-                                        <td className={cell} dir="ltr" style={{ textAlign: isHebrew ? 'right' : 'left' }}>₪{Math.round(r.endBalance).toLocaleString()}</td>
-                                        <td className={`px-3 py-1.5 text-xs ${isRec ? 'text-blue-500 font-semibold' : (isLight ? 'text-slate-500' : 'text-gray-400')}`}>{notes}</td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>,
-        document.body
+                        );
+                    })}
+                </tbody>
+            </table>
+        </DraggableWindow>
     );
 }
+
 
 function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, language = 'he', t, insightsData, onInsightsChange }) {
     const { theme } = useTheme();
@@ -287,14 +241,10 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
     };
 
     // Use insightsData from props
-    const insights = insightsData;
+    // Also cleans results saved before the cleaning existed (stray Arabic letters in Hebrew text)
+    const insights = useMemo(() => (isHebrew ? cleanHebrewDeep(insightsData) : insightsData), [insightsData, isHebrew]);
     // Deterministic score / recommended age (same criteria the AI got), shown next to the AI's
     const code = insights?.codeReadiness || null;
-    const codeScoreTitle = code ? [
-        isHebrew ? `ציון מחושב בקוד מאותם קריטריונים: ${code.score}/100` : `Score computed from the same criteria: ${code.score}/100`,
-        ...(code.components || []).map(c => `${isHebrew ? c.he : c.en} (${isHebrew ? c.detailHe : c.detailEn}): ${c.points}/${c.max}`),
-        isHebrew ? 'אותה תוכנית תמיד מקבלת אותו ציון' : 'The same plan always gets the same score',
-    ].join('\n') : undefined;
     const codeAgeTitle = code ? [
         isHebrew
             ? `הגיל המוקדם ביותר עם ציון ${code.threshold}+ באותה משיכה חודשית${code.recommendedAge != null ? ` (ציון ${code.recommendedAgeScore})` : ' — לא נמצא בטווח שנבדק'}`
@@ -302,6 +252,7 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
         isHebrew ? 'גיל מומלץ = הגיל המוקדם ביותר שממנו כל הגילאים בטבלה חזקים' : 'Recommended = the earliest age from which every later age in the table is strong',
     ].join('\n') : undefined;
     const [showAllAges, setShowAllAges] = useState(false);
+    const [showScoreCompare, setShowScoreCompare] = useState(false);
     // First age whose computed score is 100 (the table stops there)
     const fullScoreAge = code?.checked?.find(r => r.score >= 100)?.age ?? null;
     // Compact end balance for the age table (full amount in each cell's tooltip)
@@ -464,10 +415,12 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
                                                     {safeT('readinessScore', 'Readiness Score')}
                                                 </h2>
                                                 {code && Number.isFinite(code.score) && (
-                                                    <span
+                                                    <button
+                                                        type="button"
                                                         data-testid="code-readiness-score"
-                                                        title={codeScoreTitle}
-                                                        className={`inline-flex items-baseline gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border ${code.score >= 85
+                                                        onClick={() => setShowScoreCompare(true)}
+                                                        title={isHebrew ? 'לחץ להשוואת הקריטריונים: מחושב מול AI' : 'Click to compare the criteria: computed vs AI'}
+                                                        className={`inline-flex items-baseline gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border cursor-pointer hover:brightness-110 ${code.score >= 85
                                                             ? (isLight ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30')
                                                             : code.score >= 50
                                                                 ? (isLight ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-amber-500/15 text-amber-300 border-amber-500/30')
@@ -476,7 +429,19 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
                                                         {isHebrew ? 'ציון מחושב' : 'Computed score'}
                                                         <bdi className="tabular-nums">{code.score}</bdi>
                                                         <span className="font-normal opacity-75">{isHebrew ? `· AI ${insights.readinessScore}` : `· AI ${insights.readinessScore}`}</span>
-                                                    </span>
+                                                    </button>
+                                                )}
+                                                {showScoreCompare && code && (
+                                                    <ScoreCompareWindow
+                                                        code={code}
+                                                        aiScore={insights.readinessScore}
+                                                        aiStatedScore={insights.aiStatedScore}
+                                                        aiBreakdown={insights.scoreBreakdown}
+                                                        aiAdjustment={insights.scoreAdjustment}
+                                                        isHebrew={isHebrew}
+                                                        isLight={isLight}
+                                                        onClose={() => setShowScoreCompare(false)}
+                                                    />
                                                 )}
                                             </div>
                                             <p className={`text-sm ${textSecondary} leading-relaxed`}>
@@ -502,29 +467,13 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
                                         <h3 className={`font-bold ${textPrimary} text-lg mb-1`}>
                                             {safeT('aiRecommendedAge', 'AI Recommended Retirement Age')}
                                         </h3>
-                                        <div className="flex flex-wrap items-baseline gap-x-2 mb-2">
+                                        <div className="flex flex-wrap items-baseline gap-x-2 mb-1">
                                             <span className="text-3xl font-bold text-blue-500">
                                                 {insights.retirementAgeRecommendation.recommendedAge}
                                             </span>
                                             <span className={`text-sm ${textSecondary}`}>
                                                 ({safeT('current', 'Current Plan')}: {inputs.retirementStartAge})
                                             </span>
-                                            {code && (
-                                                <span
-                                                    data-testid="code-recommended-age"
-                                                    title={codeAgeTitle}
-                                                    className={`text-sm font-semibold ${isLight ? 'text-slate-700' : 'text-gray-200'}`}
-                                                >
-                                                    · {isHebrew ? 'מחושב' : 'Computed'}: <bdi className="tabular-nums">{code.recommendedAge != null ? fmtAge(code.recommendedAge) : (isHebrew ? 'לא נמצא' : 'none')}</bdi>
-                                                </span>
-                                            )}
-                                            {code?.checked?.length > 0 && (
-                                                <span data-testid="code-full-age" className={`text-sm ${textSecondary}`}>
-                                                    · {fullScoreAge != null
-                                                        ? (isHebrew ? <>100 בגיל <bdi className="tabular-nums">{fmtAge(fullScoreAge)}</bdi></> : <>100 at <bdi className="tabular-nums">{fmtAge(fullScoreAge)}</bdi></>)
-                                                        : (isHebrew ? `100 לא מושג עד גיל ${Math.ceil(parseFloat(inputs.retirementEndAge)) - 1}` : `100 not reached by ${Math.ceil(parseFloat(inputs.retirementEndAge)) - 1}`)}
-                                                </span>
-                                            )}
                                         </div>
                                         </div>
                                         {code?.checked?.length > 0 && code.checked[0].endBalance !== undefined && (
@@ -551,6 +500,70 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
                                             />
                                         )}
                                         </div>
+                                        {/* Checks of the age, on their own line so the row beside the title leaves room for the age table */}
+                                        {code && (
+                                        <div className="flex flex-wrap items-baseline gap-x-2 mb-2" data-testid="age-checks-line">
+                                            {code?.aiAgeOutOfPlan && (
+                                                <span
+                                                    data-testid="ai-age-out-of-plan"
+                                                    title={isHebrew
+                                                        ? `הגיל שה-AI המליץ הוא בגיל סוף התכנית (${inputs.retirementEndAge}) או אחריו: לא נשארות שנות פרישה בתכנית. ה-AI קיבל על כך הודעה${code.aiAgeRounds ? ` ${code.aiAgeRounds === 1 ? 'פעם אחת' : `${code.aiAgeRounds} פעמים`}` : ''} ולא תיקן.`
+                                                        : `The AI's age is at or after the plan's end age (${inputs.retirementEndAge}): no retirement years are left in the plan. The AI was told${code.aiAgeRounds ? ` ${code.aiAgeRounds === 1 ? 'once' : `${code.aiAgeRounds} times`}` : ''} and did not revise.`}
+                                                    className={`text-sm font-semibold ${isLight ? 'text-rose-600' : 'text-rose-300'}`}
+                                                >
+                                                    {isHebrew ? 'מחוץ לטווח התכנית' : 'Outside the plan'}
+                                                    {code.aiAgeRounds > 0 && (
+                                                        <span className="font-normal opacity-80"> ({isHebrew ? `נבדק ${code.aiAgeRounds === 1 ? 'פעם אחת' : `${code.aiAgeRounds} פעמים`}` : `checked ${code.aiAgeRounds}×`})</span>
+                                                    )}
+                                                </span>
+                                            )}
+                                            {code?.aiAgeCheck && (
+                                                <span
+                                                    data-testid="ai-age-check"
+                                                    title={isHebrew
+                                                        ? `הציון המחושב בגיל שה-AI המליץ (אותה משיכה חודשית)${Number.isFinite(insights.retirementAgeRecommendation.expectedScore) ? `, מול הציון שה-AI ציפה לו: ${insights.retirementAgeRecommendation.expectedScore}` : ''}. חזק: ${code.threshold}+`
+                                                        : `Computed score at the AI's age (same monthly withdrawal)${Number.isFinite(insights.retirementAgeRecommendation.expectedScore) ? `, vs the score the AI expected: ${insights.retirementAgeRecommendation.expectedScore}` : ''}. Strong: ${code.threshold}+`}
+                                                    className={`text-sm font-semibold ${code.aiAgeCheck.score >= code.threshold
+                                                        ? (isLight ? 'text-emerald-700' : 'text-emerald-300')
+                                                        : (isLight ? 'text-rose-600' : 'text-rose-300')}`}
+                                                >
+                                                    {isHebrew ? 'ציון בגיל זה' : 'Score at this age'}: <bdi className="tabular-nums">{code.aiAgeCheck.score}</bdi>
+                                                    {Number.isFinite(insights.retirementAgeRecommendation.expectedScore) && (
+                                                        <span className="font-normal opacity-80"> ({isHebrew ? 'AI ציפה' : 'AI expected'} <bdi className="tabular-nums">{insights.retirementAgeRecommendation.expectedScore}</bdi>)</span>
+                                                    )}
+                                                </span>
+                                            )}
+                                            {code?.aiFirstAgeCheck && insights.retirementAgeRecommendation.firstAge != null && (
+                                                <span
+                                                    data-testid="ai-age-revised"
+                                                    title={isHebrew
+                                                        ? `ה-AI המליץ קודם על גיל ${insights.retirementAgeRecommendation.firstAge} (${code.aiFirstAgeCheck.outOfPlan ? 'מחוץ לטווח התכנית' : `ציון מחושב ${code.aiFirstAgeCheck.score}`}${Number.isFinite(insights.retirementAgeRecommendation.firstExpectedScore) ? `, הוא ציפה ל-${insights.retirementAgeRecommendation.firstExpectedScore}` : ''}). קיבל את הקריטריונים בגיל שבחר ותיקן.`
+                                                        : `The AI first recommended ${insights.retirementAgeRecommendation.firstAge} (${code.aiFirstAgeCheck.outOfPlan ? 'outside the plan' : `computed score ${code.aiFirstAgeCheck.score}`}${Number.isFinite(insights.retirementAgeRecommendation.firstExpectedScore) ? `, it expected ${insights.retirementAgeRecommendation.firstExpectedScore}` : ''}). It got the criteria at its age and revised.`}
+                                                    className={`text-sm ${textSecondary}`}
+                                                >
+                                                    · {isHebrew ? 'תוקן מ-' : 'revised from '}<bdi className="tabular-nums">{fmtAge(insights.retirementAgeRecommendation.firstAge)}</bdi> ({code.aiFirstAgeCheck.outOfPlan
+                                                        ? (isHebrew ? 'מחוץ לתכנית' : 'outside the plan')
+                                                        : <>{isHebrew ? 'ציון' : 'score'} <bdi className="tabular-nums">{code.aiFirstAgeCheck.score}</bdi></>})
+                                                </span>
+                                            )}
+                                            {code && (
+                                                <span
+                                                    data-testid="code-recommended-age"
+                                                    title={codeAgeTitle}
+                                                    className={`text-sm font-semibold ${isLight ? 'text-slate-700' : 'text-gray-200'}`}
+                                                >
+                                                    {code?.aiAgeCheck || code?.aiAgeOutOfPlan ? '· ' : ''}{isHebrew ? 'מחושב' : 'Computed'}: <bdi className="tabular-nums">{code.recommendedAge != null ? fmtAge(code.recommendedAge) : (isHebrew ? 'לא נמצא' : 'none')}</bdi>
+                                                </span>
+                                            )}
+                                            {code?.checked?.length > 0 && (
+                                                <span data-testid="code-full-age" className={`text-sm ${textSecondary}`}>
+                                                    · {fullScoreAge != null
+                                                        ? (isHebrew ? <>100 בגיל <bdi className="tabular-nums">{fmtAge(fullScoreAge)}</bdi></> : <>100 at <bdi className="tabular-nums">{fmtAge(fullScoreAge)}</bdi></>)
+                                                        : (isHebrew ? `100 לא מושג עד גיל ${Math.ceil(parseFloat(inputs.retirementEndAge)) - 1}` : `100 not reached by ${Math.ceil(parseFloat(inputs.retirementEndAge)) - 1}`)}
+                                                </span>
+                                            )}
+                                        </div>
+                                        )}
                                         <p className={`text-sm ${textSecondary} leading-relaxed`}>
                                             {insights.retirementAgeRecommendation.reasoning}
                                         </p>

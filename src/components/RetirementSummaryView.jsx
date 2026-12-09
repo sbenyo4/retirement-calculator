@@ -40,6 +40,8 @@ import { useSummaryAnalytics } from '../hooks/useSummaryAnalytics';
 import { useDisplayPref } from '../utils/displayPrefs';
 import { ValueViewToggle } from './common/ValueViewToggle';
 import { computeReadinessScore, STRONG_SCORE } from '../utils/readinessScore';
+import { ScoreCompareWindow } from './ScoreCompareWindow';
+import { cleanHebrewDeep } from '../utils/hebrewText';
 import { useBudgetTargetPct } from '../utils/budgetTargetSetting';
 import {
     calculateIncomeAtAge,
@@ -539,7 +541,7 @@ export default function RetirementSummaryView({
     // Account amounts (results may be in today's purchasing power); the computed score always uses these
     accountResults = null,
     language = 'he',
-    aiInsightsData,
+    aiInsightsData: rawAiInsightsData,
     fiscalParameters,
     familyStatus,
     onOpenBudget,
@@ -563,6 +565,8 @@ export default function RetirementSummaryView({
     const { currentUser } = useAuth();
     const isLight = theme === 'light';
     const isHe = language === 'he';
+    // AI text cleaned of stray Arabic letters (e.g. "و" for "ו"), also in results saved earlier
+    const aiInsightsData = useMemo(() => (isHe ? cleanHebrewDeep(rawAiInsightsData) : rawAiInsightsData), [rawAiInsightsData, isHe]);
     const uid = currentUser?.uid;
     const withdrawalTarget = results?.goalSeekBaseWithdrawal;
     const inputs = useMemo(
@@ -951,12 +955,8 @@ export default function RetirementSummaryView({
         }, scoreResults);
     }, [summaryAnalytics.crashSummary, monteCarlo, accountResults, results, inputs, budgetSummary]);
     const codeScoreStatus = codeScore ? (codeScore.score >= STRONG_SCORE ? 'pass' : codeScore.score >= 60 ? 'partial' : 'fail') : null;
-    const codeScoreTitle = codeScore ? [
-        isHe ? `ציון מחושב (קבוע לאותם נתונים): ${codeScore.score}/100` : `Computed score (same data, same score): ${codeScore.score}/100`,
-        ...codeScore.components.map((c) => `${isHe ? c.he : c.en}: ${c.points}/${c.max} (${isHe ? c.detailHe : c.detailEn})`),
-        ...(codeScore.cap < 100 ? [isHe ? `תקרה: ${codeScore.cap}` : `Cap: ${codeScore.cap}`] : []),
-        isHe ? `חזק: ${STRONG_SCORE} ומעלה` : `Strong: ${STRONG_SCORE}+`,
-    ].join('\n') : '';
+    const [showScoreCompare, setShowScoreCompare] = useState(false);
+    const compareTitle = isHe ? 'לחץ להשוואת הקריטריונים: מחושב מול AI' : 'Click to compare the criteria: computed vs AI';
     const aiScoreStatus = aiScore >= 75 ? 'pass' : aiScore >= 50 ? 'partial' : 'fail';
     const crashStatus = crashSummary.survivedCount === crashSummary.totalCount
         ? 'pass'
@@ -1038,10 +1038,24 @@ export default function RetirementSummaryView({
                 </div>
                 <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
                     {codeScore && (
-                        <RetirementStatusBadge status={codeScoreStatus} isLight={isLight} icon={Gauge} title={codeScoreTitle}>
-                            <span data-testid="summary-code-score">{isHe ? 'ציון מחושב:' : 'Computed:'}</span>
-                            <strong dir="ltr" className="tabular-nums">{codeScore.score}/100</strong>
-                        </RetirementStatusBadge>
+                        <button type="button" onClick={() => setShowScoreCompare(true)} className="cursor-pointer hover:brightness-110 print:pointer-events-none" data-testid="summary-code-score-button">
+                            <RetirementStatusBadge status={codeScoreStatus} isLight={isLight} icon={Gauge} title={compareTitle}>
+                                <span data-testid="summary-code-score">{isHe ? 'ציון מחושב:' : 'Computed:'}</span>
+                                <strong dir="ltr" className="tabular-nums">{codeScore.score}/100</strong>
+                            </RetirementStatusBadge>
+                        </button>
+                    )}
+                    {showScoreCompare && codeScore && (
+                        <ScoreCompareWindow
+                            code={codeScore}
+                            aiScore={Number.isFinite(aiScore) ? aiScore : null}
+                            aiStatedScore={aiInsightsData?.aiStatedScore}
+                            aiBreakdown={aiInsightsData?.scoreBreakdown}
+                            aiAdjustment={aiInsightsData?.scoreAdjustment}
+                            isHebrew={isHe}
+                            isLight={isLight}
+                            onClose={() => setShowScoreCompare(false)}
+                        />
                     )}
                     {Number.isFinite(aiScore) && (
                         <RetirementStatusBadge
@@ -2325,6 +2339,9 @@ export default function RetirementSummaryView({
                                             {isHe
                                                 ? `גיל מומלץ AI: ${aiInsightsData.retirementAgeRecommendation.recommendedAge}`
                                                 : `AI age: ${aiInsightsData.retirementAgeRecommendation.recommendedAge}`}
+                                            {aiInsightsData.codeReadiness?.aiAgeCheck && (isHe ? ` (ציון ${aiInsightsData.codeReadiness.aiAgeCheck.score})` : ` (score ${aiInsightsData.codeReadiness.aiAgeCheck.score})`)}
+                                            {aiInsightsData.codeReadiness?.aiAgeOutOfPlan && (isHe ? ' (מחוץ לטווח התכנית)' : ' (outside the plan)')}
+                                            {aiInsightsData.retirementAgeRecommendation?.firstAge != null && aiInsightsData.codeReadiness?.aiFirstAgeCheck && (isHe ? ` · תוקן מ-${aiInsightsData.retirementAgeRecommendation.firstAge}` : ` · revised from ${aiInsightsData.retirementAgeRecommendation.firstAge}`)}
                                             {codeAges && codeAges.recommended != null && (isHe ? ` · מחושב: ${codeAges.recommended}` : ` · computed: ${codeAges.recommended}`)}
                                             {codeAges && (codeAges.full != null
                                                 ? (isHe ? ` · 100 בגיל ${codeAges.full}` : ` · 100 at ${codeAges.full}`)

@@ -35,6 +35,21 @@ export const READINESS_THRESHOLDS = {
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
+/**
+ * The score a points breakdown leads to: round(sum of points / sum of their max × 100) + adjustment (±5), within 0…cap.
+ * Criteria without points or max are left out of both sums. null when nothing was scored.
+ */
+export function scoreFromBreakdown(breakdown, adjustmentPoints = 0, cap = 100) {
+    const rows = (Array.isArray(breakdown) ? breakdown : [])
+        .filter((b) => Number.isFinite(Number(b?.points)) && Number(b?.max) > 0);
+    const max = rows.reduce((s, b) => s + Number(b.max), 0);
+    if (!(max > 0)) return null;
+    const pts = rows.reduce((s, b) => s + Math.max(0, Math.min(Number(b.max), Number(b.points))), 0);
+    const adj = Number.isFinite(Number(adjustmentPoints)) ? Math.max(-5, Math.min(5, Number(adjustmentPoints))) : 0;
+    const limit = Number.isFinite(cap) ? cap : 100;
+    return Math.max(0, Math.min(limit, Math.round((pts / max) * 100 + adj)));
+}
+
 /** Hard ceilings (same rules the AI score is capped by) */
 export function readinessScoreCap(context, results) {
     let cap = 100;
@@ -131,6 +146,32 @@ export function computeReadinessCriteria(inputs, results, budgetData = null) {
 
 const yieldToUi = () => new Promise((r) => setTimeout(r, 0));
 
+/** The computed score of a plan (inputs already with a fixed withdrawal) at one retirement age */
+function scoreRetirementAge(base, age, budgetData) {
+    const candidate = { ...base, retirementStartAge: Math.round(age * 100) / 100 };
+    let candidateResults;
+    try { candidateResults = calculateRetirementProjection(candidate); } catch { return null; }
+    const { score, components, cap } = computeReadinessScore(computeReadinessCriteria(candidate, candidateResults, budgetData), candidateResults);
+    return {
+        age: candidate.retirementStartAge,
+        score,
+        components,
+        cap,
+        endBalance: Math.round(Number(candidateResults?.balanceAtEnd) || 0),
+        ranOutAtAge: candidateResults?.ranOutAtAge ?? null,
+    };
+}
+
+/**
+ * The computed score at any retirement age, with the plan's monthly withdrawal kept fixed (as in the age table):
+ * used to check the age the AI recommends.
+ */
+export function scoreAtRetirementAge(inputs, results, age, budgetData = null) {
+    if (!Number.isFinite(parseFloat(age))) return null;
+    const base = { ...applyResolvedWithdrawalTarget(inputs, results?.goalSeekBaseWithdrawal), targetEndBalance: '' };
+    return scoreRetirementAge(base, parseFloat(age), budgetData);
+}
+
 /**
  * Age table: the plan scored at every retirement age in one-year steps around the current one,
  * from the current age (not earlier) up to the first age with a full score (100), and never past the year
@@ -151,17 +192,7 @@ export async function findRecommendedRetirementAge(inputs, results, budgetData =
     const evaluate = async (age) => {
         await yieldToUi();
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-        const candidate = { ...base, retirementStartAge: Math.round(age * 100) / 100 };
-        let candidateResults;
-        try { candidateResults = calculateRetirementProjection(candidate); } catch { return null; }
-        const { score, components } = computeReadinessScore(computeReadinessCriteria(candidate, candidateResults, budgetData), candidateResults);
-        return {
-            age: candidate.retirementStartAge,
-            score,
-            components,
-            endBalance: Math.round(Number(candidateResults?.balanceAtEnd) || 0),
-            ranOutAtAge: candidateResults?.ranOutAtAge ?? null,
-        };
+        return scoreRetirementAge(base, age, budgetData);
     };
     const minAge = Number.isFinite(currentAge) ? currentAge : startAge;
     const ages = [startAge];
@@ -197,6 +228,91 @@ export async function findRecommendedRetirementAge(inputs, results, budgetData =
         strong: Boolean(best),
         currentScore: current.score,
         currentComponents: current.components,
+        currentCap: current.cap,
         checked: rows.map(({ age, score, endBalance, ranOutAtAge, current: isCurrent }) => ({ age, score, endBalance, ranOutAtAge, current: isCurrent })),
+    };
+}
+
+/** Criterion keys the AI uses in its scoreBreakdown (same as computeReadinessScore's components) */
+export const READINESS_CRITERIA_KEYS = ['crashes', 'monteCarlo', 'withdrawalRate', 'buffer', 'returnMargin', 'budget', 'budgetRatio'];
+
+/**
+ * Lines comparing the AI's points with the computed ones, criterion by criterion (for a tooltip).
+ * @param {Array} components computed components (computeReadinessScore)
+ * @param {Array} aiBreakdown the AI's scoreBreakdown [{ key, points, max, note }]
+ * @param {{ points, reason }|null} aiAdjustment the AI's judgement adjustment
+ */
+export function readinessBreakdownLines(components = [], aiBreakdown = [], aiAdjustment = null, isHebrew = true) {
+    const ai = new Map((Array.isArray(aiBreakdown) ? aiBreakdown : []).filter((b) => b && b.key).map((b) => [b.key, b]));
+    const fmt = (v) => (Number.isFinite(Number(v)) ? String(Math.round(Number(v) * 10) / 10) : '–');
+    const lines = (components || []).map((c) => {
+        const a = ai.get(c.key);
+        const aiPart = a ? ` · AI ${fmt(a.points)}/${fmt(a.max ?? c.max)}${a.note ? ` (${a.note})` : ''}` : (ai.size ? ' · AI –' : '');
+        return `${isHebrew ? c.he : c.en} (${isHebrew ? c.detailHe : c.detailEn}): ${isHebrew ? 'מחושב' : 'computed'} ${fmt(c.points)}/${c.max}${aiPart}`;
+    });
+    // AI criteria the computed score did not have data for
+    for (const [key, a] of ai) {
+        if (!(components || []).some((c) => c.key === key)) lines.push(`${key}: AI ${fmt(a.points)}/${fmt(a.max)}${a.note ? ` (${a.note})` : ''}`);
+    }
+    const adj = Number(aiAdjustment?.points);
+    if (Number.isFinite(adj) && adj !== 0) {
+        lines.push(`${isHebrew ? 'התאמת שיקול דעת של ה-AI' : 'AI judgement adjustment'}: ${adj > 0 ? '+' : ''}${fmt(adj)}${aiAdjustment.reason ? ` — ${aiAdjustment.reason}` : ''}`);
+    }
+    return lines;
+}
+
+/**
+ * The scoring rules in words, from the same constants as computeReadinessScore, so the AI judges by exactly
+ * the criteria the computed score uses (it gets the rules, not the computed results).
+ * @param {number} goalPct the user's spending goal (% of the withdrawal)
+ */
+export function describeReadinessRubric(goalPct = 75) {
+    const T = READINESS_THRESHOLDS;
+    return [
+        `Score = points earned / points available × 100. Each criterion scores linearly between its zero point and its full-points level (a criterion with no data is left out of both sums):`,
+        `  • Crash resilience — 25 pts × (crashes survived / crashes tested)`,
+        `  • Monte Carlo success — 25 pts: 0 at ${T.mcZero}%, full at ${T.mcFull}%`,
+        `  • Gross withdrawal rate — 15 pts: full at ≤ ${T.swrFull}%, 0 at ≥ ${T.swrZero}%`,
+        `  • End-balance buffer — 15 pts: months of desired spending left at the end, full at ${T.bufferMonths} months, 0 at 0`,
+        `  • Return margin of safety (assumed return − break-even return) — 10 pts: full at +${T.returnMargin}%, 0 at ≤ 0`,
+        `  • Budget deficit years — 10 pts: full with none, 0 when ${Math.round(T.deficitYearsZero * 100)}% of the retirement years are in deficit`,
+        `  • Spending goal — 5 pts × (years whose spending is within ${goalPct}% of the withdrawal / all years)`,
+        `Bands: ${STRONG_SCORE}–100 strong · 70–${STRONG_SCORE - 1} good with risks · 50–69 fragile · below 50 high risk.`,
+    ];
+}
+
+/**
+ * The scoring criteria now and after retiring one year later, both with the plan's monthly withdrawal kept fixed
+ * (the end-balance target dropped, as in findRecommendedRetirementAge): how one year of delay moves each criterion.
+ * @returns {{ age, delayedAge, now: object, delayed: object } | null}
+ */
+export function computeOneYearDelayCriteria(inputs, results, budgetData = null) {
+    const startAge = parseFloat(inputs?.retirementStartAge);
+    const endAge = parseFloat(inputs?.retirementEndAge);
+    if (!Number.isFinite(startAge) || !Number.isFinite(endAge) || startAge + 1 >= endAge) return null;
+    const base = { ...applyResolvedWithdrawalTarget(inputs, results?.goalSeekBaseWithdrawal), targetEndBalance: '' };
+    const pick = (candidate) => {
+        const res = calculateRetirementProjection(candidate);
+        const c = computeReadinessCriteria(candidate, res, budgetData);
+        return {
+            crashesSurvived: c.crashSummary ? c.crashSummary.survivedCount : null,
+            crashesTotal: c.crashSummary ? c.crashSummary.totalCount : null,
+            monteCarloPct: c.monteCarlo?.successRatePct ?? null,
+            swrGrossPct: Number.isFinite(c.fireMetrics?.swrGrossPct) ? Math.round(c.fireMetrics.swrGrossPct * 100) / 100 : null,
+            bufferMonths: c.endBalanceMonthsOfSpending,
+            returnMargin: c.fireMetrics?.returnMarginOfSafety ?? null,
+            fundingGap: Math.round(c.fundingGap),
+            ranOut: Boolean(res?.ranOutAtAge) || (Number(res?.balanceAtEnd) || 0) <= 0,
+            deficitYears: c.budgetSummary?.hasData ? c.budgetSummary.deficitYearsCount : null,
+            overGoalYears: c.budgetSummary?.hasData ? c.budgetSummary.ratioOverYearsCount : null,
+            budgetYears: c.budgetSummary?.hasData ? c.budgetSummary.yearsCount : null,
+        };
+    };
+    const delayedAge = Math.round((startAge + 1) * 100) / 100;
+    return {
+        age: startAge,
+        delayedAge,
+        now: pick({ ...base, retirementStartAge: startAge }),
+        delayed: pick({ ...base, retirementStartAge: delayedAge }),
     };
 }
