@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+    budgetInflationRate,
     buildBudgetIncomeByYear,
     comparePlanWithBudget,
     computeCrashResilienceSummary,
@@ -156,9 +157,13 @@ describe('retirementSummary utilities', () => {
     });
 
     it('labels one-sided drivers honestly (0% inflation, less than a year to retirement)', () => {
-        const inputs = { ...sampleInputs, inflationRate: 0, currentAge: 57.5, retirementStartAge: 58 };
+        // The inflation driver belongs to the legacy real-terms model
+        const inputs = { ...sampleInputs, inflationRate: 0, currentAge: 57.5, retirementStartAge: 58, inflationModel: 'real' };
         const base = calculateRetirementProjection(inputs);
         const drivers = computeTopSensitivityDrivers(inputs, base.balanceAtEnd);
+        const nominalInputs = { ...inputs, inflationModel: undefined };
+        const nominalDrivers = computeTopSensitivityDrivers(nominalInputs, calculateRetirementProjection(nominalInputs).balanceAtEnd);
+        expect(nominalDrivers.find((d) => d.id === 'inflation')).toBeUndefined();
         const infl = drivers.find((d) => d.id === 'inflation');
         expect(infl.he).toBe('אינפלציה (+0.5%)');
         expect(infl.upside).toBe(0);
@@ -314,6 +319,32 @@ describe('retirementSummary utilities', () => {
         // Years without a saved total fall back to the items themselves
         const partial = summarizeBudgetData({ ...budgetData, retirementYearTotals: { 2030: 12000 } }, inputs, baseYear, 1);
         expect(partial.yearlyComparison.map(r => r.budgetMonthly)).toEqual([12000, 8000, 8000]);
+    });
+
+    it('with budget inflation on, grows the budget (not the target) each year and keeps today\'s prices beside it', () => {
+        const baseYear = 2030;
+        const inputs = { ...sampleInputs, currentAge: 60, retirementStartAge: 60, retirementEndAge: 62, monthlyNetIncomeDesired: 10000, inflationRate: 2 };
+        const budgetData = {
+            items: [{ id: 'food', amount: 8000, frequency: 'monthly', enabled: true }],
+            retirementYearTotals: { 2030: 12000, 2031: 9000, 2032: 6000 },
+        };
+        const plain = summarizeBudgetData(budgetData, inputs, baseYear, 1);
+        expect(plain.today).toBeNull();
+        expect(plain.inflationRate).toBe(0);
+        const rate = budgetInflationRate(inputs, 'he');
+        expect(rate).toBeCloseTo(0.02);
+        expect(budgetInflationRate({ inflationRate: 0 }, 'he')).toBeCloseTo(0.035); // same default as the budget screen
+        const infl = summarizeBudgetData(budgetData, inputs, baseYear, 1, { inflationRate: rate });
+        const budgets = infl.yearlyComparison.map(r => r.budgetMonthly);
+        expect(budgets[0]).toBeCloseTo(12000, 0);
+        expect(budgets[1]).toBeCloseTo(9000 * 1.02, 0);
+        expect(budgets[2]).toBeCloseTo(6000 * 1.02 ** 2, 0);
+        expect(infl.yearlyComparison.map(r => r.targetMonthly)).toEqual(plain.yearlyComparison.map(r => r.targetMonthly));
+        expect(infl.budgetAvg).toBeGreaterThan(plain.budgetAvg);
+        expect(infl.totalDiff).toBeLessThan(plain.totalDiff);
+        // Today's-prices summary is the same as with the switch off
+        expect(infl.today.budgetAvg).toBe(plain.budgetAvg);
+        expect(infl.today.totalDiff).toBe(plain.totalDiff);
     });
 
     it('FIRE metrics use the budget average as planned spending when a budget exists', () => {

@@ -30,8 +30,12 @@ export function calculateAccumulation({
     variableRatesEnabled,
     lifeEvents,
     startYear,
-    startMonth
+    startMonth,
+    // Nominal model: annual CPI % the tax basis is indexed by each month (real capital-gains tax).
+    // 0 in the legacy real-terms model, where amounts are already in today's money.
+    basisIndexRate = 0
 }) {
+    const basisMonthlyIndex = basisIndexRate > 0 ? Math.pow(1 + basisIndexRate / 100, 1 / 12) - 1 : 0;
     const monthsToRetirement = getMonthsBetweenAges(currentAge, retirementStartAge);
 
     let balance = currentSavings;
@@ -131,6 +135,8 @@ export function calculateAccumulation({
 
     for (let i = 1; i <= monthsToRetirement; i++) {
         currentMonth++;
+        // Real tax: the cost basis rises with the CPI, so only the real gain is taxed
+        if (basisMonthlyIndex) totalPrincipal *= (1 + basisMonthlyIndex);
         const monthlyRate = getMonthlyRateForMonth(currentMonth, startYear, variableRatesEnabled, variableRates, annualReturnRate, startMonth);
         const calendarYear = getCalendarYearForMonth(currentMonth, startYear, startMonth);
         const effectiveAnnualRate = (Math.pow(1 + monthlyRate, 12) - 1) * 100;

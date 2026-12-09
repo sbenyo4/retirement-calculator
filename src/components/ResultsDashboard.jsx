@@ -19,6 +19,10 @@ import { RetirementIncomeCoverageStatus } from './RetirementIncomeCoverageStatus
 import { WITHDRAWAL_STRATEGIES } from '../constants';
 import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange, ClipboardList, GripVertical } from 'lucide-react';
 import { useDraggable } from '../hooks/useDraggable';
+import { canShowPurchasingPower, toPurchasingPower } from '../utils/valueView';
+import { useDisplayPref } from '../utils/displayPrefs';
+import { ValueViewToggle } from './common/ValueViewToggle';
+import { isNominalModel } from '../utils/calculator';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
 const AIInsightsView = React.lazy(() => import('./AIInsightsView'));
@@ -117,10 +121,19 @@ const retirementMarkerPlugin = {
     }
 };
 
-export const ResultsDashboard = React.memo(function ResultsDashboard({ results, inputs, setInputs, t, language, calculationMode, aiResults, simulationResults, aiLoading, aiError, profiles, selectedProfileIds, setSelectedProfileIds, profileResults, showInterestSensitivity, setShowInterestSensitivity, showIncomeSensitivity, setShowIncomeSensitivity, showAgeSensitivity, setShowAgeSensitivity, aiProvider, aiModel, apiKeyOverride, aiInsightsData, setAiInsightsData, fiscalParameters, familyStatus, onUpdateFiscalData, saveGlobalPension, geminiApiKey, onFullWidthChange, activeProfileId, onOpenProfileHistory, onOpenLifeEvents }) {
+export const ResultsDashboard = React.memo(function ResultsDashboard({ results: rawResults, inputs, setInputs, t, language, calculationMode, aiResults, simulationResults, aiLoading, aiError, profiles, selectedProfileIds, setSelectedProfileIds, profileResults, showInterestSensitivity, setShowInterestSensitivity, showIncomeSensitivity, setShowIncomeSensitivity, showAgeSensitivity, setShowAgeSensitivity, aiProvider, aiModel, apiKeyOverride, aiInsightsData, setAiInsightsData, fiscalParameters, familyStatus, onUpdateFiscalData, saveGlobalPension, geminiApiKey, onFullWidthChange, activeProfileId, onOpenProfileHistory, onOpenLifeEvents }) {
     // ALL HOOKS MUST BE AT THE TOP - React rules of hooks
     const { theme } = useTheme();
     const isLight = theme === 'light';
+    // Amounts view (switched next to the inflation field): 'account' = the shekels the account will show
+    // (engine output, default); 'today' = the same money in today's purchasing power (an estimate).
+    // Main results only, not in compare mode.
+    const [valueView] = useDisplayPref('valueView');
+    const purchasingPowerView = valueView === 'today' && canShowPurchasingPower(inputs) && calculationMode !== 'compare';
+    const results = useMemo(
+        () => (purchasingPowerView ? toPurchasingPower(rawResults, inputs) : rawResults),
+        [purchasingPowerView, rawResults, inputs]
+    );
     // State hooks
     const [orderedSelections, setOrderedSelections] = useState([]);
     const [showSensitivityModal, setShowSensitivityModal] = useState(false);
@@ -944,6 +957,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                 <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-7 w-7 border-b-2 border-indigo-400" /></div>}>
                     <RetirementSummaryView
                         inputs={inputs}
+                        valueViewEnabled={calculationMode !== 'compare'}
                         results={results}
                         language={language}
                         aiInsightsData={aiInsightsData}
@@ -1024,6 +1038,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                                 {isAiMode ? 'AI' : 'SIM'}
                                             </span>
                                         )}
+                                        <ValueViewToggle inputs={inputs} language={language} isLight={isLight} />
                                     </div>
                                     <RetirementIncomeCoverageStatus
                                         coverage={activeResults.retirementIncomeCoverage}
@@ -1044,7 +1059,10 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results, 
                                     )}
                                     <div className="flex items-baseline gap-2">
                                         <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('balanceAtEnd')}:</span>
-                                        <span className={`text-2xl font-bold ${planFunded ? (isLight ? 'text-slate-900' : 'text-white') : (isLight ? 'text-red-600' : 'text-red-300')}`}>
+                                        <span
+                                            className={`text-2xl font-bold ${!planFunded ? (isLight ? 'text-red-600' : 'text-red-300') : purchasingPowerView ? (isLight ? 'text-amber-700' : 'text-amber-300') : (isLight ? 'text-slate-900' : 'text-white')}`}
+                                            title={purchasingPowerView ? (language === 'he' ? `בכוח קנייה של היום (אינפלציה ${inputs.inflationRate}%, הערכה). בחשבון: ${formatCurrency(rawResults?.balanceAtEnd)}` : `In today's purchasing power (${inputs.inflationRate}% inflation, estimate). In the account: ${formatCurrency(rawResults?.balanceAtEnd)}`) : undefined}
+                                        >
                                             {formatCurrency(balanceAtEnd)}
                                         </span>
                                     </div>
@@ -2142,7 +2160,8 @@ function RetirementTargetModal({ isOpen, onClose, inputs, results, language, cur
         const required  = Math.round(results?.requiredCapitalAtRetirement || 0);
         const yearsToRet = Math.max(0, parseFloat(inputs?.retirementStartAge) - parseFloat(inputs?.currentAge));
         const inf = parseFloat(inputs?.inflationRate) || 0;
-        const netFallback = Math.round((parseFloat(inputs?.monthlyNetIncomeDesired) || 0) * Math.pow(1 + inf / 100, yearsToRet));
+        // Legacy real model: the target is in today's money, so grow it to retirement; nominal model: it is fixed
+        const netFallback = Math.round((parseFloat(inputs?.monthlyNetIncomeDesired) || 0) * (isNominalModel(inputs) ? 1 : Math.pow(1 + inf / 100, yearsToRet)));
         const net = Math.round(results?.initialNetWithdrawal ?? netFallback);
         const gap  = projected - required;
         const isOk = gap >= 0;
@@ -2315,6 +2334,11 @@ function RetirementTargetModal({ isOpen, onClose, inputs, results, language, cur
                             <p className={`text-[10px] mt-3 ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>
                                 {(() => {
                                     const inf = parseFloat(inputs?.inflationRate) || 0;
+                                    if (inf > 0 && isNominalModel(inputs)) {
+                                        return isHe
+                                            ? `* משיכה חודשית נטו: ${currency}${net.toLocaleString()} · ${results?.valueView === 'today' ? `כוח קנייה של היום (אינפלציה ${inf}%, הערכה)` : 'הסכומים שיופיעו בחשבון'}`
+                                            : `* Net monthly withdrawal: ${currency}${net.toLocaleString()}/mo · ${results?.valueView === 'today' ? `today's purchasing power (${inf}% inflation, estimate)` : 'amounts as they will show in the account'}`;
+                                    }
                                     if (inf > 0) {
                                         return isHe
                                             ? `* משיכה חודשית נטו: ${currency}${net.toLocaleString()} · ערכים ריאליים (כוח קנייה של היום, מנוכה אינפלציה ${inf}%)`

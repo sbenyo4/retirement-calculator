@@ -25,7 +25,18 @@ const PASSTHROUGH_INPUT_KEYS = new Set([
     'additionalYearlyIncome', 'yearlyIncomeOverrides', 'yearlyIncomeOverridesParked', 'capeRatio', 'scenarioEnabled', 'scenario',
     'pensionIncomeSources', 'includePensionInProjection', 'familyStatus', 'pensionInterestRate',
     'pensionOfficialRetirementAge', 'pensionForm161d', 'manualAge', 'birthdate', 'fiscalParameters',
+    'inflationModel',
 ]);
+
+/**
+ * Inflation model.
+ * - 'nominal' (default): amounts are the shekels in the account. Returns are used as entered, withdrawals,
+ *   deposits, extra income and events are fixed as entered; the CPI only indexes the tax basis (real
+ *   capital-gains tax) and CPI-linked pension income.
+ * - 'real' (legacy): everything in today's purchasing power. Returns are deflated by the CPI and every
+ *   amount is implicitly CPI-indexed.
+ */
+export const isNominalModel = (inputs) => inputs?.inflationModel !== 'real';
 
 /**
  * Calculates the future value and required capital for retirement.
@@ -70,10 +81,16 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
     // Pension lump sums (capital / provident / study funds, Form 161d commutation from the pension fund)
     // enter the portfolio as one-time income when pension sources are included in the projection.
     // The monthly annuities are handled separately in decumulation (buildProjectedPensionSchedule).
+    const nominalModel = isNominalModel(parsedInputs);
+    const cpiRate = parseFloat(parsedInputs.inflationRate) || 0;
     if (parsedInputs.includePensionInProjection) {
         const lumpSumNow = new Date();
         const currentAgeForLumpSums = parseFloat(parsedInputs.currentAge) || 0;
+        const planEndAge = parseFloat(parsedInputs.retirementEndAge);
         buildProjectedPensionLumpSums(parsedInputs).forEach((lump) => {
+            // Money paid from the end age on (e.g. manager's insurance at 65, pension at 67) funds the years
+            // after the plan, not the plan itself: it never enters the projected portfolio.
+            if (Number.isFinite(planEndAge) && lump.age >= planEndAge) return;
             const monthsFromNow = getMonthsBetweenAges(currentAgeForLumpSums, lump.age);
             // Lump sums dated in the past are assumed to be part of current savings already
             if (monthsFromNow === null || monthsFromNow < 0) return;
@@ -81,7 +98,8 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
             parsedInputs.lifeEvents.push({
                 id: `pension_lump_${lump.id}`,
                 type: EVENT_TYPES.ONE_TIME_INCOME,
-                amount: lump.amount,
+                // Lump sums are in today's money; in the nominal model they grow with the CPI until paid
+                amount: nominalModel && cpiRate > 0 ? lump.amount * Math.pow(1 + cpiRate / 100, monthsFromNow / 12) : lump.amount,
                 startDate: { year: date.getFullYear(), month: date.getMonth() + 1 },
                 enabled: true,
                 isPensionLumpSum: true,
@@ -102,11 +120,14 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         inflationRate = 0
     } = parsedInputs;
 
-    // Adjust all return rates for inflation using the exact Fisher real-return formula.
-    // Spending inputs stay in today's purchasing power; inflation is reflected by lowering returns.
-    const toRealAnnualRate = (nominalRate, inflation) => (
-        ((1 + (nominalRate || 0) / 100) / (1 + (inflation || 0) / 100) - 1) * 100
+    // Legacy real model: deflate all return rates with the exact Fisher formula (spending stays in today's
+    // purchasing power). Nominal model: returns are used as entered — the 'real*' names below then hold them
+    // unchanged, and inflation only indexes the tax basis (basisIndexRate).
+    const toRealAnnualRate = (nominalRate, inflation) => (nominalModel
+        ? (nominalRate || 0)
+        : ((1 + (nominalRate || 0) / 100) / (1 + (inflation || 0) / 100) - 1) * 100
     );
+    const basisIndexRate = nominalModel ? Math.max(0, inflationRate || 0) : 0;
     const realReturnRate = toRealAnnualRate(annualReturnRate, inflationRate);
     const realBucketSafeRate = toRealAnnualRate(parsedInputs.bucketSafeRate || 0, inflationRate);
     const realBucketSurplusRate = toRealAnnualRate(parsedInputs.bucketSurplusRate || 0, inflationRate);
@@ -149,9 +170,10 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         parsedInputs.bucketSurplusRate
     );
 
-    const realVariableRates = inflationRate ? adjustVariableRates(variableRatesWithScenario) : variableRatesWithScenario;
-    const realSafeVariableRates = inflationRate ? adjustVariableRates(safeVariableRatesWithScenario) : safeVariableRatesWithScenario;
-    const realSurplusVariableRates = inflationRate ? adjustVariableRates(surplusVariableRatesWithScenario) : surplusVariableRatesWithScenario;
+    const deflateRates = inflationRate && !nominalModel;
+    const realVariableRates = deflateRates ? adjustVariableRates(variableRatesWithScenario) : variableRatesWithScenario;
+    const realSafeVariableRates = deflateRates ? adjustVariableRates(safeVariableRatesWithScenario) : safeVariableRatesWithScenario;
+    const realSurplusVariableRates = deflateRates ? adjustVariableRates(surplusVariableRatesWithScenario) : surplusVariableRatesWithScenario;
 
     const now = new Date();
     const startYear = now.getFullYear();
@@ -169,7 +191,8 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         variableRatesEnabled: effectiveVariableRatesEnabled,
         lifeEvents: parsedInputs.lifeEvents,
         startYear,
-        startMonth
+        startMonth,
+        basisIndexRate
     });
 
     const { balanceAtRetirement, totalPrincipal, taxExemptBalanceAtRetirement = 0, history: accumHistory, lastMonthIndex } = accumResult;
@@ -228,7 +251,10 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         taxRateDecimal: effectiveTaxRateDecimal,
         safeTaxRateDecimal,
         safeTaxMode,
-        inflationRate,
+        // The legacy model emulates nominal Safe-Bucket tax by eroding the basis with inflation; the nominal
+        // model taxes nominally by itself and indexes the real basis instead (basisIndexRate)
+        inflationRate: nominalModel ? 0 : inflationRate,
+        basisIndexRate,
         startYear,
         startMonth,
         parameters: inputs.fiscalParameters || null // Pass dynamic parameters

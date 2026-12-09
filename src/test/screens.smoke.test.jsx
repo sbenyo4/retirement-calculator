@@ -86,6 +86,55 @@ async function renderSettled(element) {
 afterEach(() => cleanup());
 
 describe('screens render without errors', () => {
+    it('ResultsDashboard: purchasing-power button in the results header switches the amounts', async () => {
+        const { ResultsDashboard } = await import('../components/ResultsDashboard');
+        const { fireEvent } = await import('@testing-library/react');
+        const { setDisplayPref, getDisplayPref } = await import('../utils/displayPrefs');
+        const { toPurchasingPower } = await import('../utils/valueView');
+        setDisplayPref('valueView', 'account');
+        const inflInputs = { ...inputs, inflationRate: 2 };
+        const inflResults = calculateRetirementProjection(inflInputs);
+        const props = {
+            results: inflResults, inputs: inflInputs, setInputs: noop, t, language, calculationMode: 'math',
+            profiles: [], selectedProfileIds: [], setSelectedProfileIds: noop, profileResults: [],
+            setShowInterestSensitivity: noop, setShowIncomeSensitivity: noop, setShowAgeSensitivity: noop,
+        };
+        await renderSettled(<ResultsDashboard {...props} />);
+        expect(screen.queryByRole('radio', { name: 'כוח קנייה' })).toBeNull(); // not in the tab bar
+        const endAmount = () => Number(screen.getByText(`${t('balanceAtEnd')}:`).nextElementSibling.textContent.replace(/\D/g, ''));
+        const inAccount = endAmount();
+        expect(inAccount).toBe(Math.round(inflResults.balanceAtEnd));
+        const btn = screen.getByTestId('value-view-toggle');
+        expect(btn).toHaveAttribute('aria-pressed', 'false');
+        await act(async () => { fireEvent.click(btn); });
+        expect(getDisplayPref('valueView')).toBe('today');
+        expect(localStorage.setItem).toHaveBeenCalledWith('rc.valueView', 'today'); // remembered (storage is mocked here)
+        expect(screen.getByTestId('value-view-toggle')).toHaveAttribute('aria-pressed', 'true');
+        expect(endAmount()).toBe(Math.round(toPurchasingPower(inflResults, inflInputs).balanceAtEnd));
+        expect(endAmount()).toBeLessThan(inAccount);
+        await act(async () => { fireEvent.click(screen.getByTestId('value-view-toggle')); });
+        expect(endAmount()).toBe(inAccount);
+        cleanup();
+        // No inflation: no button
+        await renderSettled(<ResultsDashboard {...props} inputs={inputs} results={results} />);
+        expect(screen.queryByTestId('value-view-toggle')).toBeNull();
+    });
+
+    it('RetirementSummaryView: purchasing-power button in the header (hidden in compare mode)', async () => {
+        const { default: RetirementSummaryView } = await import('../components/RetirementSummaryView');
+        const { fireEvent } = await import('@testing-library/react');
+        const { setDisplayPref, getDisplayPref } = await import('../utils/displayPrefs');
+        setDisplayPref('valueView', 'account');
+        const inflInputs = { ...inputs, inflationRate: 2 };
+        await renderSettled(<RetirementSummaryView inputs={inflInputs} results={calculateRetirementProjection(inflInputs)} language={language} t={t} />);
+        await act(async () => { fireEvent.click(screen.getByTestId('value-view-toggle')); });
+        expect(getDisplayPref('valueView')).toBe('today');
+        setDisplayPref('valueView', 'account');
+        cleanup();
+        await renderSettled(<RetirementSummaryView inputs={inflInputs} results={calculateRetirementProjection(inflInputs)} language={language} t={t} valueViewEnabled={false} />);
+        expect(screen.queryByTestId('value-view-toggle')).toBeNull();
+    }, 30000);
+
     it('ResultsDashboard — every tab (results, insights, budget, summary)', async () => {
         const { ResultsDashboard } = await import('../components/ResultsDashboard');
         await renderSettled(

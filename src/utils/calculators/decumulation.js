@@ -20,8 +20,12 @@ export function calculateDecumulation({
     safeTaxMode = 'real',
     inflationRate = 0,
     startYear,
-    startMonth
+    startMonth,
+    // Nominal model: annual CPI %. The cost basis is indexed by it each month (real capital-gains tax),
+    // and CPI-linked pension income grows with it. 0 in the legacy real-terms model.
+    basisIndexRate = 0
 }) {
+    const basisMonthlyIndex = basisIndexRate > 0 ? Math.pow(1 + basisIndexRate / 100, 1 / 12) - 1 : 0;
     const effectiveSafeTaxRateDecimal = safeTaxRateDecimal !== null && safeTaxRateDecimal !== undefined
         ? safeTaxRateDecimal
         : taxRateDecimal;
@@ -82,6 +86,10 @@ export function calculateDecumulation({
     if (inputs.includePensionInProjection) {
         const schedule = buildProjectedPensionSchedule(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement);
         pensionByMonth = schedule.byMonth;
+        // Pension amounts are in today's money and CPI-linked: in the nominal model they grow with the CPI
+        if (basisMonthlyIndex && Array.isArray(pensionByMonth)) {
+            pensionByMonth = pensionByMonth.map((amt, m) => (amt ? amt * Math.pow(1 + basisMonthlyIndex, startMonthIndex + m) : amt));
+        }
         Object.entries(schedule.byYear).forEach(([yr, amt]) => {
             const y = parseInt(yr, 10);
             if (y > 0 && amt > 0) {
@@ -295,6 +303,15 @@ export function calculateDecumulation({
 
     for (let i = 1; i <= monthsInRetirement; i++) {
         currentMonth++;
+        // Nominal model, real tax: the cost basis rises with the CPI each month. A Safe Bucket taxed
+        // nominally (unindexed shekel deposits) keeps its nominal basis, so only its real basis is indexed.
+        if (basisMonthlyIndex) {
+            const f = 1 + basisMonthlyIndex;
+            currentPrincipal *= f;
+            safePrincipal *= f;
+            surplusPrincipal *= f;
+            if (safeTaxMode !== 'nominal') safeNominalPrincipal *= f;
+        }
         const calYear = getCalendarYearForMonth(currentMonth, startYear, startMonth);
         const targetMonthlyIncome = getTargetIncomeForYear(calYear);
         if (Math.abs(targetMonthlyIncome - previousTargetMonthlyIncome) > 0.001 && previousTargetMonthlyIncome > 0) {

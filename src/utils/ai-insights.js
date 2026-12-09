@@ -50,8 +50,10 @@ import {
     computeFireAndSafetyMetrics,
     computeMonteCarloSuccessSummary,
     computeOneMoreYearAnalysis,
+    budgetInflationRate,
     summarizeBudgetData,
 } from './retirementSummary';
+import { getDisplayPref } from './displayPrefs';
 
 /**
  * Computes the same stress-test, Monte Carlo, pension floor, bucket health, budget,
@@ -79,7 +81,9 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
     }
     try {
         if (budgetData) {
-            budgetSummary = summarizeBudgetData(budgetData, inputs);
+            // Same view as the summary screen: budget grown by inflation when the budget inflation switch is on
+            budgetSummary = summarizeBudgetData(budgetData, inputs, undefined, undefined,
+                getDisplayPref('budgetInflation') ? { inflationRate: budgetInflationRate(inputs) } : {});
         }
     } catch (err) {
         logger.warn('AI readiness budget summary skipped:', err);

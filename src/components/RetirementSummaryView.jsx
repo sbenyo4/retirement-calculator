@@ -37,6 +37,8 @@ import { applyResolvedWithdrawalTarget } from '../utils/calculators/goalSeek.js'
 import { getProjectedYear } from '../utils/dateUtils';
 import { computeEndBalanceRange, resolveEndBalanceRangeMode, getDisplayedRangeMin } from '../utils/endBalanceRange';
 import { useSummaryAnalytics } from '../hooks/useSummaryAnalytics';
+import { useDisplayPref } from '../utils/displayPrefs';
+import { ValueViewToggle } from './common/ValueViewToggle';
 import {
     calculateIncomeAtAge,
     calculateRetirementIncomeSummary,
@@ -46,6 +48,7 @@ import {
     computeBucketHealthSummary,
     computeFireAndSafetyMetrics,
     computeTopSensitivityDrivers,
+    budgetInflationRate,
     summarizeBudgetData,
     summarizeChecklistData,
     summarizeLifeEvents,
@@ -423,7 +426,7 @@ function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtS
 /**
  * Compact year-by-year paired bar chart comparing Budget vs Variable Target across retirement years.
  */
-function BudgetVsTargetBars({ yearlyComparison, isLight, isHe, fmt, compact }) {
+function BudgetVsTargetBars({ yearlyComparison, todayByYear, isLight, isHe, fmt, compact }) {
     if (!Array.isArray(yearlyComparison) || yearlyComparison.length === 0) return null;
     // Cap displayed bars to 14 evenly spaced if long retirement
     const rows = yearlyComparison.length <= 14
@@ -439,10 +442,12 @@ function BudgetVsTargetBars({ yearlyComparison, isLight, isHe, fmt, compact }) {
                     const bH = Math.max(6, Math.round((r.budgetMonthly / maxVal) * 100));
                     const tH = Math.max(6, Math.round((r.targetMonthly / maxVal) * 100));
                     const isDeficit = r.diff < 0;
+                    const todayRow = todayByYear?.get(r.year);
+                    const todayNote = todayRow ? (isHe ? ` (במחירי היום ${fmt(todayRow.budgetMonthly)})` : ` (today's prices ${fmt(todayRow.budgetMonthly)})`) : '';
                     const tip = isHe
-                        ? `${r.year} · ${r.months === 1 ? 'חודש פרישה אחד' : `${r.months} חודשי פרישה`}: תקציב ${fmt(r.budgetMonthly)} מול יעד ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})${r.cumulativeDiff != null ? `
+                        ? `${r.year} · ${r.months === 1 ? 'חודש פרישה אחד' : `${r.months} חודשי פרישה`}: תקציב ${fmt(r.budgetMonthly)}${todayNote} מול יעד ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})${r.cumulativeDiff != null ? `
 מצטבר עד סוף השנה: ${r.cumulativeDiff >= 0 ? '+' : ''}${fmt(r.cumulativeDiff)}` : ''}`
-                        : `${r.year} · ${r.months} retirement ${r.months === 1 ? 'month' : 'months'}: Budget ${fmt(r.budgetMonthly)} vs Target ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})${r.cumulativeDiff != null ? `
+                        : `${r.year} · ${r.months} retirement ${r.months === 1 ? 'month' : 'months'}: Budget ${fmt(r.budgetMonthly)}${todayNote} vs Target ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})${r.cumulativeDiff != null ? `
 Cumulative by year end: ${r.cumulativeDiff >= 0 ? '+' : ''}${fmt(r.cumulativeDiff)}` : ''}`;
                     return (
                         <div key={r.year} className="flex-1 flex flex-col items-center gap-1 h-full justify-end min-w-0" title={tip}>
@@ -539,6 +544,7 @@ export default function RetirementSummaryView({
     activeProfileId,
     onOpenProfileHistory,
     onOpenLifeEvents,
+    valueViewEnabled = true,
 }) {
     const { theme } = useTheme();
     const { currentUser } = useAuth();
@@ -677,19 +683,32 @@ export default function RetirementSummaryView({
     const effTaxPct = bridgeStats.effTaxPct;
 
     // Budget & variable income summary across retirement years
+    // Budget inflation switch (budget screen, shared): when on, budget amounts grow with inflation to each year —
+    // the leading figures — and today's-prices figures are shown beside them. The target (withdrawal) stays fixed.
+    const [budgetInflationOn] = useDisplayPref('budgetInflation');
     const budgetSummary = useMemo(
-        () => summarizeBudgetData(budgetRaw, inputs),
-        [budgetRaw, inputs]
+        () => summarizeBudgetData(budgetRaw, inputs, undefined, undefined,
+            budgetInflationOn ? { inflationRate: budgetInflationRate(inputs, language) } : {}),
+        [budgetRaw, inputs, budgetInflationOn, language]
     );
+    const budgetToday = budgetSummary.today?.hasData ? budgetSummary.today : null;
+    const budgetTodayByYear = useMemo(
+        () => (budgetToday ? new Map(budgetToday.yearlyComparison.map((r) => [r.year, r])) : null),
+        [budgetToday]
+    );
+    const budgetInflationPct = budgetToday ? +(budgetSummary.inflationRate * 100).toFixed(1) : 0;
     // Year-by-year: what the budget leaves over vs the target, and the running total (nominal, no returns)
     const budgetSavingsTooltip = budgetSummary.hasData && budgetSummary.yearlyComparison.length > 0
         ? [
             isHe ? 'חיסכון מול היעד לפי שנה (ללא תשואה):' : 'Savings vs target by year (no returns):',
+            ...(budgetToday ? [isHe ? `תקציב עם אינפלציה ${budgetInflationPct}% לשנה (המספר בסוגריים: במחירי היום)` : `Budget with ${budgetInflationPct}% yearly inflation (in brackets: today's prices)`] : []),
             ...budgetSummary.yearlyComparison.map((r) => {
                 const sign = (v) => `${v >= 0 ? '+' : '−'}${fmt(Math.abs(v))}`;
+                const t = budgetTodayByYear?.get(r.year);
+                const todayPart = t ? ` (${sign(t.cumulativeDiff)})` : '';
                 return isHe
-                    ? `${r.year}: ${sign(r.yearDiff)} · מצטבר ${sign(r.cumulativeDiff)}`
-                    : `${r.year}: ${sign(r.yearDiff)} · cumulative ${sign(r.cumulativeDiff)}`;
+                    ? `${r.year}: ${sign(r.yearDiff)} · מצטבר ${sign(r.cumulativeDiff)}${todayPart}`
+                    : `${r.year}: ${sign(r.yearDiff)} · cumulative ${sign(r.cumulativeDiff)}${todayPart}`;
             }),
             ...(budgetSummary.deficitYearsCount > 0 && budgetSummary.worstYear
                 ? [isHe
@@ -914,6 +933,9 @@ export default function RetirementSummaryView({
                             <strong dir="ltr" className="tabular-nums">{aiScore}/100</strong>
                         </RetirementStatusBadge>
                     )}
+                    {valueViewEnabled && (
+                        <ValueViewToggle inputs={configuredInputs} language={language} isLight={isLight} variant="pill" />
+                    )}
                     <button
                         type="button"
                         onClick={() => window.print()}
@@ -1043,11 +1065,21 @@ export default function RetirementSummaryView({
                         </span>
                         <Wallet size={15} className={isLight ? 'text-emerald-600' : 'text-emerald-400'} />
                     </div>
-                    <div className={`text-2xl font-extrabold tabular-nums mt-0.5 ${textPrimary}`}>
+                    <div
+                        className={`text-2xl font-extrabold tabular-nums mt-0.5 whitespace-nowrap overflow-hidden text-ellipsis ${textPrimary}`}
+                        title={budgetToday ? (isHe
+                            ? `ממוצע חודשי בפרישה עם אינפלציה ${budgetInflationPct}% לשנה: ${fmt(budgetSummary.budgetAvg)} (${budgetSummary.pctOfTarget ?? '–'}% מהיעד)\nבמחירי היום: ${fmt(budgetToday.budgetAvg)} (${budgetToday.pctOfTarget ?? '–'}% מהיעד)`
+                            : `Avg monthly in retirement with ${budgetInflationPct}% inflation: ${fmt(budgetSummary.budgetAvg)} (${budgetSummary.pctOfTarget ?? '–'}% of target)\nToday's prices: ${fmt(budgetToday.budgetAvg)} (${budgetToday.pctOfTarget ?? '–'}% of target)`) : undefined}
+                    >
                         {budgetSummary.hasData ? fmt(budgetSummary.budgetAvg) : fmt(budgetSummary.targetAvg || desiredMonthly)}
                         {budgetSummary.hasData && budgetSummary.pctOfTarget != null && (
                             <span className={`text-xs font-semibold ms-1.5 ${textMuted}`}>
                                 ({isHe ? `${budgetSummary.pctOfTarget}% מהיעד` : `${budgetSummary.pctOfTarget}% of target`})
+                            </span>
+                        )}
+                        {budgetToday && (
+                            <span className={`text-xs font-semibold ms-1.5 ${textMuted}`}>
+                                {isHe ? `היום ${fmtShort(budgetToday.budgetAvg)}` : `today ${fmtShort(budgetToday.budgetAvg)}`}
                             </span>
                         )}
                     </div>
@@ -1450,6 +1482,7 @@ export default function RetirementSummaryView({
                         ) : budgetSummary.hasData ? (
                             <BudgetVsTargetBars
                                 yearlyComparison={budgetSummary.yearlyComparison}
+                                todayByYear={budgetTodayByYear}
                                 isLight={isLight}
                                 isHe={isHe}
                                 fmt={fmt}
@@ -1474,6 +1507,11 @@ export default function RetirementSummaryView({
                                     {budgetSummary.deficitYearsCount > 0
                                         ? (isHe ? `חריגה ב-${budgetSummary.deficitYearsCount} ש׳ · סה״כ ${fmtSignedShort(budgetSummary.totalDiff)}` : `${budgetSummary.deficitYearsCount}y deficit · total ${fmtSignedShort(budgetSummary.totalDiff)}`)
                                         : (isHe ? `חיסכון כולל ${fmtSignedShort(budgetSummary.totalDiff)}` : `Total savings ${fmtSignedShort(budgetSummary.totalDiff)}`)}
+                                    {budgetToday && (
+                                        <span className="font-normal opacity-75">
+                                            {isHe ? ` (היום ${fmtSignedShort(budgetToday.totalDiff)})` : ` (today ${fmtSignedShort(budgetToday.totalDiff)})`}
+                                        </span>
+                                    )}
                                 </span>
                             )}
                         </div>

@@ -27,6 +27,7 @@ import { useDelayedFlag } from '../hooks/useDelayedFlag';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { getProjectedAgeDate, getProjectedYear } from '../utils/dateUtils';
 import { getRetirementMonthsByYear } from '../utils/retirementSummary';
+import { useDisplayPref } from '../utils/displayPrefs';
 
 const SAVE_DEBOUNCE_MS = 1000;
 const DEFAULT_TRIP_PLAN_SORT = { key: 'createdAt', dir: 'desc' };
@@ -2579,7 +2580,8 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
 
     const [items, setItems] = useState(() => DEFAULT_ITEMS.map(normalizeBudgetItem));
     const [householdSize, setHouseholdSize] = useState(2);
-    const [showInflation, setShowInflation] = useState(false);
+    // Shared + saved: also grows the budget by inflation in the summary screen
+    const [showInflation, setShowInflation] = useDisplayPref('budgetInflation');
 
     // Effective annual inflation rate: use inputs if set, else country default
     const inflationRate = inputs.inflationRate > 0

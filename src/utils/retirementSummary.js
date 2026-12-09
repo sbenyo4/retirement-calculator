@@ -1,4 +1,4 @@
-import { calculateRetirementProjection } from './calculator';
+import { calculateRetirementProjection, isNominalModel } from './calculator';
 import { HISTORICAL_CRASH_PRESETS } from './scenarioUtils';
 import { getRetirementStartYear, buildCrashScenario } from './safeBucketRecommendation';
 import { toMonthly, effectiveIsFixed, isBudgetItemPaused } from '../components/budget/budgetUtils';
@@ -233,7 +233,9 @@ export function computeTopSensitivityDrivers(inputs, baselineEndBalance) {
 
     // 4. Inflation (±0.5%). Inflation is not lowered below 0, so at 0% (returns entered in real
     // terms) only the +0.5% side exists — the label says so instead of showing a "+0" side.
-    {
+    // Legacy real model only: in the nominal model the account amount barely depends on inflation
+    // (it only indexes the tax basis), so an inflation bar there would mislead.
+    if (!isNominalModel(inputs)) {
         const lower = Math.max(0, infRate - 0.5);
         const lowerBy = Math.round((infRate - lower) * 100) / 100;
         const up = lowerBy > 0 ? evalEnd({ inflationRate: lower }) - baselineEndBalance : 0;
@@ -846,7 +848,29 @@ export function comparePlanWithBudget(inputs, budgetPlan) {
     }
 }
 
-export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, baseYear = new Date().getFullYear(), baseMonth = new Date().getMonth() + 1) {
+/**
+ * Annual rate the budget screen projects expenses with: the plan's inflation, or a country default when none
+ * is set (same rule as the budget screen). Decimal (0.025 = 2.5%).
+ */
+export function budgetInflationRate(inputs, language = 'he') {
+    const r = parseFloat(inputs?.inflationRate) || 0;
+    return r > 0 ? r / 100 : (language === 'he' ? 0.035 : 0.025);
+}
+
+/**
+ * Budget vs target per retirement year. With options.inflationRate (decimal) > 0, budget amounts (entered in
+ * today's prices) are grown by that rate to each year — the leading figures — and the same summary in
+ * today's prices is attached as `today`. The target (withdrawal) is never inflated: it is fixed as entered.
+ */
+export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, baseYear = new Date().getFullYear(), baseMonth = new Date().getMonth() + 1, options = {}) {
+    const rate = options?.inflationRate > 0 ? options.inflationRate : 0;
+    const main = summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, rate);
+    main.inflationRate = rate;
+    main.today = rate > 0 ? summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, 0) : null;
+    return main;
+}
+
+function summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, inflationRate) {
     const isInputsObj = desiredMonthlyOrInputs && typeof desiredMonthlyOrInputs === 'object';
     const inputs = isInputsObj ? desiredMonthlyOrInputs : null;
     const baseTarget = isInputsObj
@@ -892,9 +916,10 @@ export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, base
         const targetAmount = Number.isFinite(ovVal) && ovVal > 0 ? ovVal : baseTarget;
         const resolvedY = active.length > 0 ? resolveBudgetItemsForYear(items, yearAmounts, y, baseYear) : [];
         const savedTotal = savedYearTotals ? parseFloat(savedYearTotals[y]) : NaN;
-        const budgetAmount = active.length > 0 && Number.isFinite(savedTotal)
+        // Expenses are entered in today's prices; with inflation on they grow to each year's prices
+        const budgetAmount = (active.length > 0 && Number.isFinite(savedTotal)
             ? savedTotal
-            : sumResolvedMonthly(resolvedY).total;
+            : sumResolvedMonthly(resolvedY).total) * Math.pow(1 + inflationRate, Math.max(0, y - baseYear));
         const targetMonthly = Math.round(targetAmount);
         const budgetMonthly = Math.round(budgetAmount);
         monthsCount += months;

@@ -32,6 +32,24 @@ describe('pension lump sums in the main projection (includePensionInProjection)'
         expect(withLump.balanceAtRetirement).toBeCloseTo(1200000, 6);
     });
 
+    it('keeps money paid from the end age on (manager\'s insurance at the end age, pension at 67) out of the plan', () => {
+        const plan = { ...base, retirementEndAge: 65, inflationRate: 2 };
+        const none = calculateRetirementProjection(plan);
+        const sources = [
+            capitalSource(65, 300000),
+            { ...capitalSource(67, 300000), id: 'cap67' },
+            { id: 'mi', type: 'pension', amount: 5000, startAge: 65, endAge: null, isTaxable: true, enabled: true },
+            { id: 'p', type: 'pension', amount: 6000, startAge: 67, endAge: null, isTaxable: true, enabled: true },
+            { id: 'ni', type: 'nationalInsurance', amount: 2500, startAge: 67, endAge: null, enabled: true },
+        ];
+        const withAfter = calculateRetirementProjection({
+            ...plan, pensionIncomeSources: sources, includePensionInProjection: true,
+            pensionForm161d: { commutationAmount: 150000, pastExemptSeverance: 0, commutationSource: 'pension' },
+        });
+        expect(withAfter.balanceAtEnd).toBeCloseTo(none.balanceAtEnd, 6);
+        expect(withAfter.balanceAtRetirement).toBeCloseTo(none.balanceAtRetirement, 6);
+    });
+
     it('ignores lump sums dated in the past and disabled sources', () => {
         const past = calculateRetirementProjection({ ...base, pensionIncomeSources: [capitalSource(45)], includePensionInProjection: true });
         const disabled = calculateRetirementProjection({ ...base, pensionIncomeSources: [{ ...capitalSource(60), enabled: false }], includePensionInProjection: true });

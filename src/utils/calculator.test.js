@@ -355,8 +355,10 @@ describe('calculateRetirementProjection', () => {
             const rates = {};
             for (let y = thisYear; y <= thisYear + 30; y++) rates[y] = 7;
 
+            // Legacy real-terms model: returns (incl. per-year rates) are deflated by the CPI
             const result = calculateRetirementProjection({
                 ...baseInputs,
+                inflationModel: 'real',
                 annualReturnRate: 7,
                 inflationRate: 2,
                 variableRatesEnabled: true,
@@ -366,6 +368,7 @@ describe('calculateRetirementProjection', () => {
             // Exact real return: (1.07 / 1.02) - 1 = 4.90196%.
             const fixedRealResult = calculateRetirementProjection({
                 ...baseInputs,
+                inflationModel: 'real',
                 annualReturnRate: ((1.07 / 1.02) - 1) * 100
             });
 
