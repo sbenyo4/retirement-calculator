@@ -39,6 +39,8 @@ import { computeEndBalanceRange, resolveEndBalanceRangeMode, getDisplayedRangeMi
 import { useSummaryAnalytics } from '../hooks/useSummaryAnalytics';
 import { useDisplayPref } from '../utils/displayPrefs';
 import { ValueViewToggle } from './common/ValueViewToggle';
+import { computeReadinessScore, STRONG_SCORE } from '../utils/readinessScore';
+import { useBudgetTargetPct } from '../utils/budgetTargetSetting';
 import {
     calculateIncomeAtAge,
     calculateRetirementIncomeSummary,
@@ -427,7 +429,7 @@ function CapitalTrajectoryChart({ history, retStartAge, isLight, isHe, fmt, fmtS
 /**
  * Compact year-by-year paired bar chart comparing Budget vs Variable Target across retirement years.
  */
-function BudgetVsTargetBars({ yearlyComparison, todayByYear, isLight, isHe, fmt, compact }) {
+function BudgetVsTargetBars({ yearlyComparison, todayByYear, isLight, isHe, fmt, height = 70, targetRatio }) {
     if (!Array.isArray(yearlyComparison) || yearlyComparison.length === 0) return null;
     // Cap displayed bars to 14 evenly spaced if long retirement
     const rows = yearlyComparison.length <= 14
@@ -438,17 +440,19 @@ function BudgetVsTargetBars({ yearlyComparison, todayByYear, isLight, isHe, fmt,
 
     return (
         <div className="space-y-1">
-            <div className={`flex items-end gap-1.5 pt-1 ${compact ? 'h-[54px]' : 'h-[70px]'}`} dir="ltr">
+            <div className="flex items-end gap-1.5 pt-1" style={{ height }} dir="ltr">
                 {rows.map((r) => {
                     const bH = Math.max(6, Math.round((r.budgetMonthly / maxVal) * 100));
                     const tH = Math.max(6, Math.round((r.targetMonthly / maxVal) * 100));
                     const isDeficit = r.diff < 0;
+                    const ratioPct = Math.round(targetRatio * 1000) / 10;
+                    const pctNote = r.pctOfTarget != null ? (isHe ? ` · ${r.pctOfTarget}% מהיעד (יעד הוצאות ${ratioPct}%)` : ` · ${r.pctOfTarget}% of target (spending goal ${ratioPct}%)`) : '';
                     const todayRow = todayByYear?.get(r.year);
                     const todayNote = todayRow ? (isHe ? ` (במחירי היום ${fmt(todayRow.budgetMonthly)})` : ` (today's prices ${fmt(todayRow.budgetMonthly)})`) : '';
                     const tip = isHe
-                        ? `${r.year} · ${r.months === 1 ? 'חודש פרישה אחד' : `${r.months} חודשי פרישה`}: תקציב ${fmt(r.budgetMonthly)}${todayNote} מול יעד ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})${r.cumulativeDiff != null ? `
+                        ? `${r.year} · ${r.months === 1 ? 'חודש פרישה אחד' : `${r.months} חודשי פרישה`}: תקציב ${fmt(r.budgetMonthly)}${todayNote} מול יעד ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})${pctNote}${r.cumulativeDiff != null ? `
 מצטבר עד סוף השנה: ${r.cumulativeDiff >= 0 ? '+' : ''}${fmt(r.cumulativeDiff)}` : ''}`
-                        : `${r.year} · ${r.months} retirement ${r.months === 1 ? 'month' : 'months'}: Budget ${fmt(r.budgetMonthly)}${todayNote} vs Target ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})${r.cumulativeDiff != null ? `
+                        : `${r.year} · ${r.months} retirement ${r.months === 1 ? 'month' : 'months'}: Budget ${fmt(r.budgetMonthly)}${todayNote} vs Target ${fmt(r.targetMonthly)} (${r.diff >= 0 ? '+' : ''}${fmt(r.diff)})${pctNote}${r.cumulativeDiff != null ? `
 Cumulative by year end: ${r.cumulativeDiff >= 0 ? '+' : ''}${fmt(r.cumulativeDiff)}` : ''}`;
                     return (
                         <div key={r.year} className="flex-1 flex flex-col items-center gap-1 h-full justify-end min-w-0" title={tip}>
@@ -457,7 +461,9 @@ Cumulative by year end: ${r.cumulativeDiff >= 0 ? '+' : ''}${fmt(r.cumulativeDif
                                     className={`w-[44%] max-w-[10px] rounded-t-sm transition-all ${
                                         isDeficit
                                             ? 'bg-rose-500/85'
-                                            : (isLight ? 'bg-emerald-500/85' : 'bg-emerald-400/85')
+                                            : r.overRatio
+                                                ? (isLight ? 'bg-amber-500/85' : 'bg-amber-400/85')
+                                                : (isLight ? 'bg-emerald-500/85' : 'bg-emerald-400/85')
                                     }`}
                                     style={{ height: `${bH}%` }}
                                 />
@@ -486,7 +492,11 @@ Cumulative by year end: ${r.cumulativeDiff >= 0 ? '+' : ''}${fmt(r.cumulativeDif
                         {isHe ? 'יעד הכנסה' : 'Target'}
                     </span>
                 </div>
-                <span>{isHe ? 'ריחוף על שנה לפירוט' : 'Hover year for details'}</span>
+                {/* Amber budget bar = above the personal spending share of the target; hover a year for details */}
+                <span className="inline-flex items-center gap-1" title={isHe ? 'ריחוף על שנה לפירוט' : 'Hover year for details'}>
+                    <span className="w-2 h-2 rounded-xs bg-amber-500 inline-block" />
+                    {isHe ? `מעל ${Math.round(targetRatio * 1000) / 10}%` : `Above ${Math.round(targetRatio * 1000) / 10}%`}
+                </span>
             </div>
         </div>
     );
@@ -526,6 +536,8 @@ const EMPTY_CRASH_SUMMARY = { crashes: [], survivedCount: 0, totalCount: 0, wors
 export default function RetirementSummaryView({
     inputs: configuredInputs,
     results,
+    // Account amounts (results may be in today's purchasing power); the computed score always uses these
+    accountResults = null,
     language = 'he',
     aiInsightsData,
     fiscalParameters,
@@ -687,10 +699,14 @@ export default function RetirementSummaryView({
     // Budget inflation switch (budget screen, shared): when on, budget amounts grow with inflation to each year —
     // the leading figures — and today's-prices figures are shown beside them. The target (withdrawal) stays fixed.
     const [budgetInflationOn] = useDisplayPref('budgetInflation');
+    const [budgetTargetPct] = useBudgetTargetPct();
+    const budgetTargetRatio = budgetTargetPct / 100;
     const budgetSummary = useMemo(
-        () => summarizeBudgetData(budgetRaw, inputs, undefined, undefined,
-            budgetInflationOn ? { inflationRate: budgetInflationRate(inputs, language) } : {}),
-        [budgetRaw, inputs, budgetInflationOn, language]
+        () => summarizeBudgetData(budgetRaw, inputs, undefined, undefined, {
+            targetRatio: budgetTargetRatio,
+            ...(budgetInflationOn ? { inflationRate: budgetInflationRate(inputs, language) } : {}),
+        }),
+        [budgetRaw, inputs, budgetInflationOn, language, budgetTargetRatio]
     );
     const budgetToday = budgetSummary.today?.hasData ? budgetSummary.today : null;
     const budgetTodayByYear = useMemo(
@@ -726,6 +742,40 @@ export default function RetirementSummaryView({
                 data-testid="budget-breakeven-inflation"
                 title={title}
                 className={`leading-4 ${atRisk ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold') : ''}`}
+            >
+                {text}
+            </div>
+        );
+    })() : null;
+    // Spending goal (global setting, default 75%): expenses at most this share of the withdrawal
+    const ratioPct = budgetTargetPct;
+    const budgetRatioBreakEven = useMemo(
+        () => budgetBreakEvenInflation(budgetRaw, inputs, undefined, undefined, { ratio: budgetTargetRatio }),
+        [budgetRaw, inputs, budgetTargetRatio]
+    );
+    const budgetRatioLine = budgetSummary.hasData && budgetSummary.yearsCount > 0 ? (() => {
+        const over = budgetSummary.ratioOverYearsCount;
+        const firstOver = budgetSummary.firstRatioOverYear;
+        const be = budgetRatioBreakEven;
+        const beRate = be && be.firstYearRate > 0 ? be.firstYearRate : null;
+        const atRisk = over > 0 || (beRate !== null && paramInflation > 0 && paramInflation >= beRate);
+        const text = over > 0
+            ? (isHe ? `מעל ${ratioPct}% מהיעד מ-${firstOver} (${over} מתוך ${budgetSummary.yearsCount} ש׳)` : `Above ${ratioPct}% of target from ${firstOver} (${over} of ${budgetSummary.yearsCount}y)`)
+            : beRate !== null
+                ? (isHe ? `עד ${ratioPct}% מהיעד בכל השנים · נחצה מאינפלציה של ${ceilPctLabel(beRate)}` : `Within ${ratioPct}% of target every year · crossed from ${ceilPctLabel(beRate)} inflation`)
+                : (isHe ? `עד ${ratioPct}% מהיעד בכל השנים` : `Within ${ratioPct}% of target every year`);
+        const title = [
+            isHe ? `יעד הוצאות: עד ${ratioPct}% מהמשיכה החודשית (נקבע במסך התקציב).` : `Spending goal: at most ${ratioPct}% of the monthly withdrawal (set in the budget screen).`,
+            ...budgetSummary.yearlyComparison.map((r) => `${r.year}: ${r.pctOfTarget ?? '–'}%${r.overRatio ? ' ⚠' : ''}`),
+            ...(beRate !== null && over === 0
+                ? [isHe ? `אינפלציה של ${ceilPctLabel(beRate)} לשנה תעביר את ${be.firstYear} מעל ${ratioPct}% (האינפלציה בפרמטרים: ${pctLabel(paramInflation)})` : `${ceilPctLabel(beRate)} yearly inflation pushes ${be.firstYear} above ${ratioPct}% (parameters: ${pctLabel(paramInflation)})`]
+                : []),
+        ].join('\n');
+        return (
+            <div
+                data-testid="budget-target-ratio"
+                title={title}
+                className={`leading-4 ${atRisk ? (isLight ? 'text-amber-600 font-semibold' : 'text-amber-400 font-semibold') : ''}`}
             >
                 {text}
             </div>
@@ -874,6 +924,39 @@ export default function RetirementSummaryView({
     const ArrowIcon = isHe ? ArrowUpLeft : ArrowUpRight;
 
     const aiScore = aiInsightsData?.readinessScore ?? null;
+    // Ages: up to two digits after the point, no trailing zeros (53.83, 53.7)
+    const fmtAgeDec = (age) => (age == null || !Number.isFinite(Number(age)) ? null : String(Math.round(Number(age) * 100) / 100));
+    // From the last AI run: the computed recommended age and the first age with a full score (100)
+    const codeAges = aiInsightsData?.codeReadiness?.checked?.length
+        ? {
+            recommended: fmtAgeDec(aiInsightsData.codeReadiness.recommendedAge),
+            full: fmtAgeDec(aiInsightsData.codeReadiness.checked.find((r) => r.score >= 100)?.age),
+        }
+        : null;
+    // Deterministic score from the same criteria the AI gets (account amounts, so the value-view switch does not move it)
+    const codeScore = useMemo(() => {
+        if (!summaryAnalytics.crashSummary) return null;
+        const scoreResults = accountResults || results;
+        let scoreFire = null;
+        try { scoreFire = computeFireAndSafetyMetrics(inputs, scoreResults, budgetSummary, null); } catch { scoreFire = null; }
+        const monthly = Math.max(0, parseFloat(inputs?.monthlyNetIncomeDesired) || 0);
+        const end = Number(scoreResults?.balanceAtEnd) || 0;
+        return computeReadinessScore({
+            crashSummary: summaryAnalytics.crashSummary,
+            monteCarlo,
+            fireMetrics: scoreFire,
+            budgetSummary,
+            endBalanceMonthsOfSpending: monthly > 0 ? Math.round((end / monthly) * 10) / 10 : null,
+            fundingGap: (Number(scoreResults?.balanceAtRetirement) || 0) - (Number(scoreResults?.requiredCapitalAtRetirement) || 0),
+        }, scoreResults);
+    }, [summaryAnalytics.crashSummary, monteCarlo, accountResults, results, inputs, budgetSummary]);
+    const codeScoreStatus = codeScore ? (codeScore.score >= STRONG_SCORE ? 'pass' : codeScore.score >= 60 ? 'partial' : 'fail') : null;
+    const codeScoreTitle = codeScore ? [
+        isHe ? `ציון מחושב (קבוע לאותם נתונים): ${codeScore.score}/100` : `Computed score (same data, same score): ${codeScore.score}/100`,
+        ...codeScore.components.map((c) => `${isHe ? c.he : c.en}: ${c.points}/${c.max} (${isHe ? c.detailHe : c.detailEn})`),
+        ...(codeScore.cap < 100 ? [isHe ? `תקרה: ${codeScore.cap}` : `Cap: ${codeScore.cap}`] : []),
+        isHe ? `חזק: ${STRONG_SCORE} ומעלה` : `Strong: ${STRONG_SCORE}+`,
+    ].join('\n') : '';
     const aiScoreStatus = aiScore >= 75 ? 'pass' : aiScore >= 50 ? 'partial' : 'fail';
     const crashStatus = crashSummary.survivedCount === crashSummary.totalCount
         ? 'pass'
@@ -954,6 +1037,12 @@ export default function RetirementSummaryView({
                     </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+                    {codeScore && (
+                        <RetirementStatusBadge status={codeScoreStatus} isLight={isLight} icon={Gauge} title={codeScoreTitle}>
+                            <span data-testid="summary-code-score">{isHe ? 'ציון מחושב:' : 'Computed:'}</span>
+                            <strong dir="ltr" className="tabular-nums">{codeScore.score}/100</strong>
+                        </RetirementStatusBadge>
+                    )}
                     {Number.isFinite(aiScore) && (
                         <RetirementStatusBadge
                             status={aiScoreStatus}
@@ -1517,10 +1606,12 @@ export default function RetirementSummaryView({
                             <BudgetVsTargetBars
                                 yearlyComparison={budgetSummary.yearlyComparison}
                                 todayByYear={budgetTodayByYear}
+                                targetRatio={budgetTargetRatio}
                                 isLight={isLight}
                                 isHe={isHe}
                                 fmt={fmt}
-                                compact={breakEvenBudgetLabel !== null}
+                                // Each extra footer line takes its height from the bars, so the card keeps its size
+                                height={70 - (breakEvenBudgetLabel !== null ? 16 : 0) - (budgetRatioLine ? 16 : 0)}
                             />
                         ) : (
                             <div className={`text-xs ${textMuted} ${breakEvenBudgetLabel ? 'py-4' : 'py-6'} text-center`}>
@@ -1536,6 +1627,9 @@ export default function RetirementSummaryView({
                                 {budgetSummary.hasVariableIncome
                                     ? (isHe ? `יעד משתנה: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}` : `Target: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}`)
                                     : (isHe ? `יעד קבוע: ${fmt(desiredMonthly)}` : `Target: ${fmt(desiredMonthly)}`)}
+                                {desiredMonthly > 0 && !budgetSummary.hasVariableIncome && (
+                                    <span className="opacity-75">{` · ${ratioPct}%: ${fmt(Math.round(desiredMonthly * budgetTargetRatio))}`}</span>
+                                )}
                             </div>
                             {budgetSummary.hasData && (
                                 <div title={budgetSavingsTooltip || undefined} className={`leading-4 ${budgetSummary.deficitYearsCount > 0 ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold') : (isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold')}`}>
@@ -1550,6 +1644,7 @@ export default function RetirementSummaryView({
                                 </div>
                             )}
                             {budgetSummary.hasData && budgetBreakEvenLine}
+                            {budgetRatioLine}
                             {breakEvenBudgetLabel && <div className="leading-4">{breakEvenBudgetLabel}</div>}
                         </div>
                     </div>
@@ -2224,12 +2319,16 @@ export default function RetirementSummaryView({
                                 {/* Compact executive pills */}
                                 <div className="flex flex-wrap items-center gap-1.5">
                                     {aiInsightsData.retirementAgeRecommendation?.recommendedAge != null && (
-                                        <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                                        <span data-testid="summary-ai-age" className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
                                             isLight ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-blue-500/15 text-blue-300 border border-blue-400/30'
                                         }`}>
                                             {isHe
                                                 ? `גיל מומלץ AI: ${aiInsightsData.retirementAgeRecommendation.recommendedAge}`
                                                 : `AI age: ${aiInsightsData.retirementAgeRecommendation.recommendedAge}`}
+                                            {codeAges && codeAges.recommended != null && (isHe ? ` · מחושב: ${codeAges.recommended}` : ` · computed: ${codeAges.recommended}`)}
+                                            {codeAges && (codeAges.full != null
+                                                ? (isHe ? ` · 100 בגיל ${codeAges.full}` : ` · 100 at ${codeAges.full}`)
+                                                : (isHe ? ' · 100 לא מושג' : ' · 100 not reached'))}
                                         </span>
                                     )}
                                     {(aiInsightsData.analysis?.strengths?.length ?? 0) > 0 && (

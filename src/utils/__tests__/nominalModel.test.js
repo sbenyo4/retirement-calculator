@@ -65,3 +65,28 @@ describe('nominal inflation model (account shekels)', () => {
         expect(nominalTax.totalTaxPaid).toBeGreaterThan(realTax.totalTaxPaid);
     });
 });
+
+describe('nominal model statistics tax only the real gain', () => {
+    it('interest-only capital and the analytic sustainable withdrawal improve with an indexed basis', () => {
+        const noCpi = run({ inflationRate: 0 });
+        const cpi = run();
+        // Same nominal return, less tax when part of the gain is just the CPI
+        expect(cpi.requiredCapitalForPerpetuity).toBeLessThan(noCpi.requiredCapitalForPerpetuity);
+        expect(cpi.maxSustainableNetWithdrawal).toBeGreaterThan(noCpi.maxSustainableNetWithdrawal);
+        // 6% gross, 2% CPI: the net perpetuity yield is 6% − 25% × (6% − 2%) on a monthly basis
+        const m = (a) => Math.pow(1 + a / 100, 1 / 12) - 1;
+        const netYield = m(6) - 0.25 * (m(6) - m(2));
+        expect(cpi.requiredCapitalForPerpetuity).toBeCloseTo(5000 / netYield, 0);
+        // Without tax the CPI changes nothing
+        expect(run({ taxRate: 0 }).maxSustainableNetWithdrawal).toBeCloseTo(run({ taxRate: 0, inflationRate: 0 }).maxSustainableNetWithdrawal, 6);
+    });
+
+    it('the safe bucket needs less capital under real tax with an indexed basis, and less so under nominal tax', () => {
+        const buckets = { enableBuckets: true, bucketSafeRate: 4, bucketSurplusRate: 7 };
+        const safe = (extra) => run({ ...buckets, ...extra }).safeBucketAutoRequired;
+        expect(safe({})).toBeLessThan(safe({ inflationRate: 0 }));
+        const realGain = safe({ inflationRate: 0 }) - safe({});
+        const nominalGain = safe({ bucketSafeTaxMode: 'nominal', inflationRate: 0 }) - safe({ bucketSafeTaxMode: 'nominal' });
+        expect(nominalGain).toBeLessThan(realGain);
+    });
+});

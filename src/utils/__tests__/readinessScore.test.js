@@ -40,7 +40,39 @@ describe('deterministic readiness score', () => {
         expect(res.strong).toBe(true);
         expect(res.age).toBeGreaterThan(50);
         expect(res.score).toBeGreaterThanOrEqual(STRONG_SCORE);
-        // Every age checked before the recommended one scored below the threshold
-        res.checked.filter(r => r.age < res.age).forEach(r => expect(r.score).toBeLessThan(STRONG_SCORE));
+        // Every whole year from the current age, up to the first full score (100) and never past the year before the end age
+        const ages = res.checked.map(r => r.age);
+        expect(ages).toEqual(Array.from({ length: ages.length }, (_, i) => 45 + i));
+        expect(ages.at(-1)).toBeLessThanOrEqual(64);
+        res.checked.slice(0, -1).forEach(r => expect(r.score).toBeLessThan(100));
+        if (ages.at(-1) < 64) expect(res.checked.at(-1).score).toBe(100);
+        expect(res.checked.filter(r => r.current).map(r => r.age)).toEqual([50]);
+        res.checked.forEach(r => expect(Number.isFinite(r.endBalance)).toBe(true));
+        // From the recommended age on, every age is strong; the age just before it is not
+        res.checked.filter(r => r.age >= res.age).forEach(r => expect(r.score).toBeGreaterThanOrEqual(STRONG_SCORE));
+        const before = res.checked.find(r => r.age === res.age - 1);
+        if (before) expect(before.score).toBeLessThan(STRONG_SCORE);
     }, 60000);
+
+    it('uses the strict thresholds: 95% Monte Carlo or 36 months of buffer are no longer full marks', () => {
+        const parts = (ctx) => Object.fromEntries(computeReadinessScore(ctx, funded).components.map(c => [c.key, c.points]));
+        const old = parts({ ...strongCtx, monteCarlo: { successRatePct: 95 }, endBalanceMonthsOfSpending: 36, fireMetrics: { swrGrossPct: 3.5, returnMarginOfSafety: 2 } });
+        expect(old.monteCarlo).toBeLessThan(25);
+        expect(old.buffer).toBeLessThan(15);
+        expect(old.withdrawalRate).toBeLessThan(15);
+        expect(old.returnMargin).toBeLessThan(10);
+    });
+
+    it('keeps a plan out of the strong band when Monte Carlo success is below 85%', () => {
+        const { score, cap } = computeReadinessScore({ ...strongCtx, monteCarlo: { successRatePct: 84 } }, funded);
+        expect(cap).toBe(STRONG_SCORE - 1);
+        expect(score).toBeLessThan(STRONG_SCORE);
+    });
+
+    it('scores the years within the 70% spending goal', () => {
+        const bs = { hasData: true, yearsCount: 10, deficitYearsCount: 0, ratioOverYearsCount: 4, targetRatio: 0.7 };
+        const c = computeReadinessScore({ ...strongCtx, budgetSummary: bs }, funded).components.find(x => x.key === 'budgetRatio');
+        expect(c.points).toBe(3);
+        expect(c.detailHe).toBe('6/10');
+    });
 });

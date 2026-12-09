@@ -852,6 +852,9 @@ export function comparePlanWithBudget(inputs, budgetPlan) {
  * Annual rate the budget screen projects expenses with: the plan's inflation, or a country default when none
  * is set (same rule as the budget screen). Decimal (0.025 = 2.5%).
  */
+/** Default spending goal: expenses at or below this share of the monthly withdrawal (the user can change it) */
+export const BUDGET_TARGET_RATIO = 0.75;
+
 export function budgetInflationRate(inputs) {
     // Only the inflation set in the parameters (0 = no budget inflation anywhere)
     const r = parseFloat(inputs?.inflationRate) || 0;
@@ -862,12 +865,15 @@ export function budgetInflationRate(inputs) {
  * Budget vs target per retirement year. With options.inflationRate (decimal) > 0, budget amounts (entered in
  * today's prices) are grown by that rate to each year — the leading figures — and the same summary in
  * today's prices is attached as `today`. The target (withdrawal) is never inflated: it is fixed as entered.
+ * options.targetRatio: the spending goal as a share of the withdrawal (default BUDGET_TARGET_RATIO); years above it
+ * are marked overRatio.
  */
 export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, baseYear = new Date().getFullYear(), baseMonth = new Date().getMonth() + 1, options = {}) {
     const rate = options?.inflationRate > 0 ? options.inflationRate : 0;
-    const main = summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, rate);
+    const ratio = options?.targetRatio > 0 ? options.targetRatio : BUDGET_TARGET_RATIO;
+    const main = summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, rate, ratio);
     main.inflationRate = rate;
-    main.today = rate > 0 ? summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, 0) : null;
+    main.today = rate > 0 ? summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, 0, ratio) : null;
     return main;
 }
 
@@ -878,22 +884,26 @@ export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, base
  *    (0 = already above the target without inflation; null = no rate can do it, e.g. only the current year left).
  *  - totalRate: rate at which the total over all years turns negative (0 = already; null = not below 50%).
  */
-export function budgetBreakEvenInflation(budgetData, inputs, baseYear = new Date().getFullYear(), baseMonth = new Date().getMonth() + 1) {
+export function budgetBreakEvenInflation(budgetData, inputs, baseYear = new Date().getFullYear(), baseMonth = new Date().getMonth() + 1, { ratio = 1 } = {}) {
     const today = summarizeBudgetCore(budgetData, inputs, baseYear, baseMonth, 0);
     if (!today.hasData || today.yearlyComparison.length === 0) return null;
     let firstYearRate = null;
     let firstYear = null;
     for (const r of today.yearlyComparison) {
         const n = Math.max(0, r.year - baseYear);
+        // With ratio < 1 the line is a share of the target (e.g. 70%), not the target itself
+        const limit = r.targetMonthly * ratio;
         let rate;
-        if (r.budgetMonthly > r.targetMonthly) rate = 0;
+        if (r.budgetMonthly > limit) rate = 0;
         else if (n === 0 || r.budgetMonthly <= 0) continue;
-        else rate = Math.pow(r.targetMonthly / r.budgetMonthly, 1 / n) - 1;
+        else rate = Math.pow(limit / r.budgetMonthly, 1 / n) - 1;
         if (firstYearRate === null || rate < firstYearRate) {
             firstYearRate = rate;
             firstYear = r.year;
         }
     }
+    // The all-years total is measured against the full target only
+    if (ratio !== 1) return { firstYearRate, firstYear, totalRate: undefined };
     let totalRate;
     if (today.totalDiff < 0) totalRate = 0;
     else if (summarizeBudgetCore(budgetData, inputs, baseYear, baseMonth, 0.5).totalDiff >= 0) totalRate = null;
@@ -910,7 +920,7 @@ export function budgetBreakEvenInflation(budgetData, inputs, baseYear = new Date
     return { firstYearRate, firstYear, totalRate };
 }
 
-function summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, inflationRate) {
+function summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, inflationRate, targetRatio = BUDGET_TARGET_RATIO) {
     const isInputsObj = desiredMonthlyOrInputs && typeof desiredMonthlyOrInputs === 'object';
     const inputs = isInputsObj ? desiredMonthlyOrInputs : null;
     const baseTarget = isInputsObj
@@ -973,6 +983,8 @@ function summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseM
             budgetMonthly,
             targetMonthly,
             diff: targetMonthly - budgetMonthly,
+            pctOfTarget: targetMonthly > 0 ? Math.round((budgetMonthly / targetMonthly) * 100) : null,
+            overRatio: targetMonthly > 0 && budgetMonthly > targetMonthly * targetRatio,
             yearDiff,
             cumulativeDiff,
             hasIncomeOverride: hasOverride,
@@ -991,6 +1003,7 @@ function summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseM
 
     const avgDiff = targetAvg - budgetAvg;
     const deficitYears = yearlyComparison.filter((r) => r.diff < 0);
+    const ratioOverYears = yearlyComparison.filter((r) => r.overRatio);
     const worstYear = yearlyComparison.reduce(
         (worst, cur) => (!worst || cur.diff < worst.diff ? cur : worst),
         null
@@ -1032,6 +1045,10 @@ function summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseM
         // Total over the whole retirement, nominal (no returns); negative = more spending than the target
         totalDiff: cumulativeDiff,
         deficitYearsCount: deficitYears.length,
+        // Years whose spending is above the spending goal (a share of the target)
+        targetRatio,
+        ratioOverYearsCount: ratioOverYears.length,
+        firstRatioOverYear: ratioOverYears[0]?.year ?? null,
         worstYear,
         firstYear: yearlyComparison[0] || null,
         lastYear: yearlyComparison[yearlyComparison.length - 1] || null,

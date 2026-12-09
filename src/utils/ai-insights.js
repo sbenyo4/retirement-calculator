@@ -53,7 +53,7 @@ import {
     budgetInflationRate,
     summarizeBudgetData,
 } from './retirementSummary';
-import { getDisplayPref } from './displayPrefs';
+import { getBudgetTargetRatio, getDisplayPref } from './displayPrefs';
 import { STRONG_SCORE, findRecommendedRetirementAge } from './readinessScore';
 
 /**
@@ -83,8 +83,10 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
     try {
         if (budgetData) {
             // Same view as the summary screen: budget grown by inflation when the budget inflation switch is on
-            budgetSummary = summarizeBudgetData(budgetData, inputs, undefined, undefined,
-                getDisplayPref('budgetInflation') ? { inflationRate: budgetInflationRate(inputs) } : {});
+            budgetSummary = summarizeBudgetData(budgetData, inputs, undefined, undefined, {
+                targetRatio: getBudgetTargetRatio(),
+                ...(getDisplayPref('budgetInflation') ? { inflationRate: budgetInflationRate(inputs) } : {}),
+            });
         }
     } catch (err) {
         logger.warn('AI readiness budget summary skipped:', err);
@@ -656,7 +658,7 @@ ${milestoneLines}
         }
         const bs = readinessContext.budgetSummary;
         if (bs?.hasData) {
-            lines.push(`- Detailed Budget vs Target (${bs.monthsCount} retirement months): Avg budget ${currency}${Math.round(bs.budgetAvg).toLocaleString()}/mo (${bs.pctOfTarget}% of target) | Calendar years with a deficit: ${bs.deficitYearsCount}/${bs.yearsCount}${bs.worstYear && bs.deficitYearsCount > 0 ? ` (worst deficit ${currency}${Math.round(Math.abs(bs.worstYear.diff)).toLocaleString()}/mo in ${bs.worstYear.year})` : ''}`);
+            lines.push(`- Detailed Budget vs Target (${bs.monthsCount} retirement months): Avg budget ${currency}${Math.round(bs.budgetAvg).toLocaleString()}/mo (${bs.pctOfTarget}% of target) | Calendar years with a deficit: ${bs.deficitYearsCount}/${bs.yearsCount} | Years above the user's ${Math.round((bs.targetRatio ?? 0.75) * 100)}% spending goal (expenses as a share of the withdrawal): ${bs.ratioOverYearsCount ?? 0}/${bs.yearsCount}${bs.firstRatioOverYear ? ` (from ${bs.firstRatioOverYear})` : ''}${bs.worstYear && bs.deficitYearsCount > 0 ? ` (worst deficit ${currency}${Math.round(Math.abs(bs.worstYear.diff)).toLocaleString()}/mo in ${bs.worstYear.year})` : ''}`);
         }
         const omy = readinessContext.oneMoreYear;
         if (omy) {
@@ -670,7 +672,7 @@ ${milestoneLines}
     
     STRICT READINESS SCORE RUBRIC (0-100) — YOU MUST FOLLOW THIS:
     - Do NOT award a high score just because the base case barely stays above ${currency}0! Surviving the base case with a tiny buffer while failing crash tests, Monte Carlo, or exceeding the 4% withdrawal rule is a FRAGILE plan, NOT a ready plan.
-    - 85–100 (Strong/Bulletproof): Survives 5/5 crashes (or 4/5 with strong buffer), Monte Carlo ≥ 85%, passes 4% withdrawal rule (≤ 4.0% gross), comfortable end-balance buffer (≥ 24+ months of spending), solid return margin of safety (≥ 1.5%).
+    - 85–100 (Strong/Bulletproof): Survives 5/5 crashes (or 4/5 with a strong buffer), Monte Carlo ≥ 90% (never 85+ below 85%), gross withdrawal ≤ 3.5%, end-balance buffer ≥ 48 months of spending, return margin of safety ≥ 2.5%, no budget deficit years, and spending within the user's spending goal (${Math.round(getBudgetTargetRatio() * 100)}% of the withdrawal) in most years.
     - 70–84 (Good with minor risks): Survives 3–4/5 crashes, Monte Carlo 70–84%, withdrawal rate ≤ 5% (or bridge_ok), moderate buffer (12–24 months of spending).
     - 50–69 (Fragile / Tight margin): Base case funded, but survives only 1–2/5 crashes, OR Monte Carlo 40–69%, OR aggressive withdrawal rate (> 5–6% gross), OR razor-thin buffer (< 12 months of spending), OR return margin of safety < 1%.
     - 0–49 (High Risk / Not Ready): Base case runs out of money, OR 0/5 crashes survive with low Monte Carlo (< 40%) or < 6 months safety buffer or very high withdrawal rate (> 8% gross).

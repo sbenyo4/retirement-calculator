@@ -34,9 +34,15 @@ export function calculatePrePassRequiredCapital({
     safeVariableRates = {},
     variableRatesEnabled = false,
     startYear = new Date().getFullYear(),
-    startMonth = new Date().getMonth() + 1
+    startMonth = new Date().getMonth() + 1,
+    // Nominal model: the basis is indexed by the CPI under real tax (annual %), like the simulation
+    basisIndexRate = 0
 }) {
     let prePassRequiredCapital = 0;
+    const basisMonthlyIndex = (safeTaxMode !== 'nominal' && basisIndexRate > 0)
+        ? Math.pow(1 + basisIndexRate / 100, 1 / 12) - 1
+        : 0;
+    let cumulativeIndexFactor = 1;
 
     // Initial principal ratio of safe bucket (same as overall portfolio at retirement,
     // since safe principal is allocated proportionally to balance)
@@ -76,11 +82,12 @@ export function calculatePrePassRequiredCapital({
         // Advance cumulative growth by this month's actual safe rate
         cumulativeGrowthFactor *= (1 + monthlyRate);
         if (monthlyInflation > 0) cumulativeInflationFactor *= (1 + monthlyInflation);
+        if (basisMonthlyIndex > 0) cumulativeIndexFactor *= (1 + basisMonthlyIndex);
 
         // Time-varying principal ratio: interest grows balance but not principal,
         // so the ratio shrinks by (1+r) each month. Under nominal taxation, CPI inflation
         // also erodes the real purchasing power of the unindexed cost basis.
-        const principalRatio_j = initialPrincipalRatio / (cumulativeGrowthFactor * cumulativeInflationFactor);
+        const principalRatio_j = (initialPrincipalRatio * cumulativeIndexFactor) / (cumulativeGrowthFactor * cumulativeInflationFactor);
 
         // Time-varying effective tax rate: mirrors (safeBalance - safePrincipal)/safeBalance * tax
         const safeEffTaxRate_j = Math.max(0, 1 - principalRatio_j) * taxRateDecimal;

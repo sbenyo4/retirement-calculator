@@ -1,11 +1,215 @@
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
-import { Sparkles, AlertTriangle, CheckCircle, TrendingUp, Shield, Target, Brain } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Sparkles, AlertTriangle, CheckCircle, TrendingUp, Shield, Target, Brain, List, X } from 'lucide-react';
+import { useDraggable } from '../hooks/useDraggable';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { getAIInsights } from '../utils/ai-insights';
 import { getBudgetItems } from '../utils/db';
+
+
+const AGE_CHIP_W = 52;
+const AGE_CHIP_GAP = 4;
+const AGE_GAP_W = 12;      // "…" between the current plan and the first age at the minimum score
+const AGE_BTN_W = 28;      // "all ages" button
+/** Ages below this score are not worth a chip (beyond the current plan); the full list is in the window */
+export const AGE_STRIP_MIN_SCORE = 80;
+
+/** Ages: up to two digits after the point, no trailing zeros (53.83, 53.7, 55) */
+const fmtAge = (age) => {
+    const n = Number(age);
+    if (!Number.isFinite(n)) return String(age ?? '');
+    return String(Math.round(n * 100) / 100);
+};
+
+const ageTip = (r, isHebrew, isRec) => (isHebrew
+    ? `גיל ${fmtAge(r.age)}${r.current ? ' (התוכנית הנוכחית)' : ''}${isRec ? ' (מומלץ)' : ''}: ציון ${r.score} · יתרה בסוף ${Math.round(r.endBalance).toLocaleString()} ₪${r.ranOutAtAge ? ` · הכסף נגמר בגיל ${fmtAge(r.ranOutAtAge)}` : ''}`
+    : `Age ${fmtAge(r.age)}${r.current ? ' (current plan)' : ''}${isRec ? ' (recommended)' : ''}: score ${r.score} · end balance ₪${Math.round(r.endBalance).toLocaleString()}${r.ranOutAtAge ? ` · runs out at ${fmtAge(r.ranOutAtAge)}` : ''}`);
+
+const scoreClass = (score, threshold, isLight) => (score >= threshold
+    ? (isLight ? 'text-emerald-700' : 'text-emerald-300')
+    : score >= 60 ? (isLight ? 'text-amber-700' : 'text-amber-300') : (isLight ? 'text-rose-700' : 'text-rose-300'));
+
+/**
+ * Which ages the strip shows: the current plan, then from the first later age at AGE_STRIP_MIN_SCORE up to the
+ * full score, as many as fit. If the current plan is already at the minimum, the run of ages at the minimum
+ * around it (earlier ones included) up to the full score.
+ * @returns {{ lead: object|null, run: object[] }} lead = the current plan shown apart (followed by "…")
+ */
+export function pickStripAges(rows, fit, minScore = AGE_STRIP_MIN_SCORE) {
+    const currentIdx = rows.findIndex(r => r.current);
+    // The run of ages at the minimum that ends at the last age (the full score, or the last one checked)
+    let runStart = rows.length;
+    while (runStart > 0 && rows[runStart - 1].score >= minScore) runStart--;
+    const inRun = currentIdx >= runStart;
+    if (inRun || currentIdx < 0) return { lead: null, run: rows.slice(runStart, runStart + Math.max(0, fit)) };
+    const lead = rows[currentIdx];
+    // The current plan, then the run (if any) as far as it fits
+    const run = rows.slice(Math.max(runStart, currentIdx + 1));
+    return { lead, run: run.slice(0, Math.max(0, fit - 1)) };
+}
+
+/**
+ * Age → computed score in one row, in the free space beside the title (never a cut chip, never a second row),
+ * plus a button that opens every age in a window.
+ */
+function AgeScoreStrip({ rows, threshold, recommendedAge, isHebrew, isLight, textPrimary, textSecondary, fmtEnd, onOpenAll }) {
+    const ref = useRef(null);
+    const [width, setWidth] = useState(0);
+    useLayoutEffect(() => {
+        const el = ref.current;
+        if (!el) return undefined;
+        const measure = () => setWidth(el.clientWidth);
+        measure();
+        if (typeof ResizeObserver === 'undefined') return undefined;
+        const ro = new ResizeObserver(measure);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
+    // No layout (e.g. tests) → room for every age
+    const room = width > 0 ? width - AGE_BTN_W - AGE_CHIP_GAP : Infinity;
+    const chipsFor = (w) => (w === Infinity ? rows.length : Math.max(0, Math.floor((w + AGE_CHIP_GAP) / (AGE_CHIP_W + AGE_CHIP_GAP))));
+    let { lead, run } = pickStripAges(rows, chipsFor(room));
+    if (lead && run.length > 0) ({ lead, run } = pickStripAges(rows, chipsFor(room - AGE_GAP_W - AGE_CHIP_GAP)));
+    const shown = lead ? [lead, ...run] : run;
+    const gapAfterLead = lead && run.length > 0 && run[0].age - lead.age > 1;
+    const chip = (r) => {
+        const isRec = recommendedAge != null && r.age === recommendedAge;
+        const border = isRec
+            ? 'border-blue-500 ring-1 ring-blue-500'
+            : r.current ? (isLight ? 'border-slate-500' : 'border-slate-300') : (isLight ? 'border-slate-200' : 'border-white/10');
+        return (
+            <div key={r.age} title={ageTip(r, isHebrew, isRec)} style={{ width: AGE_CHIP_W }} className={`shrink-0 rounded-md border px-0.5 py-1 text-center leading-tight ${border} ${isLight ? 'bg-slate-50' : 'bg-white/5'}`}>
+                <div className={`text-[11px] font-semibold tabular-nums ${textPrimary}`}>{fmtAge(r.age)}</div>
+                <div className={`text-sm font-bold tabular-nums ${scoreClass(r.score, threshold, isLight)}`}>{r.score}</div>
+                <div className={`text-[10px] tabular-nums whitespace-nowrap ${textSecondary}`}>{fmtEnd(r.endBalance)}</div>
+            </div>
+        );
+    };
+    return (
+        <div ref={ref} className="flex-1 min-w-0 flex justify-end" data-testid="code-age-table">
+            <div className="flex items-center" dir="ltr" style={{ gap: AGE_CHIP_GAP }}>
+                {shown.map((r, i) => (
+                    <React.Fragment key={r.age}>
+                        {chip(r)}
+                        {i === 0 && gapAfterLead && (
+                            <span style={{ width: AGE_GAP_W }} className={`shrink-0 text-center ${textSecondary}`} aria-hidden="true">…</span>
+                        )}
+                    </React.Fragment>
+                ))}
+                <button
+                    type="button"
+                    onClick={onOpenAll}
+                    data-testid="code-age-all"
+                    style={{ width: AGE_BTN_W, height: AGE_BTN_W }}
+                    className={`shrink-0 inline-flex items-center justify-center rounded-md border transition-colors ${isLight ? 'border-slate-200 text-slate-600 hover:bg-slate-100' : 'border-white/10 text-gray-300 hover:bg-white/10'}`}
+                    title={isHebrew ? 'כל הגילאים והציונים' : 'All ages and scores'}
+                    aria-label={isHebrew ? 'כל הגילאים והציונים' : 'All ages and scores'}
+                >
+                    <List size={14} />
+                </button>
+            </div>
+        </div>
+    );
+}
+
+/** Every checked age (up to the first full score) in a window — same frame and behaviour as the app's other windows */
+function AgeScoresWindow({ rows, threshold, recommendedAge, isHebrew, isLight, onClose }) {
+    useBodyScrollLock(true);
+    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(true, {
+        constrainToViewport: true,
+        viewportMargin: 16,
+        onEscape: onClose,
+    });
+    const cell = 'px-3 py-1.5 tabular-nums';
+    return createPortal(
+        <div
+            className="fixed inset-0 z-[100000] flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
+            style={overlayStyle}
+            onClick={onClose}
+            data-testid="code-age-window"
+        >
+            <div
+                data-draggable-modal
+                role="dialog"
+                aria-modal="true"
+                style={dragStyle}
+                dir={isHebrew ? 'rtl' : 'ltr'}
+                onClick={(e) => e.stopPropagation()}
+                className={`relative w-full max-w-lg max-h-[90vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden ${isLight
+                    ? 'bg-white ring-1 ring-slate-200 text-slate-900'
+                    : 'bg-slate-900 ring-1 ring-white/15 text-white'}`}
+            >
+                {/* Header (drag handle) */}
+                <div
+                    onMouseDown={onDragMouseDown}
+                    className={`flex items-center justify-between gap-2 px-5 py-3 border-b cursor-grab active:cursor-grabbing select-none ${isLight
+                        ? 'bg-slate-50 border-slate-200'
+                        : 'bg-white/5 border-white/10'}`}
+                >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                        <div className={`p-2 rounded-xl ${isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/20 text-blue-300'}`}>
+                            <TrendingUp size={18} />
+                        </div>
+                        <div className="min-w-0">
+                            <h2 className="text-sm sm:text-base font-bold">{isHebrew ? 'ציון מחושב לפי גיל פרישה' : 'Computed score by retirement age'}</h2>
+                            <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                {isHebrew
+                                    ? `אותה משיכה חודשית בכל גיל · חזק: ${threshold}+ · עד הציון 100`
+                                    : `Same monthly withdrawal at every age · strong: ${threshold}+ · up to a score of 100`}
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={onClose}
+                        aria-label={isHebrew ? 'סגור' : 'Close'}
+                        className={`p-1.5 rounded-lg transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-white/10 text-gray-400'}`}
+                    >
+                        <X size={18} />
+                    </button>
+                </div>
+
+                {/* Body */}
+                <div className="flex-1 overflow-y-auto custom-scrollbar scrollbar-right p-3 sm:p-4">
+                    <table className="w-full text-sm">
+                        <thead>
+                            <tr className={isLight ? 'text-slate-500' : 'text-gray-400'}>
+                                <th className="px-3 py-1 text-start font-medium">{isHebrew ? 'גיל' : 'Age'}</th>
+                                <th className="px-3 py-1 text-start font-medium">{isHebrew ? 'ציון' : 'Score'}</th>
+                                <th className="px-3 py-1 text-start font-medium">{isHebrew ? 'יתרה בסוף' : 'End balance'}</th>
+                                <th className="px-3 py-1 text-start font-medium" />
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {rows.map((r) => {
+                                const isRec = recommendedAge != null && r.age === recommendedAge;
+                                const notes = [
+                                    r.current ? (isHebrew ? 'התוכנית הנוכחית' : 'Current plan') : null,
+                                    isRec ? (isHebrew ? 'מומלץ' : 'Recommended') : null,
+                                    r.ranOutAtAge ? (isHebrew ? `נגמר בגיל ${fmtAge(r.ranOutAtAge)}` : `Runs out at ${fmtAge(r.ranOutAtAge)}`) : null,
+                                ].filter(Boolean).join(' · ');
+                                return (
+                                    <tr key={r.age} className={`border-t ${isLight ? 'border-slate-100' : 'border-white/5'} ${r.current ? (isLight ? 'bg-slate-50' : 'bg-white/5') : ''}`}>
+                                        <td className={`${cell} font-semibold`}>{fmtAge(r.age)}</td>
+                                        <td className={`${cell} font-bold ${scoreClass(r.score, threshold, isLight)}`}>{r.score}</td>
+                                        <td className={cell} dir="ltr" style={{ textAlign: isHebrew ? 'right' : 'left' }}>₪{Math.round(r.endBalance).toLocaleString()}</td>
+                                        <td className={`px-3 py-1.5 text-xs ${isRec ? 'text-blue-500 font-semibold' : (isLight ? 'text-slate-500' : 'text-gray-400')}`}>{notes}</td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>,
+        document.body
+    );
+}
 
 function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, language = 'he', t, insightsData, onInsightsChange }) {
     const { theme } = useTheme();
@@ -95,8 +299,20 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
         isHebrew
             ? `הגיל המוקדם ביותר עם ציון ${code.threshold}+ באותה משיכה חודשית${code.recommendedAge != null ? ` (ציון ${code.recommendedAgeScore})` : ' — לא נמצא בטווח שנבדק'}`
             : `Earliest age scoring ${code.threshold}+ with the same monthly withdrawal${code.recommendedAge != null ? ` (score ${code.recommendedAgeScore})` : ' — none in the checked range'}`,
-        ...(code.checked || []).map(r => `${isHebrew ? 'גיל' : 'Age'} ${r.age}: ${r.score}`),
+        isHebrew ? 'גיל מומלץ = הגיל המוקדם ביותר שממנו כל הגילאים בטבלה חזקים' : 'Recommended = the earliest age from which every later age in the table is strong',
     ].join('\n') : undefined;
+    const [showAllAges, setShowAllAges] = useState(false);
+    // First age whose computed score is 100 (the table stops there)
+    const fullScoreAge = code?.checked?.find(r => r.score >= 100)?.age ?? null;
+    // Compact end balance for the age table (full amount in each cell's tooltip)
+    const fmtEnd = (v) => {
+        const n = Number(v) || 0;
+        const abs = Math.abs(n);
+        const sign = n < 0 ? '−' : '';
+        if (abs >= 1e6) return `${sign}₪${(abs / 1e6).toFixed(2)}M`;
+        if (abs >= 1e3) return `${sign}₪${Math.round(abs / 1e3)}K`;
+        return `${sign}₪${Math.round(abs)}`;
+    };
 
     // Styling
     const cardClass = isLight ? "bg-white border border-slate-300 shadow-md" : "bg-white/5 border border-white/10";
@@ -279,11 +495,14 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
                                     <div className="p-3 bg-blue-500/10 rounded-lg text-blue-500 shrink-0">
                                         <TrendingUp size={24} />
                                     </div>
-                                    <div>
+                                    <div className="min-w-0 flex-1">
+                                        {/* Title and ages on the start side; the age table fills the free space at the end side */}
+                                        <div className="flex items-start gap-3">
+                                        <div className="shrink-0 max-w-full">
                                         <h3 className={`font-bold ${textPrimary} text-lg mb-1`}>
                                             {safeT('aiRecommendedAge', 'AI Recommended Retirement Age')}
                                         </h3>
-                                        <div className="flex items-baseline gap-2 mb-2">
+                                        <div className="flex flex-wrap items-baseline gap-x-2 mb-2">
                                             <span className="text-3xl font-bold text-blue-500">
                                                 {insights.retirementAgeRecommendation.recommendedAge}
                                             </span>
@@ -296,9 +515,41 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
                                                     title={codeAgeTitle}
                                                     className={`text-sm font-semibold ${isLight ? 'text-slate-700' : 'text-gray-200'}`}
                                                 >
-                                                    · {isHebrew ? 'מחושב' : 'Computed'}: <bdi className="tabular-nums">{code.recommendedAge ?? (isHebrew ? 'לא נמצא' : 'none')}</bdi>
+                                                    · {isHebrew ? 'מחושב' : 'Computed'}: <bdi className="tabular-nums">{code.recommendedAge != null ? fmtAge(code.recommendedAge) : (isHebrew ? 'לא נמצא' : 'none')}</bdi>
                                                 </span>
                                             )}
+                                            {code?.checked?.length > 0 && (
+                                                <span data-testid="code-full-age" className={`text-sm ${textSecondary}`}>
+                                                    · {fullScoreAge != null
+                                                        ? (isHebrew ? <>100 בגיל <bdi className="tabular-nums">{fmtAge(fullScoreAge)}</bdi></> : <>100 at <bdi className="tabular-nums">{fmtAge(fullScoreAge)}</bdi></>)
+                                                        : (isHebrew ? `100 לא מושג עד גיל ${Math.ceil(parseFloat(inputs.retirementEndAge)) - 1}` : `100 not reached by ${Math.ceil(parseFloat(inputs.retirementEndAge)) - 1}`)}
+                                                </span>
+                                            )}
+                                        </div>
+                                        </div>
+                                        {code?.checked?.length > 0 && code.checked[0].endBalance !== undefined && (
+                                            <AgeScoreStrip
+                                                rows={code.checked}
+                                                threshold={code.threshold}
+                                                recommendedAge={code.recommendedAge}
+                                                isHebrew={isHebrew}
+                                                isLight={isLight}
+                                                textPrimary={textPrimary}
+                                                textSecondary={textSecondary}
+                                                fmtEnd={fmtEnd}
+                                                onOpenAll={() => setShowAllAges(true)}
+                                            />
+                                        )}
+                                        {showAllAges && code?.checked?.length > 0 && (
+                                            <AgeScoresWindow
+                                                rows={code.checked}
+                                                threshold={code.threshold}
+                                                recommendedAge={code.recommendedAge}
+                                                isHebrew={isHebrew}
+                                                isLight={isLight}
+                                                onClose={() => setShowAllAges(false)}
+                                            />
+                                        )}
                                         </div>
                                         <p className={`text-sm ${textSecondary} leading-relaxed`}>
                                             {insights.retirementAgeRecommendation.reasoning}

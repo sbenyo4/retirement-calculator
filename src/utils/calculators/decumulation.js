@@ -192,7 +192,8 @@ export function calculateDecumulation({
             safeVariableRates,
             variableRatesEnabled,
             startYear,
-            startMonth
+            startMonth,
+            basisIndexRate
         });
 
         safeBucketAutoRequired = prePassRequiredCapital;

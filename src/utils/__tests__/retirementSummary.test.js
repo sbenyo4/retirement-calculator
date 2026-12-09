@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
     budgetBreakEvenInflation,
+    BUDGET_TARGET_RATIO,
     budgetInflationRate,
     buildBudgetIncomeByYear,
     comparePlanWithBudget,
@@ -368,6 +369,31 @@ describe('retirementSummary utilities', () => {
         const over = budgetBreakEvenInflation({ ...budgetData, retirementYearTotals: { 2030: 12000, 2031: 9000, 2032: 6000 } }, inputs, baseYear, 1);
         expect(over.firstYearRate).toBe(0);
         expect(over.firstYear).toBe(2030);
+    });
+
+    it('marks the years above the spending goal (a setting, default 75%) and finds the inflation that crosses it', () => {
+        const baseYear = 2030;
+        const inputs = { ...sampleInputs, currentAge: 60, retirementStartAge: 60, retirementEndAge: 62, monthlyNetIncomeDesired: 10000 };
+        const budgetData = {
+            items: [{ id: 'food', amount: 6000, frequency: 'monthly', enabled: true }],
+            retirementYearTotals: { 2030: 6000, 2031: 7500, 2032: 6500 },
+        };
+        expect(BUDGET_TARGET_RATIO).toBe(0.75);
+        // Default goal 75%: only 2031 (75%) is not above it
+        expect(summarizeBudgetData(budgetData, inputs, baseYear, 1).ratioOverYearsCount).toBe(0);
+        const s = summarizeBudgetData(budgetData, inputs, baseYear, 1, { targetRatio: 0.7 });
+        expect(s.targetRatio).toBe(0.7);
+        expect(s.yearlyComparison.map(r => r.pctOfTarget)).toEqual([60, 75, 65]);
+        expect(s.yearlyComparison.map(r => r.overRatio)).toEqual([false, true, false]);
+        expect(s.ratioOverYearsCount).toBe(1);
+        expect(s.firstRatioOverYear).toBe(2031);
+        expect(s.deficitYearsCount).toBe(0);
+        // Within 70% every year: 2032 crosses 7,000 at 6,500 × (1+r)^2 → r ≈ 3.8%; 2031 is already over
+        const within = { ...budgetData, retirementYearTotals: { 2030: 6000, 2031: 6900, 2032: 6500 } };
+        const be = budgetBreakEvenInflation(within, inputs, baseYear, 1, { ratio: 0.7 });
+        expect(be.firstYear).toBe(2031);
+        expect(be.firstYearRate).toBeCloseTo(7000 / 6900 - 1, 4);
+        expect(be.totalRate).toBeUndefined();
     });
 
     it('FIRE metrics use the budget average as planned spending when a budget exists', () => {

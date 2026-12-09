@@ -959,6 +959,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                         inputs={inputs}
                         valueViewEnabled={calculationMode !== 'compare'}
                         results={results}
+                        accountResults={rawResults}
                         language={language}
                         aiInsightsData={aiInsightsData}
                         fiscalParameters={fiscalParameters}

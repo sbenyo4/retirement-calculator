@@ -239,6 +239,14 @@ describe('screens render without errors', () => {
         expect(items().map(el => el.id)).toEqual([first.id]);
     });
 
+    it('RetirementSummaryView: computed readiness score in the header', async () => {
+        const { default: RetirementSummaryView } = await import('../components/RetirementSummaryView');
+        await renderSettled(<RetirementSummaryView inputs={inputs} results={results} accountResults={results} language={language} t={t} />);
+        const badge = await screen.findByTestId('summary-code-score', {}, { timeout: 20000 });
+        expect(badge.parentElement.textContent).toMatch(/\d+\/100/);
+        expect(badge.parentElement.getAttribute('title')).toContain('מונטה קרלו');
+    }, 30000);
+
     it('RetirementSummaryView', async () => {
         const { default: RetirementSummaryView } = await import('../components/RetirementSummaryView');
         const { container } = await renderSettled(
@@ -253,6 +261,21 @@ describe('screens render without errors', () => {
             <BudgetPlanner inputs={inputs} setInputs={noop} results={results} t={t} language={language} isLight={false} />
         );
         expect(container.textContent.length).toBeGreaterThan(0);
+    });
+
+    it('BudgetPlanner: the spending goal field sets the global goal (default 75%) and moves the mark', async () => {
+        const { default: BudgetPlanner } = await import('../components/BudgetPlanner');
+        await renderSettled(<BudgetPlanner inputs={inputs} setInputs={noop} results={results} t={t} language={language} isLight={false} />);
+        const { fireEvent } = await import('@testing-library/react');
+        const field = screen.getByTestId('budget-target-pct');
+        expect(field.value).toBe('75');
+        expect(screen.getByTestId('budget-target-mark').style.insetInlineStart).toBe('75%');
+        fireEvent.change(field, { target: { value: '72' } });
+        fireEvent.blur(field);
+        expect(localStorage.setItem).toHaveBeenCalledWith('rc.budgetTargetPct', '72');
+        expect(screen.getByTestId('budget-target-mark').style.insetInlineStart).toBe('72%');
+        fireEvent.change(field, { target: { value: '75' } });
+        fireEvent.blur(field);
     });
 
     it('BudgetPlanner: inflation switch follows the parameters, with a clear within/above-target status', async () => {
@@ -690,7 +713,11 @@ describe('screens render without errors', () => {
             codeReadiness: {
                 score: 100, threshold: 85, recommendedAge: 52.7, recommendedAgeScore: 100, strong: true,
                 components: [{ key: 'crashes', he: 'עמידה במשברים', en: 'Crashes', points: 25, max: 25, detailHe: '5/5', detailEn: '5/5' }],
-                checked: [{ age: 52.7, score: 100 }, { age: 53.7, score: 100 }],
+                checked: [
+                    { age: 51.7, score: 80, endBalance: 250000, ranOutAtAge: null, current: false },
+                    { age: 52.7, score: 100, endBalance: 1250000, ranOutAtAge: null, current: false },
+                    { age: 53.7, score: 100, endBalance: 2400000, ranOutAtAge: null, current: true },
+                ],
             },
         };
         await renderSettled(<AIInsightsView inputs={inputs} results={results} language={language} t={t} insightsData={insightsData} />);
@@ -698,7 +725,53 @@ describe('screens render without errors', () => {
         expect(screen.getByTestId('code-readiness-score').textContent).toContain('AI 95');
         expect(screen.getByTestId('code-readiness-score').getAttribute('title')).toContain('עמידה במשברים');
         expect(screen.getByTestId('code-recommended-age').textContent).toContain('52.7');
+        // Full age table: age, score and end balance per age, no truncation
+        const table = screen.getByTestId('code-age-table');
+        expect(table.textContent).toContain('51.7');
+        expect(table.textContent).toContain('₪1.25M');
+        expect(table.textContent).toContain('₪250K');
+        expect(table.querySelector('.truncate')).toBeNull();
+        // The first full score's age is written next to the computed age
+        expect(screen.getByTestId('code-full-age').textContent).toContain('52.7');
+        // The button opens every age in a window
+        const { fireEvent } = await import('@testing-library/react');
+        await act(async () => { fireEvent.click(screen.getByTestId('code-age-all')); });
+        const win = screen.getByTestId('code-age-window');
+        expect(win.textContent).toContain('₪1,250,000');
+        expect(win.textContent).toContain('התוכנית הנוכחית');
+        await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }); });
+        expect(screen.queryByTestId('code-age-window')).toBeNull();
     });
+
+    it('AIInsightsView: the age strip shows the current plan, then from a score of 80 up to 100', async () => {
+        const { pickStripAges } = await import('../components/AIInsightsView');
+        const row = (age, score, current = false) => ({ age, score, endBalance: 0, current });
+        const rows = [row(50, 40), row(51, 55, true), row(52, 70), row(53, 78), row(54, 82), row(55, 90), row(56, 100)];
+        const all = pickStripAges(rows, 10);
+        expect(all.lead.age).toBe(51);
+        expect(all.run.map(r => r.age)).toEqual([54, 55, 56]);
+        // Not enough room: the current plan stays, then from the first age at 80 as far as it fits
+        expect(pickStripAges(rows, 3).run.map(r => r.age)).toEqual([54, 55]);
+        // Current plan already at 80: the run around it, earlier ages at 80 included
+        const strong = [row(50, 60), row(51, 81), row(52, 85, true), row(53, 100)];
+        const s2 = pickStripAges(strong, 10);
+        expect(s2.lead).toBeNull();
+        expect(s2.run.map(r => r.age)).toEqual([51, 52, 53]);
+    });
+
+    it('RetirementSummaryView: the AI age pill also shows the computed age and the age of a full score', async () => {
+        const { default: RetirementSummaryView } = await import('../components/RetirementSummaryView');
+        const aiInsightsData = {
+            readinessScore: 90,
+            retirementAgeRecommendation: { recommendedAge: 58 },
+            codeReadiness: { score: 88, recommendedAge: 56, checked: [{ age: 55, score: 80 }, { age: 56, score: 90 }, { age: 57, score: 100 }] },
+        };
+        await renderSettled(<RetirementSummaryView inputs={inputs} results={results} language={language} t={t} aiInsightsData={aiInsightsData} />);
+        const pill = screen.getByTestId('summary-ai-age');
+        expect(pill.textContent).toContain('גיל מומלץ AI: 58');
+        expect(pill.textContent).toContain('מחושב: 56');
+        expect(pill.textContent).toContain('100 בגיל 57');
+    }, 30000);
 
     it.each([
         ['ScenarioModal', () => import('../components/ScenarioModal'), (C) => <C isOpen onClose={noop} onSave={noop} onPreview={noop} onCancel={noop} inputs={inputs} language={language} t={t} />],

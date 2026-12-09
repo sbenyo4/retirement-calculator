@@ -16,14 +16,18 @@ export function calculateStatistics({
     monthsToRetirement,
     monthsInRetirement,
     accumulatedWithdrawals,
-    totalNetWithdrawal
+    totalNetWithdrawal,
+    // Nominal model: the tax basis is indexed by the CPI (annual %), so only the real gain is taxed
+    basisIndexRate = 0
 }) {
+    const basisMonthlyIndex = basisIndexRate > 0 ? Math.pow(1 + basisIndexRate / 100, 1 / 12) - 1 : 0;
     // 1. Capital Preservation (Perpetuity)
     // Use Retirement Rate if provided, else fall back to Accumulation Rate
     const rateForPerpetuity = retirementAnnualReturnRate !== null ? retirementAnnualReturnRate : annualReturnRate;
     const rawPerpMonthlyRate = Math.pow(1 + Math.max(-99.99, rateForPerpetuity) / 100, 1 / 12) - 1;
+    // Tax only on the gain above the CPI indexation of the basis (nominal model); otherwise on the whole gain
     const effectiveMonthlyRate = rawPerpMonthlyRate > 0
-        ? rawPerpMonthlyRate * (1 - taxRateDecimal)
+        ? rawPerpMonthlyRate - taxRateDecimal * Math.max(0, rawPerpMonthlyRate - basisMonthlyIndex)
         : rawPerpMonthlyRate;
 
     // An explicit net yield (buckets: weighted return of both buckets after each bucket's tax) overrides it.
@@ -80,10 +84,12 @@ export function calculateStatistics({
             const initialPrincipalRatio = Math.max(0, Math.min(1, totalPrincipal / balanceAtRetirement));
             let pvFactorSum = 0;
             let growthFactor = 1;
+            let indexFactor = 1;
             for (let m = 1; m <= monthsInRetirement; m++) {
                 growthFactor *= (1 + rawPerpMonthlyRate);
+                indexFactor *= (1 + basisMonthlyIndex);
                 const profitFrac = growthFactor > 0
-                    ? Math.max(0, 1 - initialPrincipalRatio / growthFactor)
+                    ? Math.max(0, 1 - (initialPrincipalRatio * indexFactor) / growthFactor)
                     : 0;
                 const effTax = profitFrac * taxRateDecimal;
                 const denom = (1 - effTax) * growthFactor;

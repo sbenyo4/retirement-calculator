@@ -29,6 +29,7 @@ import { getProjectedAgeDate, getProjectedYear } from '../utils/dateUtils';
 import { budgetBreakEvenInflation, getRetirementMonthsByYear, summarizeBudgetData } from '../utils/retirementSummary';
 import { applyResolvedWithdrawalTarget } from '../utils/calculators/goalSeek.js';
 import { useDisplayPref } from '../utils/displayPrefs';
+import { useBudgetTargetPct } from '../utils/budgetTargetSetting';
 
 const SAVE_DEBOUNCE_MS = 1000;
 const DEFAULT_TRIP_PLAN_SORT = { key: 'createdAt', dir: 'desc' };
@@ -2583,6 +2584,14 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
     const [householdSize, setHouseholdSize] = useState(2);
     // Shared + saved: also grows the budget by inflation in the summary screen
     const [showInflationPref, setShowInflation] = useDisplayPref('budgetInflation');
+    // Spending goal (% of the withdrawal), global: the summary, the score and the AI use the same value
+    const [budgetTargetPct, setBudgetTargetPct] = useBudgetTargetPct();
+    const [budgetTargetDraft, setBudgetTargetDraft] = useState(null);
+    const budgetTargetRatio = budgetTargetPct / 100;
+    const commitBudgetTarget = () => {
+        if (budgetTargetDraft !== null && budgetTargetDraft !== '') setBudgetTargetPct(budgetTargetDraft);
+        setBudgetTargetDraft(null);
+    };
 
     // Effective annual inflation rate: use inputs if set, else country default
     // Only the inflation rate set in the parameters; with no inflation there is nothing to project
@@ -4125,9 +4134,10 @@ Gap vs target and what can be optimized.`;
     const projectedPct = projectedTarget > 0 ? Math.min(totalProjectedMonthly / projectedTarget, 1.5) : 0;
     const gap = target - totalMonthly;
     const projectedGap = projectedTarget - totalProjectedMonthly;
-    const statusColor = pct > 1 ? 'text-red-500' : pct > 0.9 ? 'text-amber-500' : 'text-emerald-500';
-    const barColor   = pct > 1 ? 'bg-red-500'   : pct > 0.9 ? 'bg-amber-500'   : 'bg-emerald-500';
-    const pctColor   = pct > 0.9 ? 'text-red-500' : pct > 0.8 ? 'text-amber-400' : 'text-emerald-500';
+    // Colours follow the spending goal: green up to the goal, amber above it, red above the whole withdrawal
+    const statusColor = pct > 1 ? 'text-red-500' : pct > budgetTargetRatio ? 'text-amber-500' : 'text-emerald-500';
+    const barColor   = pct > 1 ? 'bg-red-500'   : pct > budgetTargetRatio ? 'bg-amber-500'   : 'bg-emerald-500';
+    const pctColor   = pct > 1 ? 'text-red-500' : pct > budgetTargetRatio ? 'text-amber-400' : 'text-emerald-500';
     const retirementModeLabel = suggestedRetirementAdj
         ? (showRetirementMode
             ? (isHe
@@ -4494,11 +4504,39 @@ Gap vs target and what can be optimized.`;
                 </div>
 
                 <div className="flex items-center gap-2">
-                    <div className={`flex-1 h-2 rounded-full overflow-hidden ${isLight ? 'bg-slate-100' : 'bg-white/10'}`}>
+                    <div className={`relative flex-1 h-2 rounded-full overflow-hidden ${isLight ? 'bg-slate-100' : 'bg-white/10'}`}>
                         <div className={`h-full rounded-full transition-all duration-300 ${barColor}`} style={{ width: `${Math.min(pct * 100, 100)}%` }} />
+                        {/* Spending-goal mark */}
+                        <div
+                            data-testid="budget-target-mark"
+                            className={`absolute top-0 h-full w-0.5 ${isLight ? 'bg-slate-500' : 'bg-white/70'}`}
+                            style={{ insetInlineStart: `${Math.min(budgetTargetRatio * 100, 100)}%` }}
+                        />
                     </div>
                     {target > 0 && (
                         <div className="flex items-center gap-1.5 shrink-0" dir="ltr">
+                            <label
+                                className={`inline-flex items-center gap-0.5 text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}
+                                title={isHe
+                                    ? `יעד הוצאות: עד ${budgetTargetPct}% מהמשיכה (${currency}${Math.round(target * budgetTargetRatio).toLocaleString()}). הגדרה כללית — גם הסיכום, הציון וה-AI משתמשים בה`
+                                    : `Spending goal: up to ${budgetTargetPct}% of the withdrawal (${currency}${Math.round(target * budgetTargetRatio).toLocaleString()}). Global — the summary, score and AI use it too`}
+                            >
+                                <span>{isHe ? 'יעד' : 'Goal'}</span>
+                                <input
+                                    type="number"
+                                    min={1}
+                                    max={100}
+                                    step={1}
+                                    data-testid="budget-target-pct"
+                                    value={budgetTargetDraft ?? budgetTargetPct}
+                                    onChange={(e) => setBudgetTargetDraft(e.target.value)}
+                                    onBlur={commitBudgetTarget}
+                                    onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                                    className={`w-10 h-4 px-0.5 py-0 leading-none rounded border text-center text-[11px] tabular-nums ${isLight ? 'bg-white border-slate-300 text-slate-700' : 'bg-white/5 border-white/15 text-gray-200'}`}
+                                />
+                                <span>%</span>
+                                <span className="opacity-40 px-0.5">·</span>
+                            </label>
                             <span className={`text-xs font-medium ${pctColor}`}>
                                 {Math.round(pct * 100)}% {t('budgetOfTarget')}
                             </span>

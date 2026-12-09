@@ -4,13 +4,23 @@ import { useSyncExternalStore } from 'react';
  * Display preferences shared across screens (saved on this device):
  * - valueView: 'account' (amounts as the account will show them) | 'today' (today's purchasing power)
  * - budgetInflation: expenses grown by inflation to each year (the budget screen's inflation switch)
+ * - budgetTargetPct: spending goal, as a % of the monthly withdrawal (default 75); also kept in the user's
+ *   settings so it follows the user to other devices (see useBudgetTargetPct)
  * A change in one screen updates every screen that reads it.
  */
 const KEYS = {
     valueView: 'rc.valueView',
     budgetInflation: 'rc.budgetInflation',
+    budgetTargetPct: 'rc.budgetTargetPct',
 };
-const DEFAULTS = { valueView: 'account', budgetInflation: false };
+export const DEFAULT_BUDGET_TARGET_PCT = 75;
+/** A spending goal between 1% and 100% of the withdrawal, whole or with one decimal */
+export function clampBudgetTargetPct(value) {
+    const n = parseFloat(value);
+    if (!Number.isFinite(n) || n <= 0) return DEFAULT_BUDGET_TARGET_PCT;
+    return Math.round(Math.min(100, Math.max(1, n)) * 10) / 10;
+}
+const DEFAULTS = { valueView: 'account', budgetInflation: false, budgetTargetPct: DEFAULT_BUDGET_TARGET_PCT };
 const EVENT = 'rc:display-prefs';
 
 function read(name) {
@@ -18,6 +28,7 @@ function read(name) {
         const raw = localStorage.getItem(KEYS[name]);
         if (name === 'valueView') return raw === 'today' ? 'today' : 'account';
         if (name === 'budgetInflation') return raw === '1';
+        if (name === 'budgetTargetPct') return raw == null || raw === '' ? DEFAULT_BUDGET_TARGET_PCT : clampBudgetTargetPct(raw);
     } catch { /* storage unavailable */ }
     return DEFAULTS[name];
 }
@@ -46,4 +57,9 @@ function subscribe(callback) {
 export function useDisplayPref(name) {
     const value = useSyncExternalStore(subscribe, () => getDisplayPref(name), () => DEFAULTS[name]);
     return [value, (v) => setDisplayPref(name, typeof v === 'function' ? v(getDisplayPref(name)) : v)];
+}
+
+/** The spending goal as a ratio of the withdrawal (0.75), for code outside React */
+export function getBudgetTargetRatio() {
+    return clampBudgetTargetPct(getDisplayPref('budgetTargetPct')) / 100;
 }

@@ -341,13 +341,16 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
             }
             return count > 0 && cumFactor > 0 ? (Math.pow(cumFactor, 12 / count) - 1) * 100 : fallback;
         };
-        const netMonthlyYield = (annualPct, taxDecimal) => {
+        const basisMonthlyIndex = basisIndexRate > 0 ? Math.pow(1 + basisIndexRate / 100, 1 / 12) - 1 : 0;
+        // Tax only on the gain above the indexed basis (nominal model), unless the bucket is taxed nominally
+        const netMonthlyYield = (annualPct, taxDecimal, indexed = true) => {
             const monthly = Math.pow(1 + Math.max(-99.99, annualPct) / 100, 1 / 12) - 1;
-            return monthly > 0 ? monthly * (1 - taxDecimal) : monthly;
+            const idx = indexed ? basisMonthlyIndex : 0;
+            return monthly > 0 ? monthly - taxDecimal * Math.max(0, monthly - idx) : monthly;
         };
         const safeShare = Math.max(0, Math.min(1, (decumResult.initialSafeBalance || 0) / balanceAtRetirement));
         bucketPerpetuityNetMonthlyYield =
-            safeShare * netMonthlyYield(avgRate(realBucketSafeRate, realSafeVariableRates), safeTaxRateDecimal)
+            safeShare * netMonthlyYield(avgRate(realBucketSafeRate, realSafeVariableRates), safeTaxRateDecimal, safeTaxMode !== 'nominal')
             + (1 - safeShare) * netMonthlyYield(avgRate(realBucketSurplusRate, realSurplusVariableRates), effectiveTaxRateDecimal);
     }
 
@@ -368,7 +371,9 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         monthsToRetirement,
         monthsInRetirement,
         accumulatedWithdrawals: decumResult.accumulatedWithdrawals,
-        totalNetWithdrawal: decumResult.totalNetWithdrawal
+        totalNetWithdrawal: decumResult.totalNetWithdrawal,
+        // The safe bucket under nominal tax gets no indexation
+        basisIndexRate: parsedInputs.enableBuckets && safeTaxMode === 'nominal' ? 0 : basisIndexRate
     });
 
     // Merge History
