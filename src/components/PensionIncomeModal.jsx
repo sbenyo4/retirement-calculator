@@ -60,6 +60,7 @@ import {
     resolveContributionYears,
 } from '../utils/pensionCalculator';
 import { FiscalUpdateModal } from './FiscalUpdateModal';
+import { ValueViewToggle } from './common/ValueViewToggle';
 import { CustomSelect } from './common/CustomSelect';
 import { ConfirmDialog } from './common/ConfirmDialog';
 import { LocalizedDateInput } from './common/LocalizedDateInput';
@@ -1385,16 +1386,39 @@ function SourceStatsModal({ source, sources = [], currentAge, defaultStartAge, d
 /**
  * Age Milestone Summary Card
  */
-function MilestoneSummary({ milestone, range161d = null, reserveRangeSpace = false, t, language, isLight, pensionInterestRate }) {
+/** One small line under a number: the part from plan savings and the part from pension capital sources (never cut) */
+// wrap: when the line does not fit its cell, the second part moves to a line of its own (nothing is cut)
+function SplitLines({ savings, sources, language, isLight, formatCurrency, testId, wrap = false }) {
+    const muted = isLight ? 'text-slate-500' : 'text-gray-400';
+    const strong = isLight ? 'text-slate-700' : 'text-gray-200';
+    const part = (label, value) => (
+        <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+            <span>{label}</span>
+            <bdi className={`font-semibold ${strong}`}>{formatCurrency(value)}</bdi>
+        </span>
+    );
+    return (
+        <div data-testid={testId} className={`mt-0.5 flex items-baseline ${wrap ? 'flex-wrap gap-x-2' : 'gap-1 whitespace-nowrap'} text-[9px] leading-3 tabular-nums ${muted}`}>
+            {part(language === 'he' ? 'צבירה' : 'Savings', savings)}
+            {!wrap && <span aria-hidden="true">·</span>}
+            {part(language === 'he' ? 'מקורות' : 'Sources', sources)}
+        </div>
+    );
+}
+
+function MilestoneSummary({ milestone, range161d = null, reserveRangeSpace = false, showCapitalSplit = false, t, language, isLight, pensionInterestRate }) {
     const formatCurrency = (val) => formatCurrencyUtil(val, language);
 
-    const { age, income, accumulatedCapital, capitalBreakdown = [], monthlyDeficit, monthlySurplus, ageAtDepletion } = milestone;
+    const { age, income, accumulatedCapital, capitalFromSavings = accumulatedCapital || 0, capitalFromSources = 0, capitalBreakdown = [], monthlyDeficit, monthlySurplus, ageAtDepletion } = milestone;
     const isPositive = monthlySurplus > 0 || monthlyDeficit === 0;
     const incomeSourcesByAmount = [...income.sources].sort((a, b) =>
         (parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0)
     );
     const interestOnlyMonthly = Math.round((accumulatedCapital || 0) * (pensionInterestRate / 100) / 12);
     const totalCombinedMonthly = (income.totalNet || 0) + interestOnlyMonthly;
+    // Split of the capital / interest: savings accumulated in the plan vs pension capital sources
+    const interestFromSavings = Math.round((capitalFromSavings || 0) * (pensionInterestRate / 100) / 12);
+    const interestFromSources = interestOnlyMonthly - interestFromSavings;
 
     const fmtCompact = (val) => {
         const n = Math.round(val || 0);
@@ -1405,9 +1429,10 @@ function MilestoneSummary({ milestone, range161d = null, reserveRangeSpace = fal
     };
     const currencySym = language === 'he' ? '₪' : '$';
 
-    const renderRange = (minVal, maxVal) => {
+    // reserve=false: no empty placeholder line (used where the savings/sources split sits right under the number)
+    const renderRange = (minVal, maxVal, reserve = reserveRangeSpace) => {
         const hasRange = range161d && minVal != null && maxVal != null && Math.abs(maxVal - minVal) >= 2;
-        if (!hasRange && !reserveRangeSpace) return null;
+        if (!hasRange && !reserve) return null;
         const lo = hasRange ? Math.min(minVal, maxVal) : 0;
         const hi = hasRange ? Math.max(minVal, maxVal) : 0;
         return (
@@ -1447,7 +1472,10 @@ function MilestoneSummary({ milestone, range161d = null, reserveRangeSpace = fal
                     <div>
                         <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('accumulatedCapitalAtAge') || 'הון צבור'}</div>
                         <div className={`font-bold ${isLight ? 'text-indigo-700' : 'text-indigo-400'}`}>{formatCurrency(accumulatedCapital || 0)}</div>
-                        {renderRange(range161d?.minCap, range161d?.maxCap)}
+                        {renderRange(range161d?.minCap, range161d?.maxCap, reserveRangeSpace && !showCapitalSplit)}
+                        {showCapitalSplit && (
+                            <SplitLines testId="capital-split" savings={capitalFromSavings} sources={capitalFromSources} language={language} isLight={isLight} formatCurrency={formatCurrency} />
+                        )}
                     </div>
                     <div>
                         <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('totalGrossPension') || 'ברוטו'}</div>
@@ -1475,12 +1503,23 @@ function MilestoneSummary({ milestone, range161d = null, reserveRangeSpace = fal
                             {formatCurrency(interestOnlyMonthly)}
                             <span className="text-[10px] opacity-70 ms-1">({pensionInterestRate}%)</span>
                         </div>
-                        {renderRange(range161d?.minInt, range161d?.maxInt)}
+                        {renderRange(range161d?.minInt, range161d?.maxInt, reserveRangeSpace && !showCapitalSplit)}
+                        {showCapitalSplit && (
+                            <SplitLines wrap testId="interest-split" savings={interestFromSavings} sources={interestFromSources} language={language} isLight={isLight} formatCurrency={formatCurrency} />
+                        )}
                     </div>
                 </div>
 
                 {/* Combined Total Monthly Income (Net Pension + Interest-Only from Capital) */}
-                <div className={`mt-2.5 px-3 py-1.5 min-h-[44px] rounded-lg border flex items-center justify-between gap-2 tabular-nums ${isLight
+                <div
+                    title={language === 'he'
+                        ? [`קצבה נטו: ${formatCurrency(income.totalNet)}`, ...(showCapitalSplit
+                            ? [`ריבית מהצבירה: ${formatCurrency(interestFromSavings)}`, `ריבית ממקורות הוניים: ${formatCurrency(interestFromSources)}`]
+                            : [`ריבית מההון: ${formatCurrency(interestOnlyMonthly)}`])].join('\n')
+                        : [`Net pension: ${formatCurrency(income.totalNet)}`, ...(showCapitalSplit
+                            ? [`Interest on savings: ${formatCurrency(interestFromSavings)}`, `Interest on capital sources: ${formatCurrency(interestFromSources)}`]
+                            : [`Interest on capital: ${formatCurrency(interestOnlyMonthly)}`])].join('\n')}
+                    className={`mt-2.5 px-3 py-1.5 min-h-[44px] rounded-lg border flex items-center justify-between gap-2 tabular-nums ${isLight
                     ? 'bg-cyan-50/70 border-cyan-200/80 text-cyan-950'
                     : 'bg-cyan-500/10 border-cyan-400/25 text-cyan-100'}`}>
                     <div className="min-w-0">
@@ -1595,7 +1634,7 @@ function CompanyLogo({ company, className = 'w-6 h-6' }) {
 /**
  * Main Pension Income Modal
  */
-export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleIncludeInProjection, t, language, aiProvider, aiModel, apiKeyOverride, geminiApiKey, fiscalParameters, familyStatus, onUpdateFiscalData, getCachedAIAnalysis, onCacheAIAnalysis }) {
+export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, accountResults, onClose, onSave, onToggleIncludeInProjection, t, language, aiProvider, aiModel, apiKeyOverride, geminiApiKey, fiscalParameters, familyStatus, onUpdateFiscalData, getCachedAIAnalysis, onCacheAIAnalysis }) {
 
     const { theme } = useTheme();
     const isLight = theme === 'light';
@@ -1821,7 +1860,9 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
 
     // Monthly expenses - use average from results (considers life events) if available
     // Falls back to initial value if no results yet
-    const monthlyExpenses = results?.averageNetWithdrawal || parseFloat(inputs.monthlyNetIncomeDesired) || 10000;
+    // Expenses stay as in the account in every view (only the accumulated capital follows the purchasing-power view)
+    const monthlyExpenses = (results?.valueView === 'today' ? accountResults?.averageNetWithdrawal : results?.averageNetWithdrawal)
+        || parseFloat(inputs.monthlyNetIncomeDesired) || 10000;
     const retirementStartAge = parseFloat(inputs.retirementStartAge) || 67;
     const retirementEndAge = parseFloat(inputs.retirementEndAge) || 90;
     const effectiveOfficialRetirementAge = parseFloat(pensionOfficialRetirementAge) || DEFAULT_OFFICIAL_RETIREMENT_AGE;
@@ -1890,6 +1931,8 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
     }, [maslekaDisplaySummary, maslekaProductTypeFilter, maslekaCompanyFilter, maslekaProductRateFilter, maslekaStatusFilter, language]);
 
     // Use Balance at End of Period as requested by user
+    // Purchasing-power view applies to the accumulated capital only; pension sources and amounts stay as entered
+    const capitalInPurchasingPower = results?.valueView === 'today';
     const capitalAtRetirement = useMemo(() => {
         // Strict check: if balanceAtEnd exists (even if 0), use it.
         // It matches the dashboard's "Balance at End" box.
@@ -1899,7 +1942,13 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
         return results?.balanceAtRetirement || 0;
     }, [results]);
 
-    const capitalReturnRate = pensionInterestRate;
+    // The capital keeps growing at the pension interest rate after the plan ends. In the purchasing-power
+    // view the capital is in today's money, so it grows at the real rate (pension rate net of inflation):
+    // otherwise later ages (e.g. 67) would mix today's money with future shekels.
+    const cpiForCapital = parseFloat(inputs?.inflationRate) || 0;
+    const capitalReturnRate = capitalInPurchasingPower && cpiForCapital > 0
+        ? ((1 + pensionInterestRate / 100) / (1 + cpiForCapital / 100) - 1) * 100
+        : pensionInterestRate;
 
     // Update National Insurance when age changes or income sources change
     const nonNISourcesKey = JSON.stringify(incomeSources.filter(s => s.type !== 'nationalInsurance').map(s => ({ id: s.id, amount: s.amount, startAge: s.startAge, endAge: s.endAge, enabled: s.enabled })));
@@ -2691,12 +2740,17 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                 </p>
                             </div>
                         </div>
-                        <button
-                            onClick={onClose}
-                            className={`p-2 rounded-lg transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-white/10 text-gray-400'}`}
-                        >
-                            <X size={20} />
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                            {valueViewEnabled && (
+                                <ValueViewToggle inputs={inputs} language={language} isLight={isLight} variant="pill" />
+                            )}
+                            <button
+                                onClick={onClose}
+                                className={`p-2 rounded-lg transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-white/10 text-gray-400'}`}
+                            >
+                                <X size={20} />
+                            </button>
+                        </div>
                     </div>
 
                     {/* Content - Fixed Height Main Container with Flex Layout */}
@@ -2705,7 +2759,15 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                             <div className={`p-3 rounded-lg ${isLight ? 'bg-blue-50 border border-blue-100' : 'bg-blue-500/10 border border-blue-500/20'}`}>
                                 <div className={`text-xs ${isLight ? 'text-blue-600' : 'text-blue-400'}`}>{t('capitalAtRetirement') || 'הון בסיום התקופה'}</div>
-                                <div className={`text-lg font-bold ${isLight ? 'text-blue-700' : 'text-blue-300'}`}>{formatCurrency(capitalAtRetirement)}</div>
+                                <div
+                                    data-testid="pension-capital"
+                                    className={`text-lg font-bold ${capitalInPurchasingPower ? (isLight ? 'text-amber-700' : 'text-amber-300') : (isLight ? 'text-blue-700' : 'text-blue-300')}`}
+                                    title={capitalInPurchasingPower ? (language === 'he'
+                                        ? `בכוח קנייה של היום (הערכה).${Number.isFinite(accountResults?.balanceAtEnd) ? ` בחשבון: ${formatCurrency(accountResults.balanceAtEnd)}` : ''}`
+                                        : `In today's purchasing power (estimate).${Number.isFinite(accountResults?.balanceAtEnd) ? ` In the account: ${formatCurrency(accountResults.balanceAtEnd)}` : ''}`) : undefined}
+                                >
+                                    {formatCurrency(capitalAtRetirement)}
+                                </div>
                             </div>
                             <div className={`p-3 rounded-lg ${isLight ? 'bg-emerald-50 border border-emerald-100' : 'bg-emerald-500/10 border border-emerald-500/20'}`}>
                                 <div className={`text-xs ${isLight ? 'text-emerald-600' : 'text-emerald-400'}`}>
@@ -3912,6 +3974,7 @@ export function PensionIncomeModal({ inputs, results, onClose, onSave, onToggleI
                                         milestone={milestone}
                                         range161d={milestone161dRange?.byAge?.get(milestone.age) || null}
                                         reserveRangeSpace={Boolean(milestone161dRange && milestone161dRange.basketAfterSev > 0)}
+                                        showCapitalSplit={summary.milestones.some(m => (m.capitalFromSources || 0) > 0)}
                                         t={t}
                                         language={language}
                                         isLight={isLight}

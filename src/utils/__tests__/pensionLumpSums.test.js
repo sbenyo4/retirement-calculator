@@ -147,3 +147,35 @@ describe('pension summary does not double count lump sums already in the project
         expect(atEnd(calculateRetirementIncomeSummary(fromPension))).toBe(900000);
     });
 });
+
+describe('pension window: accumulated capital split into plan savings and pension capital sources', () => {
+    const lump = (id, startAge, amount) => ({ id, type: 'capital', name: id, isLumpSum: true, isTaxable: false, amount, startAge, endAge: null, enabled: true });
+
+    it('keeps the sources money apart from the savings, with its growth, and the parts add up to the total', () => {
+        const summary = calculateRetirementIncomeSummary({
+            incomeSources: [lump('gemel', 67, 300000)],
+            retirementStartAge: 50, retirementEndAge: 65,
+            capital: 1000000, monthlyExpenses: 0, capitalReturnRate: 4,
+        });
+        const at65 = summary.milestones.find(m => m.age === 65);
+        const at67 = summary.milestones.find(m => m.age === 67);
+        expect(at65.capitalFromSources).toBe(0);
+        expect(at65.capitalFromSavings).toBe(at65.accumulatedCapital);
+        expect(at67.capitalFromSources).toBe(300000);
+        expect(at67.capitalFromSavings).toBeCloseTo(1000000 * 1.04 ** 2, -1);
+        expect(at67.capitalFromSavings + at67.capitalFromSources).toBe(at67.accumulatedCapital);
+    });
+
+    it('takes a monthly deficit from both parts in proportion', () => {
+        const summary = calculateRetirementIncomeSummary({
+            incomeSources: [lump('gemel', 66, 500000), { id: 'p', type: 'pension', amount: 1, startAge: 68, endAge: null, isTaxable: false, enabled: true }],
+            retirementStartAge: 50, retirementEndAge: 65,
+            capital: 500000, monthlyExpenses: 2000, capitalReturnRate: 0,
+        });
+        const at68 = summary.milestones.find(m => m.age === 68);
+        // 66→68: 24 months of ~2,000 deficit on a 50/50 pool (before that only the savings paid)
+        expect(at68.capitalFromSavings + at68.capitalFromSources).toBe(at68.accumulatedCapital);
+        expect(at68.capitalFromSources).toBeLessThan(500000);
+        expect(at68.capitalFromSavings).toBeLessThan(at68.capitalFromSources);
+    });
+});

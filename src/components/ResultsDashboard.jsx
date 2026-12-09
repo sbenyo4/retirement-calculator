@@ -1775,11 +1775,23 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                             ? mergeGlobalPensionFields(profiles.find(p => p.id === selectedProfileIds[0])?.data || inputs, inputs)
                             : inputs
                         }
-                        results={
-                            isCompareMode && selectedProfileIds.length === 1
-                                ? profileResults?.find(r => r.id === selectedProfileIds[0])?.results || activeResults
-                                : activeResults
-                        }
+                        {...(() => {
+                            // Account amounts of whatever is shown (math / dynamic simulation / AI / one compared profile);
+                            // the accumulated capital follows the purchasing-power view, pension sources never do.
+                            // Available in every mode, so the button is always in the pension window.
+                            const profileView = isCompareMode && selectedProfileIds.length === 1
+                                ? profileResults?.find(r => r.id === selectedProfileIds[0])?.results
+                                : null;
+                            const accountView = profileView || (activeResults === results ? rawResults : activeResults);
+                            const pensionInputs = isCompareMode && selectedProfileIds.length === 1
+                                ? mergeGlobalPensionFields(profiles.find(p => p.id === selectedProfileIds[0])?.data || inputs, inputs)
+                                : inputs;
+                            return {
+                                results: valueView === 'today' ? toPurchasingPower(accountView, pensionInputs) : accountView,
+                                accountResults: accountView,
+                                valueViewEnabled: true,
+                            };
+                        })()}
                         onClose={() => setShowPensionModal(false)}
                         onToggleIncludeInProjection={(checked) => {
                             setInputs(prev => ({ ...prev, includePensionInProjection: Boolean(checked) }));

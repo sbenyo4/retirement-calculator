@@ -672,6 +672,10 @@ export function calculateRetirementIncomeSummary({
     // Calculate income and accumulated capital at each milestone age
     // Start from retirementEndAge (where capital is calculated)
     let accumulatedCapital = capital;
+    // Part of accumulatedCapital that came from pension capital sources (lump sums / 161d commutation);
+    // the rest is the savings accumulated in the plan. Both grow at the same rate and the monthly
+    // deficit is taken from both in proportion, so the split always adds up to the total.
+    let sourcesCapital = 0;
     let previousAge = retirementEndAge;
     let cumulativeLumpSums = [];
 
@@ -784,23 +788,28 @@ export function calculateRetirementIncomeSummary({
 
             // Apply interest and deficit/surplus each month; clamp at 0 so debt doesn't eat future lump sums
             for (let m = 0; m < months; m++) {
-                accumulatedCapital = Math.max(0, accumulatedCapital * (1 + monthlyRate) - previousMonthlyDeficit);
+                const grown = accumulatedCapital * (1 + monthlyRate);
+                const sourcesShare = accumulatedCapital > 0 ? sourcesCapital / accumulatedCapital : 0;
+                accumulatedCapital = Math.max(0, grown - previousMonthlyDeficit);
+                sourcesCapital = accumulatedCapital * sourcesShare;
             }
         }
 
         // Add any lump sum at this age
         if (lumpSumsByAge[age]) {
             accumulatedCapital += lumpSumsByAge[age];
+            sourcesCapital += lumpSumsByAge[age];
             cumulativeLumpSums = [...cumulativeLumpSums, ...(lumpSumItemsByAge[age] || [])];
         }
 
         // Ensure capital doesn't go below 0 for display
         const displayCapital = Math.max(0, Math.round(accumulatedCapital));
         const totalLumpSumsCapital = cumulativeLumpSums.reduce((sum, item) => sum + item.amount, 0);
-        const portfolioCapital = Math.max(0, displayCapital - Math.round(totalLumpSumsCapital));
-        const lumpSumScale = totalLumpSumsCapital > displayCapital && totalLumpSumsCapital > 0
-            ? displayCapital / totalLumpSumsCapital
-            : 1;
+        const capitalFromSources = Math.min(displayCapital, Math.max(0, Math.round(sourcesCapital)));
+        const capitalFromSavings = displayCapital - capitalFromSources;
+        const portfolioCapital = capitalFromSavings;
+        // Each source's share of the sources capital (with its growth since it arrived)
+        const lumpSumScale = totalLumpSumsCapital > 0 ? capitalFromSources / totalLumpSumsCapital : 1;
         const capitalBreakdown = [
             ...(portfolioCapital > 0 ? [{
                 id: 'base_portfolio',
@@ -827,6 +836,8 @@ export function calculateRetirementIncomeSummary({
             age,
             income: currentMilestoneIncome,
             accumulatedCapital: displayCapital,
+            capitalFromSavings,
+            capitalFromSources,
             capitalBreakdown,
             monthlyDeficit: Math.max(0, monthlyDeficit),
             monthlySurplus: Math.max(0, -monthlyDeficit),

@@ -852,9 +852,10 @@ export function comparePlanWithBudget(inputs, budgetPlan) {
  * Annual rate the budget screen projects expenses with: the plan's inflation, or a country default when none
  * is set (same rule as the budget screen). Decimal (0.025 = 2.5%).
  */
-export function budgetInflationRate(inputs, language = 'he') {
+export function budgetInflationRate(inputs) {
+    // Only the inflation set in the parameters (0 = no budget inflation anywhere)
     const r = parseFloat(inputs?.inflationRate) || 0;
-    return r > 0 ? r / 100 : (language === 'he' ? 0.035 : 0.025);
+    return r > 0 ? r / 100 : 0;
 }
 
 /**
@@ -868,6 +869,45 @@ export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, base
     main.inflationRate = rate;
     main.today = rate > 0 ? summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, 0) : null;
     return main;
+}
+
+/**
+ * Break-even inflation for the budget: the yearly inflation (expenses grow from today's prices, the target stays
+ * fixed) at which spending first goes above the target.
+ *  - firstYearRate / firstYear: lowest rate that makes at least one retirement year exceed the target, and that year
+ *    (0 = already above the target without inflation; null = no rate can do it, e.g. only the current year left).
+ *  - totalRate: rate at which the total over all years turns negative (0 = already; null = not below 50%).
+ */
+export function budgetBreakEvenInflation(budgetData, inputs, baseYear = new Date().getFullYear(), baseMonth = new Date().getMonth() + 1) {
+    const today = summarizeBudgetCore(budgetData, inputs, baseYear, baseMonth, 0);
+    if (!today.hasData || today.yearlyComparison.length === 0) return null;
+    let firstYearRate = null;
+    let firstYear = null;
+    for (const r of today.yearlyComparison) {
+        const n = Math.max(0, r.year - baseYear);
+        let rate;
+        if (r.budgetMonthly > r.targetMonthly) rate = 0;
+        else if (n === 0 || r.budgetMonthly <= 0) continue;
+        else rate = Math.pow(r.targetMonthly / r.budgetMonthly, 1 / n) - 1;
+        if (firstYearRate === null || rate < firstYearRate) {
+            firstYearRate = rate;
+            firstYear = r.year;
+        }
+    }
+    let totalRate;
+    if (today.totalDiff < 0) totalRate = 0;
+    else if (summarizeBudgetCore(budgetData, inputs, baseYear, baseMonth, 0.5).totalDiff >= 0) totalRate = null;
+    else {
+        let lo = 0;
+        let hi = 0.5;
+        for (let i = 0; i < 40; i++) {
+            const mid = (lo + hi) / 2;
+            if (summarizeBudgetCore(budgetData, inputs, baseYear, baseMonth, mid).totalDiff < 0) hi = mid;
+            else lo = mid;
+        }
+        totalRate = hi;
+    }
+    return { firstYearRate, firstYear, totalRate };
 }
 
 function summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, inflationRate) {

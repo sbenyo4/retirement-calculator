@@ -5,7 +5,7 @@ import { canShowPurchasingPower } from '../../utils/valueView';
 
 /**
  * Switch between amounts as the account will show them and today's purchasing power.
- * Shared (and saved) across screens; hidden when inflation is 0.
+ * Shared (and saved) across screens. Shown only when the inflation rate in the parameters is above 0.
  * variant 'icon' = icon only, 'pill' = icon + short label (label hidden on small screens).
  */
 export function ValueViewToggle({ inputs, language = 'he', isLight, variant = 'icon', className = '' }) {

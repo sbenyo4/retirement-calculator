@@ -48,6 +48,7 @@ import {
     computeBucketHealthSummary,
     computeFireAndSafetyMetrics,
     computeTopSensitivityDrivers,
+    budgetBreakEvenInflation,
     budgetInflationRate,
     summarizeBudgetData,
     summarizeChecklistData,
@@ -697,6 +698,39 @@ export default function RetirementSummaryView({
         [budgetToday]
     );
     const budgetInflationPct = budgetToday ? +(budgetSummary.inflationRate * 100).toFixed(1) : 0;
+    // Yearly inflation at which spending would go above the target (expenses grow, the target stays fixed)
+    const budgetBreakEven = useMemo(() => budgetBreakEvenInflation(budgetRaw, inputs), [budgetRaw, inputs]);
+    const pctLabel = (rate) => `${(rate * 100).toFixed(1)}%`;
+    // A break-even rate is rounded UP (e.g. 3.04% → 3.1%) so the shown rate really causes the deficit
+    const ceilPctLabel = (rate) => `${(Math.ceil(rate * 1000 - 1e-9) / 10).toFixed(1)}%`;
+    const paramInflation = (parseFloat(inputs?.inflationRate) || 0) / 100;
+    const budgetBreakEvenLine = budgetBreakEven && budgetBreakEven.firstYearRate !== undefined ? (() => {
+        const { firstYearRate, firstYear, totalRate } = budgetBreakEven;
+        const atRisk = firstYearRate !== null && paramInflation > 0 && paramInflation >= firstYearRate;
+        const text = firstYearRate === null
+            ? (isHe ? 'אינפלציה לא תגרום לחריגה מהיעד' : 'Inflation cannot push spending above the target')
+            : firstYearRate === 0
+                ? (isHe ? `חריגה מהיעד גם בלי אינפלציה (${firstYear})` : `Above the target even without inflation (${firstYear})`)
+                : (isHe ? `חריגה תתחיל מאינפלציה של ${ceilPctLabel(firstYearRate)} לשנה (ב-${firstYear})` : `Spending exceeds the target from ${ceilPctLabel(firstYearRate)} yearly inflation (in ${firstYear})`);
+        const title = [
+            isHe ? 'ההוצאות גדלות לפי האינפלציה מהיום, היעד (המשיכה) קבוע.' : 'Expenses grow with inflation from today; the target (withdrawal) stays fixed.',
+            totalRate === null
+                ? (isHe ? 'הסכום הכולל לכל השנים לא יהפוך לגירעון גם באינפלציה של 50%' : 'The total over all years stays positive even at 50% inflation')
+                : totalRate === 0
+                    ? (isHe ? 'הסכום הכולל לכל השנים כבר בגירעון' : 'The total over all years is already negative')
+                    : (isHe ? `הסכום הכולל לכל השנים יהפוך לגירעון מאינפלציה של ${ceilPctLabel(totalRate)}` : `The total over all years turns negative from ${ceilPctLabel(totalRate)} inflation`),
+            isHe ? `האינפלציה בפרמטרים: ${pctLabel(paramInflation)}` : `Inflation in the parameters: ${pctLabel(paramInflation)}`,
+        ].join('\n');
+        return (
+            <div
+                data-testid="budget-breakeven-inflation"
+                title={title}
+                className={`leading-4 ${atRisk ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold') : ''}`}
+            >
+                {text}
+            </div>
+        );
+    })() : null;
     // Year-by-year: what the budget leaves over vs the target, and the running total (nominal, no returns)
     const budgetSavingsTooltip = budgetSummary.hasData && budgetSummary.yearlyComparison.length > 0
         ? [
@@ -1496,14 +1530,15 @@ export default function RetirementSummaryView({
                     </div>
 
                     <div className={`mt-auto text-[11px] pt-1 border-t ${isLight ? 'border-slate-100 text-slate-600' : 'border-white/10 text-slate-300'}`}>
-                        <div className="flex flex-wrap items-center justify-between gap-1">
-                            <span>
+                        {/* One fact per line (target · savings/deficit · break-even inflation · break-even withdrawal) */}
+                        <div className="space-y-0.5">
+                            <div className="leading-4">
                                 {budgetSummary.hasVariableIncome
                                     ? (isHe ? `יעד משתנה: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}` : `Target: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}`)
                                     : (isHe ? `יעד קבוע: ${fmt(desiredMonthly)}` : `Target: ${fmt(desiredMonthly)}`)}
-                            </span>
+                            </div>
                             {budgetSummary.hasData && (
-                                <span title={budgetSavingsTooltip || undefined} className={budgetSummary.deficitYearsCount > 0 ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold') : (isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold')}>
+                                <div title={budgetSavingsTooltip || undefined} className={`leading-4 ${budgetSummary.deficitYearsCount > 0 ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold') : (isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold')}`}>
                                     {budgetSummary.deficitYearsCount > 0
                                         ? (isHe ? `חריגה ב-${budgetSummary.deficitYearsCount} ש׳ · סה״כ ${fmtSignedShort(budgetSummary.totalDiff)}` : `${budgetSummary.deficitYearsCount}y deficit · total ${fmtSignedShort(budgetSummary.totalDiff)}`)
                                         : (isHe ? `חיסכון כולל ${fmtSignedShort(budgetSummary.totalDiff)}` : `Total savings ${fmtSignedShort(budgetSummary.totalDiff)}`)}
@@ -1512,10 +1547,11 @@ export default function RetirementSummaryView({
                                             {isHe ? ` (היום ${fmtSignedShort(budgetToday.totalDiff)})` : ` (today ${fmtSignedShort(budgetToday.totalDiff)})`}
                                         </span>
                                     )}
-                                </span>
+                                </div>
                             )}
+                            {budgetSummary.hasData && budgetBreakEvenLine}
+                            {breakEvenBudgetLabel && <div className="leading-4">{breakEvenBudgetLabel}</div>}
                         </div>
-                        {breakEvenBudgetLabel && <div className="leading-4">{breakEvenBudgetLabel}</div>}
                     </div>
                 </div>
 

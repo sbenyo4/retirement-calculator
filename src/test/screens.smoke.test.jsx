@@ -255,6 +255,20 @@ describe('screens render without errors', () => {
         expect(container.textContent.length).toBeGreaterThan(0);
     });
 
+    it('BudgetPlanner: inflation switch follows the parameters, with a clear within/above-target status', async () => {
+        const { default: BudgetPlanner } = await import('../components/BudgetPlanner');
+        const inflInputs = { ...inputs, inflationRate: 3 };
+        await renderSettled(<BudgetPlanner inputs={inflInputs} setInputs={noop} results={calculateRetirementProjection(inflInputs)} t={t} language={language} isLight={false} />);
+        expect(screen.getByTestId('budget-inflation-toggle')).not.toBeDisabled();
+        const status = screen.getByTestId('budget-inflation-status');
+        expect(status.textContent).toContain('3.0%');
+        expect(status.getAttribute('title')).toMatch(/באינפלציה של 3.0%/);
+        cleanup();
+        await renderSettled(<BudgetPlanner inputs={{ ...inputs, inflationRate: 0 }} setInputs={noop} results={results} t={t} language={language} isLight={false} />);
+        expect(screen.getByTestId('budget-inflation-toggle')).toBeDisabled();
+        expect(screen.getByTestId('budget-inflation-status').getAttribute('title')).toBeNull();
+    }, 30000);
+
     it('FixedVarModal (budget fixed/variable)', async () => {
         const { FixedVarModal } = await import('../components/budget/FixedVarModal');
         await renderSettled(
@@ -604,6 +618,63 @@ describe('screens render without errors', () => {
             <PensionIncomeModal inputs={inputs} results={results} onClose={noop} onSave={noop} onToggleIncludeInProjection={noop} t={t} language={language} familyStatus="single" />
         );
     });
+
+    it('ResultsDashboard: the pension window opened from the results has the purchasing-power button', async () => {
+        const { ResultsDashboard } = await import('../components/ResultsDashboard');
+        const { setDisplayPref } = await import('../utils/displayPrefs');
+        setDisplayPref('valueView', 'account');
+        const inflInputs = { ...inputs, inflationRate: 2 };
+        const props = {
+            results: calculateRetirementProjection(inflInputs), inputs: inflInputs, setInputs: noop, t, language, calculationMode: 'mathematical',
+            profiles: [], selectedProfileIds: [], setSelectedProfileIds: noop, profileResults: [],
+            setShowInterestSensitivity: noop, setShowIncomeSensitivity: noop, setShowAgeSensitivity: noop,
+        };
+        await renderSettled(<ResultsDashboard {...props} />);
+        await act(async () => { window.dispatchEvent(new CustomEvent('app:command', { detail: 'open:pension' })); });
+        for (let i = 0; i < 10; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+        await screen.findByTestId('pension-capital', {}, { timeout: 10000 });
+        // One in the results header, one in the pension window
+        expect(screen.getAllByTestId('value-view-toggle').length).toBe(2);
+    }, 30000);
+
+    it('PensionIncomeModal: age cards split capital and interest into savings vs pension capital sources', async () => {
+        const { PensionIncomeModal } = await import('../components/PensionIncomeModal');
+        const planInputs = {
+            ...inputs, retirementEndAge: 65, pensionOfficialRetirementAge: 67,
+            pensionIncomeSources: [
+                { id: 'g', type: 'capital', name: 'גמל', isLumpSum: true, isTaxable: false, amount: 400000, startAge: 67, endAge: null, enabled: true },
+                { id: 'p', type: 'pension', name: 'פנסיה', amount: 6000, startAge: 67, endAge: null, isTaxable: true, enabled: true },
+            ],
+        };
+        await renderSettled(
+            <PensionIncomeModal inputs={planInputs} results={calculateRetirementProjection(planInputs)} onClose={noop} onSave={noop} onToggleIncludeInProjection={noop} t={t} language={language} familyStatus="single" />
+        );
+        const capitalSplits = screen.getAllByTestId('capital-split');
+        const interestSplits = screen.getAllByTestId('interest-split');
+        expect(capitalSplits.length).toBeGreaterThanOrEqual(2); // in every age card, so the cards keep the same height
+        expect(interestSplits.length).toBe(capitalSplits.length);
+        expect(capitalSplits.at(-1).textContent).toContain('צבירה');
+        expect(capitalSplits.at(-1).textContent).toContain('מקורות');
+        expect(capitalSplits.at(-1).querySelector('.truncate')).toBeNull(); // never cut
+    }, 30000);
+
+    it('PensionIncomeModal: purchasing-power view changes only the accumulated capital', async () => {
+        const { PensionIncomeModal } = await import('../components/PensionIncomeModal');
+        const { toPurchasingPower } = await import('../utils/valueView');
+        const inflInputs = { ...inputs, inflationRate: 2 };
+        const account = calculateRetirementProjection(inflInputs);
+        const today = toPurchasingPower(account, inflInputs);
+        const digits = (el) => Number(el.textContent.replace(/\D/g, ''));
+        await renderSettled(
+            <PensionIncomeModal inputs={inflInputs} results={today} accountResults={account} valueViewEnabled onClose={noop} onSave={noop} onToggleIncludeInProjection={noop} t={t} language={language} familyStatus="single" />
+        );
+        expect(screen.getByTestId('value-view-toggle')).toBeInTheDocument();
+        expect(digits(screen.getByTestId('pension-capital'))).toBe(Math.round(today.balanceAtEnd));
+        expect(screen.getByTestId('pension-capital').getAttribute('title')).toContain('בחשבון');
+        // Expenses stay as in the account
+        const expensesLabel = screen.getAllByText(t('monthlyExpenses') || 'הוצאות חודשיות')[0];
+        expect(digits(expensesLabel.nextElementSibling)).toBe(Math.round(account.averageNetWithdrawal));
+    }, 30000);
 
     it('AIInsightsView', async () => {
         const { default: AIInsightsView } = await import('../components/AIInsightsView');

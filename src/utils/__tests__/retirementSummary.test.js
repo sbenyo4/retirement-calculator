@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+    budgetBreakEvenInflation,
     budgetInflationRate,
     buildBudgetIncomeByYear,
     comparePlanWithBudget,
@@ -333,7 +334,8 @@ describe('retirementSummary utilities', () => {
         expect(plain.inflationRate).toBe(0);
         const rate = budgetInflationRate(inputs, 'he');
         expect(rate).toBeCloseTo(0.02);
-        expect(budgetInflationRate({ inflationRate: 0 }, 'he')).toBeCloseTo(0.035); // same default as the budget screen
+        expect(budgetInflationRate({ inflationRate: 0 }, 'he')).toBe(0); // no inflation in the parameters = none in the budget
+        expect(summarizeBudgetData(budgetData, { ...inputs, inflationRate: 0 }, baseYear, 1, { inflationRate: budgetInflationRate({ inflationRate: 0 }) }).today).toBeNull();
         const infl = summarizeBudgetData(budgetData, inputs, baseYear, 1, { inflationRate: rate });
         const budgets = infl.yearlyComparison.map(r => r.budgetMonthly);
         expect(budgets[0]).toBeCloseTo(12000, 0);
@@ -345,6 +347,27 @@ describe('retirementSummary utilities', () => {
         // Today's-prices summary is the same as with the switch off
         expect(infl.today.budgetAvg).toBe(plain.budgetAvg);
         expect(infl.today.totalDiff).toBe(plain.totalDiff);
+    });
+
+    it('finds the yearly inflation at which spending first goes above the fixed target', () => {
+        const baseYear = 2030;
+        const inputs = { ...sampleInputs, currentAge: 60, retirementStartAge: 60, retirementEndAge: 62, monthlyNetIncomeDesired: 10000 };
+        const budgetData = {
+            items: [{ id: 'food', amount: 8000, frequency: 'monthly', enabled: true }],
+            retirementYearTotals: { 2030: 8000, 2031: 9000, 2032: 6000 },
+        };
+        const be = budgetBreakEvenInflation(budgetData, inputs, baseYear, 1);
+        // 2031: 9,000 × (1+r) > 10,000 → r ≈ 11.1%; 2032 would need ≈ 29.1%
+        expect(be.firstYear).toBe(2031);
+        expect(be.firstYearRate).toBeCloseTo(10000 / 9000 - 1, 4);
+        // At the total break-even rate the total over all years is about zero
+        const atTotal = summarizeBudgetData(budgetData, inputs, baseYear, 1, { inflationRate: be.totalRate });
+        expect(Math.abs(atTotal.totalDiff)).toBeLessThan(50);
+        expect(be.totalRate).toBeGreaterThan(be.firstYearRate);
+        // Already above the target without inflation
+        const over = budgetBreakEvenInflation({ ...budgetData, retirementYearTotals: { 2030: 12000, 2031: 9000, 2032: 6000 } }, inputs, baseYear, 1);
+        expect(over.firstYearRate).toBe(0);
+        expect(over.firstYear).toBe(2030);
     });
 
     it('FIRE metrics use the budget average as planned spending when a budget exists', () => {

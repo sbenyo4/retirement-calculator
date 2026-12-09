@@ -26,7 +26,8 @@ import { useDraggable } from '../hooks/useDraggable';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { getProjectedAgeDate, getProjectedYear } from '../utils/dateUtils';
-import { getRetirementMonthsByYear } from '../utils/retirementSummary';
+import { budgetBreakEvenInflation, getRetirementMonthsByYear, summarizeBudgetData } from '../utils/retirementSummary';
+import { applyResolvedWithdrawalTarget } from '../utils/calculators/goalSeek.js';
 import { useDisplayPref } from '../utils/displayPrefs';
 
 const SAVE_DEBOUNCE_MS = 1000;
@@ -2581,12 +2582,13 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
     const [items, setItems] = useState(() => DEFAULT_ITEMS.map(normalizeBudgetItem));
     const [householdSize, setHouseholdSize] = useState(2);
     // Shared + saved: also grows the budget by inflation in the summary screen
-    const [showInflation, setShowInflation] = useDisplayPref('budgetInflation');
+    const [showInflationPref, setShowInflation] = useDisplayPref('budgetInflation');
 
     // Effective annual inflation rate: use inputs if set, else country default
-    const inflationRate = inputs.inflationRate > 0
-        ? inputs.inflationRate / 100
-        : (isHe ? 0.035 : 0.025);
+    // Only the inflation rate set in the parameters; with no inflation there is nothing to project
+    const inflationRate = parseFloat(inputs.inflationRate) > 0 ? parseFloat(inputs.inflationRate) / 100 : 0;
+    const inflationAvailable = inflationRate > 0;
+    const showInflation = showInflationPref && inflationAvailable;
     const currentYear = new Date().getFullYear();
     const [loaded, setLoaded] = useState(false);
     const saveAllowedRef = useRef(false); // only true after successful Firestore load
@@ -3322,6 +3324,36 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
         };
     }, [inputs, getResolvedItemsForYear, suggestedRetirementAdj, effectiveRetirementAdj, retirementModeByYear, defaultRetirementModeStartYear, retirementEndYear]);
     retirementYearTotalsRef.current = retirementBudgetPlan?.totals;
+
+    // Does the inflation in the parameters push retirement spending above the target (the withdrawal, fixed)?
+    // Same calculation as the summary's "budget vs target by year" card.
+    const inflationCheck = useMemo(() => {
+        if (!inflationAvailable || !retirementBudgetPlan) return null;
+        const data = { items, yearAmounts, retirementYearTotals: retirementBudgetPlan.totals };
+        const effInputs = applyResolvedWithdrawalTarget(inputs, results?.goalSeekBaseWithdrawal);
+        const atRate = summarizeBudgetData(data, effInputs, undefined, undefined, { inflationRate });
+        if (!atRate.hasData) return null;
+        const firstDeficit = atRate.yearlyComparison.find(r => r.diff < 0);
+        return {
+            deficitYears: atRate.deficitYearsCount,
+            firstDeficitYear: firstDeficit?.year ?? null,
+            breakEven: budgetBreakEvenInflation(data, effInputs),
+        };
+    }, [inflationAvailable, retirementBudgetPlan, items, yearAmounts, inputs, results?.goalSeekBaseWithdrawal, inflationRate]);
+    // Overall (all retirement years) — shown in the tooltip; the colour follows the selected year only
+    const inflationCheckOverall = (() => {
+        if (!inflationCheck) return null;
+        const be = inflationCheck.breakEven;
+        const beRate = be?.firstYearRate > 0 ? `${(Math.ceil(be.firstYearRate * 1000 - 1e-9) / 10).toFixed(1)}%` : null;
+        if (inflationCheck.deficitYears > 0) {
+            return isHe
+                ? `בכל שנות הפרישה: חריגה ב-${inflationCheck.deficitYears} שנים (החל מ-${inflationCheck.firstDeficitYear})`
+                : `Over all retirement years: above the target in ${inflationCheck.deficitYears} years (from ${inflationCheck.firstDeficitYear})`;
+        }
+        return isHe
+            ? `בכל שנות הפרישה: אין חריגה${beRate ? `. חריגה תתחיל מ-${beRate} לשנה (ב-${be.firstYear})` : ''}`
+            : `Over all retirement years: within the target${beRate ? `. It exceeds it from ${beRate} yearly (in ${be.firstYear})` : ''}`;
+    })();
 
     const startRetirementAdjEdit = useCallback(() => {
         const adj = suggestedRetirementAdj || { additions: [], increases: [] };
@@ -4080,7 +4112,16 @@ Gap vs target and what can be optimized.`;
     ]);
 
     const pct = target > 0 ? Math.min(totalMonthly / target, 1.5) : 0;
-    const projectedTarget = target * projFactor;
+    // Selected year: expenses grown by the parameters' inflation to this year vs this year's (fixed) target
+    const yearInflationDeficit = inflationAvailable && totalProjectedMonthly > target;
+    const inflationStatusTitle = inflationAvailable ? [
+        isHe
+            ? `${selectedYear} באינפלציה של ${(inflationRate * 100).toFixed(1)}%: הוצאות ${currency}${Math.round(totalProjectedMonthly).toLocaleString()} מול יעד ${currency}${target.toLocaleString()} (${yearInflationDeficit ? 'חריגה' : 'מרווח'} ${currency}${Math.abs(Math.round(target - totalProjectedMonthly)).toLocaleString()})`
+            : `${selectedYear} at ${(inflationRate * 100).toFixed(1)}% inflation: expenses ${currency}${Math.round(totalProjectedMonthly).toLocaleString()} vs target ${currency}${target.toLocaleString()} (${yearInflationDeficit ? 'over by' : 'buffer'} ${currency}${Math.abs(Math.round(target - totalProjectedMonthly)).toLocaleString()})`,
+        ...(inflationCheckOverall ? [inflationCheckOverall] : []),
+    ].join('\n') : undefined;
+    // The target (withdrawal) is fixed in shekels; only expenses grow with inflation
+    const projectedTarget = target;
     const projectedPct = projectedTarget > 0 ? Math.min(totalProjectedMonthly / projectedTarget, 1.5) : 0;
     const gap = target - totalMonthly;
     const projectedGap = projectedTarget - totalProjectedMonthly;
@@ -4425,17 +4466,30 @@ Gap vs target and what can be optimized.`;
                     )}
                     {/* Inflation projection controls — always visible, no layout shift */}
                     <button
-                        onClick={() => setShowInflation(v => !v)}
-                        className="shrink-0 p-0.5 transition-colors"
-                        title={isHe ? (showInflation ? 'הסתר הקרנת אינפלציה' : 'הצג הקרנת אינפלציה') : (showInflation ? 'Hide inflation projection' : 'Show inflation projection')}
+                        onClick={() => { if (inflationAvailable) setShowInflation(v => !v); }}
+                        disabled={!inflationAvailable}
+                        data-testid="budget-inflation-toggle"
+                        className={`shrink-0 p-0.5 transition-colors ${inflationAvailable ? '' : 'opacity-40 cursor-not-allowed'}`}
+                        title={!inflationAvailable
+                            ? (isHe ? 'אין אינפלציה בפרמטרים. הגדר שיעור אינפלציה כדי להפעיל' : 'No inflation in the parameters. Set an inflation rate to enable')
+                            : isHe ? (showInflation ? 'הסתר הקרנת אינפלציה' : 'הצג הקרנת אינפלציה') : (showInflation ? 'Hide inflation projection' : 'Show inflation projection')}
                     >
                         {showInflation
                             ? <ToggleRight size={18} className="text-blue-500" />
                             : <ToggleLeft size={18} className={isLight ? 'text-slate-400' : 'text-gray-400'} />}
                     </button>
-                    <span className={`shrink-0 ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>
+                    <span
+                        data-testid="budget-inflation-status"
+                        title={inflationStatusTitle}
+                        className={`shrink-0 inline-flex items-center gap-1 ${!inflationAvailable ? `opacity-50 ${isLight ? 'text-slate-400' : 'text-gray-500'}`
+                            : yearInflationDeficit ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold')
+                            : (isLight ? 'text-emerald-600' : 'text-emerald-400')}`}
+                    >
                         📈 {isHe ? 'אינפלציה' : 'Inflation'} {(inflationRate * 100).toFixed(1)}%
                         {showInflation && projYears > 0 ? ` · +${projYears}${isHe ? 'ש' : 'y'}` : ''}
+                        {inflationAvailable && (yearInflationDeficit
+                            ? <AlertTriangle size={12} aria-label={isHe ? 'חריגה מהיעד בשנה זו' : 'Above target this year'} />
+                            : <Check size={12} aria-label={isHe ? 'ללא חריגה בשנה זו' : 'Within target this year'} />)}
                     </span>
                 </div>
 
