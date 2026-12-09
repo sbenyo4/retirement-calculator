@@ -681,6 +681,25 @@ describe('screens render without errors', () => {
         await renderSettled(<AIInsightsView inputs={inputs} results={results} language={language} t={t} />);
     });
 
+    it('AIInsightsView: shows the computed score and age next to the AI ones', async () => {
+        const { default: AIInsightsView } = await import('../components/AIInsightsView');
+        const insightsData = {
+            readinessScore: 95,
+            executiveSummary: 'סיכום',
+            retirementAgeRecommendation: { recommendedAge: 63, reasoning: 'נימוק' },
+            codeReadiness: {
+                score: 100, threshold: 85, recommendedAge: 52.7, recommendedAgeScore: 100, strong: true,
+                components: [{ key: 'crashes', he: 'עמידה במשברים', en: 'Crashes', points: 25, max: 25, detailHe: '5/5', detailEn: '5/5' }],
+                checked: [{ age: 52.7, score: 100 }, { age: 53.7, score: 100 }],
+            },
+        };
+        await renderSettled(<AIInsightsView inputs={inputs} results={results} language={language} t={t} insightsData={insightsData} />);
+        expect(screen.getByTestId('code-readiness-score').textContent).toContain('100');
+        expect(screen.getByTestId('code-readiness-score').textContent).toContain('AI 95');
+        expect(screen.getByTestId('code-readiness-score').getAttribute('title')).toContain('עמידה במשברים');
+        expect(screen.getByTestId('code-recommended-age').textContent).toContain('52.7');
+    });
+
     it.each([
         ['ScenarioModal', () => import('../components/ScenarioModal'), (C) => <C isOpen onClose={noop} onSave={noop} onPreview={noop} onCancel={noop} inputs={inputs} language={language} t={t} />],
         ['CrashAnalysisModal', () => import('../components/CrashAnalysisModal'), (C) => <C isOpen onClose={noop} analysisInputs={inputs} language={language} />],

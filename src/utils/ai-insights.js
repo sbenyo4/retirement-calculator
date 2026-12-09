@@ -54,6 +54,7 @@ import {
     summarizeBudgetData,
 } from './retirementSummary';
 import { getDisplayPref } from './displayPrefs';
+import { STRONG_SCORE, findRecommendedRetirementAge } from './readinessScore';
 
 /**
  * Computes the same stress-test, Monte Carlo, pension floor, bucket health, budget,
@@ -683,7 +684,7 @@ ${milestoneLines}
         "readinessScore": number, // 0-${maxAllowedScore} score strictly following the rubric above (incorporating crash resilience, Monte Carlo, and safety buffer)
         "executiveSummary": "string", // 2-3 sentences with specific numbers: current savings, projected balance at retirement, balance at end, monthly income vs required
         "retirementAgeRecommendation": {
-            "recommendedAge": number, // The specific age recommended (e.g. 67)
+            "recommendedAge": number, // The EARLIEST retirement age at which this plan (same monthly spending) would meet the 85–100 band above. If the current plan already meets it, this is the current age or earlier — never later. If it does not, the age at which it would.
             "reasoning": "string" // Must include exact amounts: e.g. "Retiring at 65 leaves a ${currency}200,000 deficit; 2 more years close it via ${currency}X compounding + ${currency}Y extra contributions"
         },
         "analysis": {
@@ -1060,6 +1061,9 @@ export async function getAIInsights(inputs, results, provider, model, apiKeyOver
 
         const onRetry = null;
 
+        // The AI request runs while the deterministic score / recommended age are computed locally
+        const aiPromise = (async () => {
+        let responseText = "";
         if (provider === 'gemini') {
             const { GoogleGenerativeAI } = await import("@google/generative-ai");
             const genAI = new GoogleGenerativeAI(apiKey);
@@ -1067,7 +1071,7 @@ export async function getAIInsights(inputs, results, provider, model, apiKeyOver
             responseText = await withRetry(async () => {
                 const genModel = genAI.getGenerativeModel({
                     model: model,
-                    generationConfig: { responseMimeType: "application/json" }
+                    generationConfig: { responseMimeType: "application/json", temperature: 0 }
                 });
                 // Pass the abort signal so aborting actually cancels the in-flight request.
                 const result = await genModel.generateContent(prompt, { signal });
@@ -1083,6 +1087,7 @@ export async function getAIInsights(inputs, results, provider, model, apiKeyOver
                 return openai.chat.completions.create({
                     messages: [{ role: "user", content: prompt }],
                     model: model,
+                    temperature: 0,
                     response_format: { type: "json_object" }
                 }, { signal });
             }, { onRetry, ...INSIGHT_RETRY_OPTIONS });
@@ -1097,12 +1102,26 @@ export async function getAIInsights(inputs, results, provider, model, apiKeyOver
                 return anthropic.messages.create({
                     model: model,
                     max_tokens: 4096,
+                    temperature: 0,
                     messages: [{ role: "user", content: prompt }]
                 }, { signal });
             }, { onRetry, ...INSIGHT_RETRY_OPTIONS });
 
             responseText = message.content[0].text;
         }
+        return responseText;
+        })();
+        aiPromise.catch(() => {}); // handled when awaited below
+
+        // Deterministic score + recommended age from the same criteria, for comparison with the AI
+        let codeReadiness = null;
+        try {
+            codeReadiness = await findRecommendedRetirementAge(inputs, results, budgetData, { signal });
+        } catch (err) {
+            if (err?.name === 'AbortError') throw err;
+            logger.warn('Deterministic readiness skipped:', err);
+        }
+        responseText = await aiPromise;
 
         // Check if aborted while waiting for response
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -1111,6 +1130,17 @@ export async function getAIInsights(inputs, results, provider, model, apiKeyOver
         const parsed = parseAiJson(responseText);
         if (parsed && typeof parsed.readinessScore === 'number' && Number.isFinite(parsed.readinessScore)) {
             parsed.readinessScore = Math.max(0, Math.min(maxAllowedScore, Math.round(parsed.readinessScore)));
+        }
+        if (parsed && codeReadiness) {
+            parsed.codeReadiness = {
+                score: codeReadiness.currentScore,
+                components: codeReadiness.currentComponents,
+                recommendedAge: codeReadiness.age,
+                recommendedAgeScore: codeReadiness.score,
+                strong: codeReadiness.strong,
+                threshold: STRONG_SCORE,
+                checked: codeReadiness.checked,
+            };
         }
         return parsed;
 

@@ -84,6 +84,19 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
 
     // Use insightsData from props
     const insights = insightsData;
+    // Deterministic score / recommended age (same criteria the AI got), shown next to the AI's
+    const code = insights?.codeReadiness || null;
+    const codeScoreTitle = code ? [
+        isHebrew ? `ציון מחושב בקוד מאותם קריטריונים: ${code.score}/100` : `Score computed from the same criteria: ${code.score}/100`,
+        ...(code.components || []).map(c => `${isHebrew ? c.he : c.en} (${isHebrew ? c.detailHe : c.detailEn}): ${c.points}/${c.max}`),
+        isHebrew ? 'אותה תוכנית תמיד מקבלת אותו ציון' : 'The same plan always gets the same score',
+    ].join('\n') : undefined;
+    const codeAgeTitle = code ? [
+        isHebrew
+            ? `הגיל המוקדם ביותר עם ציון ${code.threshold}+ באותה משיכה חודשית${code.recommendedAge != null ? ` (ציון ${code.recommendedAgeScore})` : ' — לא נמצא בטווח שנבדק'}`
+            : `Earliest age scoring ${code.threshold}+ with the same monthly withdrawal${code.recommendedAge != null ? ` (score ${code.recommendedAgeScore})` : ' — none in the checked range'}`,
+        ...(code.checked || []).map(r => `${isHebrew ? 'גיל' : 'Age'} ${r.age}: ${r.score}`),
+    ].join('\n') : undefined;
 
     // Styling
     const cardClass = isLight ? "bg-white border border-slate-300 shadow-md" : "bg-white/5 border border-white/10";
@@ -230,9 +243,26 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
                                             </div>
                                         </div>
                                         <div>
-                                            <h2 className={`text-xl font-bold ${textPrimary} mb-2`}>
-                                                {safeT('readinessScore', 'Readiness Score')}
-                                            </h2>
+                                            <div className="flex flex-wrap items-center gap-2 mb-2">
+                                                <h2 className={`text-xl font-bold ${textPrimary}`}>
+                                                    {safeT('readinessScore', 'Readiness Score')}
+                                                </h2>
+                                                {code && Number.isFinite(code.score) && (
+                                                    <span
+                                                        data-testid="code-readiness-score"
+                                                        title={codeScoreTitle}
+                                                        className={`inline-flex items-baseline gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border ${code.score >= 85
+                                                            ? (isLight ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30')
+                                                            : code.score >= 50
+                                                                ? (isLight ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-amber-500/15 text-amber-300 border-amber-500/30')
+                                                                : (isLight ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-rose-500/15 text-rose-300 border-rose-500/30')}`}
+                                                    >
+                                                        {isHebrew ? 'ציון מחושב' : 'Computed score'}
+                                                        <bdi className="tabular-nums">{code.score}</bdi>
+                                                        <span className="font-normal opacity-75">{isHebrew ? `· AI ${insights.readinessScore}` : `· AI ${insights.readinessScore}`}</span>
+                                                    </span>
+                                                )}
+                                            </div>
                                             <p className={`text-sm ${textSecondary} leading-relaxed`}>
                                                 {insights.executiveSummary}
                                             </p>
@@ -260,6 +290,15 @@ function AIInsightsView({ inputs, results, aiProvider, aiModel, apiKeyOverride, 
                                             <span className={`text-sm ${textSecondary}`}>
                                                 ({safeT('current', 'Current Plan')}: {inputs.retirementStartAge})
                                             </span>
+                                            {code && (
+                                                <span
+                                                    data-testid="code-recommended-age"
+                                                    title={codeAgeTitle}
+                                                    className={`text-sm font-semibold ${isLight ? 'text-slate-700' : 'text-gray-200'}`}
+                                                >
+                                                    · {isHebrew ? 'מחושב' : 'Computed'}: <bdi className="tabular-nums">{code.recommendedAge ?? (isHebrew ? 'לא נמצא' : 'none')}</bdi>
+                                                </span>
+                                            )}
                                         </div>
                                         <p className={`text-sm ${textSecondary} leading-relaxed`}>
                                             {insights.retirementAgeRecommendation.reasoning}
