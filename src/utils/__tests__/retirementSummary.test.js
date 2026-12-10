@@ -158,6 +158,17 @@ describe('retirementSummary utilities', () => {
         expect(retDriver.upside).toBeGreaterThan(0);
     });
 
+    it('the earlier-retirement probe never goes below the current age (rounding to 0.1)', () => {
+        // 54.53 − 0.79 = 53.74 → rounded 53.7, before today: used to throw and drop every driver
+        const inputs = { ...sampleInputs, currentAge: 53.74, retirementStartAge: 54.53 };
+        const base = calculateRetirementProjection(inputs);
+        const drivers = computeTopSensitivityDrivers(inputs, base.balanceAtEnd);
+        expect(drivers.length).toBeGreaterThanOrEqual(3);
+        const age = drivers.find((d) => d.id === 'retAge');
+        expect(age).toBeDefined();
+        expect(age.downside).not.toBe(0);
+    });
+
     it('labels one-sided drivers honestly (0% inflation, less than a year to retirement)', () => {
         // The inflation driver belongs to the legacy real-terms model
         const inputs = { ...sampleInputs, inflationRate: 0, currentAge: 57.5, retirementStartAge: 58, inflationModel: 'real' };

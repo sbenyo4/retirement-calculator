@@ -128,8 +128,14 @@ export function computeTopSensitivityDrivers(inputs, baselineEndBalance) {
     const parsedSafeRate = parseFloat(inputs.bucketSafeRate);
     const safeRate = Number.isFinite(parsedSafeRate) ? parsedSafeRate : retRate;
 
+    // One probe that the engine rejects counts as "no change" instead of dropping every driver
     const evalEnd = (patch) => {
-        const res = calculateRetirementProjection({ ...inputs, ...patch }, null, { skipRequiredCapitalSearch: true });
+        let res;
+        try {
+            res = calculateRetirementProjection({ ...inputs, ...patch }, null, { skipRequiredCapitalSearch: true });
+        } catch {
+            return baselineEndBalance;
+        }
         return Number.isFinite(res?.balanceAtEnd) ? res.balanceAtEnd : baselineEndBalance;
     };
 
@@ -212,7 +218,8 @@ export function computeTopSensitivityDrivers(inputs, baselineEndBalance) {
         const earlierDelta = Math.min(1, Math.max(0, retStart - curAge));
         const hasEarlier = earlierDelta >= 0.25;
         const down = hasEarlier
-            ? evalEnd({ retirementStartAge: Math.round((retStart - earlierDelta) * 10) / 10 }) - baselineEndBalance
+            // Rounded to 0.1 but never below the current age (53.74 would round to 53.7, before today)
+            ? evalEnd({ retirementStartAge: Math.max(curAge, Math.round((retStart - earlierDelta) * 10) / 10) }) - baselineEndBalance
             : 0;
         const symmetric = Math.abs(earlierDelta - 1) < 0.05;
         // Less than a year left: the "earlier" side is only the remaining months, so say so
