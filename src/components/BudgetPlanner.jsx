@@ -1,12 +1,12 @@
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import { ChevronDown, ChevronUp, Plus, Trash2, Target, RotateCcw, BrainCircuit, Loader2, Search, X, History, Clock, ToggleLeft, ToggleRight, MessageSquare, Bell, Save, Send, BarChart3, Calculator, RefreshCw, Copy, Undo2, Redo2, TrendingUp, Lock, Unlock, Globe, AlertTriangle, Sparkles, Check } from 'lucide-react';
 import { MaintenanceCalcPanel } from './MaintenanceCalcPanel';
 import { syncComponentReminders } from '../hooks/useReminders';
 import { InsightRenderer } from './budget/InsightRenderer';
-import { BudgetStatsModal } from './budget/BudgetStatsModal';
 import { CategorySection } from './budget/CategorySection';
-import { FixedVarModal } from './budget/FixedVarModal';
-import { LocationSuggestModal } from './budget/LocationSuggestModal';
+const BudgetStatsModal = lazy(() => import('./budget/BudgetStatsModal').then(m => ({ default: m.BudgetStatsModal })));
+const FixedVarModal = lazy(() => import('./budget/FixedVarModal').then(m => ({ default: m.FixedVarModal })));
+const LocationSuggestModal = lazy(() => import('./budget/LocationSuggestModal').then(m => ({ default: m.LocationSuggestModal })));
 import { retirementAdditionMonthly, retirementIncreaseMonthly, effectiveIsFixed } from './budget/budgetUtils';
 import { EVENT_TYPES } from '../constants';
 import { useAuth } from '../contexts/AuthContext';
@@ -19,8 +19,6 @@ import { budgetBreakEvenInflation, getRetirementMonthsByYear, summarizeBudgetDat
 import { applyResolvedWithdrawalTarget } from '../utils/calculators/goalSeek.js';
 import { useDisplayPref } from '../utils/displayPrefs';
 import { useBudgetTargetPct } from '../utils/budgetTargetSetting';
-
-export { LocationSuggestModal };
 
 const SAVE_DEBOUNCE_MS = 1000;
 
@@ -2699,68 +2697,78 @@ Gap vs target and what can be optimized.`;
         </div>
 
         {showStats && (
-            <BudgetStatsModal
-                isOpen={true}
-                onClose={() => setShowStats(false)}
-                items={items}
-                inputs={inputs}
-                results={results}
-                inflationRate={inflationRate}
-                showInflation={showInflation}
-                isLight={isLight}
-                isHe={isHe}
-                currency={currency}
-                t={t}
-                sliderConsumed={sliderConsumed}
-                setSliderConsumed={setSliderConsumed}
-                retirementAdj={effectiveRetirementAdj}
-                showRetirementMode={showRetirementMode}
-                setShowRetirementMode={setShowRetirementMode}
-                isRetirementModeManual={retirementModeByYear[selectedYear] !== undefined}
-                getResolvedItemsForYear={getResolvedItemsForYear}
-                retirementModeByYear={retirementModeByYear}
-                defaultRetirementModeStartYear={defaultRetirementModeStartYear}
-                retirementEndYear={retirementEndYear}
-            />
+            <Suspense fallback={null}>
+                <BudgetStatsModal
+                    isOpen={true}
+                    onClose={() => setShowStats(false)}
+                    items={items}
+                    inputs={inputs}
+                    results={results}
+                    inflationRate={inflationRate}
+                    showInflation={showInflation}
+                    isLight={isLight}
+                    isHe={isHe}
+                    currency={currency}
+                    t={t}
+                    sliderConsumed={sliderConsumed}
+                    setSliderConsumed={setSliderConsumed}
+                    retirementAdj={effectiveRetirementAdj}
+                    showRetirementMode={showRetirementMode}
+                    setShowRetirementMode={setShowRetirementMode}
+                    isRetirementModeManual={retirementModeByYear[selectedYear] !== undefined}
+                    getResolvedItemsForYear={getResolvedItemsForYear}
+                    retirementModeByYear={retirementModeByYear}
+                    defaultRetirementModeStartYear={defaultRetirementModeStartYear}
+                    retirementEndYear={retirementEndYear}
+                />
+            </Suspense>
         )}
-        <FixedVarModal
-            isOpen={showFixedVar}
-            onClose={() => setShowFixedVar(false)}
-            items={items}
-            isHe={isHe}
-            isLight={isLight}
-            currency={currency}
-            maxYear={retirementEndYear}
-            initialYear={selectedYear}
-            aiProvider={aiProvider}
-            aiModel={aiModel}
-            apiKeyOverride={apiKeyOverride}
-            LocationSuggestModal={LocationSuggestModal}
-            results={results}
-            inputs={inputs}
-            retirementAdj={effectiveRetirementAdj}
-            retirementModeByYear={retirementModeByYear}
-            defaultRetirementModeStartYear={defaultRetirementModeStartYear}
-            retirementEndYear={retirementEndYear}
-            getResolvedItemsForYear={getResolvedItemsForYear}
-            onAddToRetirementPlan={handleAddTripToRetirementPlan}
-        />
-        <LocationSuggestModal
-            isOpen={showDirectLocations}
-            onClose={() => setShowDirectLocations(false)}
-            availableAmount={Math.max(0, directSpare + directVariableMonthly)}
-            userMonthlyCost={totalMonthly}
-            monthlySavingsAmount={directSpare}
-            withdrawalMonthlyAmount={target || 0}
-            year={selectedYear}
-            currency={currency}
-            isHe={isHe}
-            isLight={isLight}
-            aiProvider={aiProvider}
-            aiModel={aiModel}
-            apiKeyOverride={apiKeyOverride}
-            onAddToRetirementPlan={handleAddTripToRetirementPlan}
-        />
+        {showFixedVar && (
+            <Suspense fallback={null}>
+                <FixedVarModal
+                    isOpen={true}
+                    onClose={() => setShowFixedVar(false)}
+                    items={items}
+                    isHe={isHe}
+                    isLight={isLight}
+                    currency={currency}
+                    maxYear={retirementEndYear}
+                    initialYear={selectedYear}
+                    aiProvider={aiProvider}
+                    aiModel={aiModel}
+                    apiKeyOverride={apiKeyOverride}
+                    LocationSuggestModal={LocationSuggestModal}
+                    results={results}
+                    inputs={inputs}
+                    retirementAdj={effectiveRetirementAdj}
+                    retirementModeByYear={retirementModeByYear}
+                    defaultRetirementModeStartYear={defaultRetirementModeStartYear}
+                    retirementEndYear={retirementEndYear}
+                    getResolvedItemsForYear={getResolvedItemsForYear}
+                    onAddToRetirementPlan={handleAddTripToRetirementPlan}
+                />
+            </Suspense>
+        )}
+        {showDirectLocations && (
+            <Suspense fallback={null}>
+                <LocationSuggestModal
+                    isOpen={true}
+                    onClose={() => setShowDirectLocations(false)}
+                    availableAmount={Math.max(0, directSpare + directVariableMonthly)}
+                    userMonthlyCost={totalMonthly}
+                    monthlySavingsAmount={directSpare}
+                    withdrawalMonthlyAmount={target || 0}
+                    year={selectedYear}
+                    currency={currency}
+                    isHe={isHe}
+                    isLight={isLight}
+                    aiProvider={aiProvider}
+                    aiModel={aiModel}
+                    apiKeyOverride={apiKeyOverride}
+                    onAddToRetirementPlan={handleAddTripToRetirementPlan}
+                />
+            </Suspense>
+        )}
         </>
     );
 }

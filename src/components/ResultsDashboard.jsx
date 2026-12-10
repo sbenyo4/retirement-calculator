@@ -9,10 +9,11 @@ import { isPlanFunded } from '../utils/calculators/helpers';
 import { computeEndBalanceRange, getAvailableEndBalanceRangeModes, readSavedEndBalanceRangeMode, saveEndBalanceRangeMode, getDisplayedRangeMin } from '../utils/endBalanceRange';
 import { mergeGlobalPensionFields } from '../utils/pensionFields';
 import { summarizeAccumulation } from '../utils/accumulationSummary';
-import { AmortizationTable, AmortizationTableButton, AmortizationTableModal } from './AmortizationTable';
-import { SensitivityRangeChart, SensitivityRangeButton, SensitivityRangeModal } from './SensitivityRangeChart';
-import { SensitivityHeatmapButton, SensitivityHeatmapModal } from './SensitivityHeatmap';
-import { InflationButton, InflationModal } from './InflationRealityCheck';
+import { AmortizationTableButton, SensitivityRangeButton, SensitivityHeatmapButton, InflationButton } from './ResultsToolbarButtons';
+const AmortizationTableModal = React.lazy(() => import('./AmortizationTable').then(m => ({ default: m.AmortizationTableModal })));
+const SensitivityRangeModal = React.lazy(() => import('./SensitivityRangeChart').then(m => ({ default: m.SensitivityRangeModal })));
+const SensitivityHeatmapModal = React.lazy(() => import('./SensitivityHeatmap').then(m => ({ default: m.SensitivityHeatmapModal })));
+const InflationModal = React.lazy(() => import('./InflationRealityCheck').then(m => ({ default: m.InflationModal })));
 import { PensionIncomeButton } from './PensionIncomeButton';
 import { MonthlyBreakEven } from './MonthlyBreakEven';
 import { RetirementIncomeCoverageStatus } from './RetirementIncomeCoverageStatus';
@@ -1734,40 +1735,56 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                 </div >
             )}
             {/* Modals — outside the tab ternary so they work from any tab */}
-            <AmortizationTableModal
-                isOpen={showAmortizationModal}
-                onClose={() => setShowAmortizationModal(false)}
-                history={history}
-                t={t}
-                language={language}
-            />
+            {showAmortizationModal && (
+                <Suspense fallback={null}>
+                    <AmortizationTableModal
+                        isOpen={true}
+                        onClose={() => setShowAmortizationModal(false)}
+                        history={history}
+                        t={t}
+                        language={language}
+                    />
+                </Suspense>
+            )}
 
-            <SensitivityRangeModal
-                isOpen={showSensitivityModal}
-                onClose={() => setShowSensitivityModal(false)}
-                inputs={sensitivityInputs}
-                t={t}
-                language={language}
-                aiProvider={aiProvider}
-                aiModel={aiModel}
-                apiKeyOverride={apiKeyOverride}
-            />
+            {showSensitivityModal && (
+                <Suspense fallback={null}>
+                    <SensitivityRangeModal
+                        isOpen={true}
+                        onClose={() => setShowSensitivityModal(false)}
+                        inputs={sensitivityInputs}
+                        t={t}
+                        language={language}
+                        aiProvider={aiProvider}
+                        aiModel={aiModel}
+                        apiKeyOverride={apiKeyOverride}
+                    />
+                </Suspense>
+            )}
 
-            <SensitivityHeatmapModal
-                isOpen={showHeatmapModal}
-                onClose={() => setShowHeatmapModal(false)}
-                inputs={sensitivityInputs === inputs ? analysisInputs : sensitivityInputs}
-                t={t}
-                language={language}
-                sourceName={sensitivitySourceName}
-            />
+            {showHeatmapModal && (
+                <Suspense fallback={null}>
+                    <SensitivityHeatmapModal
+                        isOpen={true}
+                        onClose={() => setShowHeatmapModal(false)}
+                        inputs={sensitivityInputs === inputs ? analysisInputs : sensitivityInputs}
+                        t={t}
+                        language={language}
+                        sourceName={sensitivitySourceName}
+                    />
+                </Suspense>
+            )}
 
-            <InflationModal
-                isOpen={showInflationModal}
-                onClose={() => setShowInflationModal(false)}
-                t={t}
-                language={language}
-            />
+            {showInflationModal && (
+                <Suspense fallback={null}>
+                    <InflationModal
+                        isOpen={true}
+                        onClose={() => setShowInflationModal(false)}
+                        t={t}
+                        language={language}
+                    />
+                </Suspense>
+            )}
 
             {showPensionModal && (
                 <Suspense fallback={null}>

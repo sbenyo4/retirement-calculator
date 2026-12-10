@@ -393,7 +393,7 @@ describe('screens render without errors', () => {
         async function openWithSavedPlan(onClose = noop) {
             const db = await import('../utils/db');
             db.getTripPlans.mockResolvedValueOnce([savedPlan]);
-            const { LocationSuggestModal } = await import('../components/BudgetPlanner');
+            const { LocationSuggestModal } = await import('../components/budget/LocationSuggestModal');
             const { fireEvent } = await import('@testing-library/react');
             await renderSettled(
                 <LocationSuggestModal
@@ -439,7 +439,7 @@ describe('screens render without errors', () => {
         });
 
         it('find mode: the savings budget shows per-month and per-day amounts, not totals', async () => {
-            const { LocationSuggestModal } = await import('../components/BudgetPlanner');
+            const { LocationSuggestModal } = await import('../components/budget/LocationSuggestModal');
             const { fireEvent } = await import('@testing-library/react');
             await renderSettled(
                 <LocationSuggestModal
@@ -458,7 +458,7 @@ describe('screens render without errors', () => {
         });
 
         it('a search still running when the window closes does not show its result after reopening', async () => {
-            const { LocationSuggestModal } = await import('../components/BudgetPlanner');
+            const { LocationSuggestModal } = await import('../components/budget/LocationSuggestModal');
             const { fireEvent } = await import('@testing-library/react');
             // Hold every network call until after the reopen
             const pending = [];

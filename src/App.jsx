@@ -28,12 +28,13 @@ const ChatWidget = React.lazy(() => import('./components/ChatWidget').then(m => 
 const ScreenLockOverlay = React.lazy(() => import('./components/ScreenLockOverlay').then(m => ({ default: m.ScreenLockOverlay })));
 const IdleWarningModal = React.lazy(() => import('./components/IdleWarningModal').then(m => ({ default: m.IdleWarningModal })));
 
-// Preload ResultsDashboard chunk on first user interaction
-let _preloaded = false;
+// Preload ResultsDashboard chunk on first user interaction or data load
+let _preloadPromise = null;
 const preloadResultsDashboard = () => {
-  if (_preloaded) return;
-  _preloaded = true;
-  import('./components/ResultsDashboard');
+  if (!_preloadPromise) {
+    _preloadPromise = import('./components/ResultsDashboard').catch(() => {});
+  }
+  return _preloadPromise;
 };
 
 // Hooks
@@ -248,12 +249,19 @@ function MainApp() {
       return undefined;
     }
 
-    // Preload the ResultsDashboard chunk during the splash delay so the
-    // Suspense boundary resolves instantly when the main UI appears.
-    preloadResultsDashboard();
-
-    const timeoutId = setTimeout(() => setStartupDelayDone(true), 450);
-    return () => clearTimeout(timeoutId);
+    // Dismiss splash as soon as ResultsDashboard chunk finishes preloading
+    // (capped at 450ms so a slow chunk never stalls the splash).
+    let cancelled = false;
+    const finish = () => { if (!cancelled) setStartupDelayDone(true); };
+    const timeoutId = setTimeout(finish, 450);
+    preloadResultsDashboard().then(() => {
+      clearTimeout(timeoutId);
+      finish();
+    });
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+    };
   }, [inputsLoaded, settingsLoaded]);
 
   // Sync calculation results to sessionStorage so smart alerts can read them

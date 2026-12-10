@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronUp, X, Lock, Unlock, Globe } from 'lucide-react';
 import { useDraggable } from '../../hooks/useDraggable';
@@ -326,23 +326,25 @@ export function FixedVarModal({
         </div>,
         document.body
     )}
-    {LocationSuggestModal && (
-        <LocationSuggestModal
-            isOpen={showLocations}
-            onClose={() => setShowLocations(false)}
-            availableAmount={Math.max(0, (spare ?? 0) + variableTotal)}
-            userMonthlyCost={total}
-            monthlySavingsAmount={Math.max(0, spare ?? 0)}
-            withdrawalMonthlyAmount={activeIncome}
-            year={selectedYear}
-            currency={currency}
-            isHe={isHe}
-            isLight={isLight}
-            aiProvider={aiProvider}
-            aiModel={aiModel}
-            apiKeyOverride={apiKeyOverride}
-            onAddToRetirementPlan={onAddToRetirementPlan}
-        />
+    {showLocations && LocationSuggestModal && (
+        <Suspense fallback={null}>
+            <LocationSuggestModal
+                isOpen={true}
+                onClose={() => setShowLocations(false)}
+                availableAmount={Math.max(0, (spare ?? 0) + variableTotal)}
+                userMonthlyCost={total}
+                monthlySavingsAmount={Math.max(0, spare ?? 0)}
+                withdrawalMonthlyAmount={activeIncome}
+                year={selectedYear}
+                currency={currency}
+                isHe={isHe}
+                isLight={isLight}
+                aiProvider={aiProvider}
+                aiModel={aiModel}
+                apiKeyOverride={apiKeyOverride}
+                onAddToRetirementPlan={onAddToRetirementPlan}
+            />
+        </Suspense>
     )}
     </>
     );

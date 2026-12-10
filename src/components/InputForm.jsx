@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense } fr
 import { createPortal } from 'react-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { useDraggable } from '../hooks/useDraggable';
-import { getAvailableProviders, getAvailableModels, generatePrompt } from '../utils/ai-calculator';
+import { getAvailableProviders, getAvailableModels } from '../config/ai-models';
 import { calculateAgeFromDate, getProjectedYear as getProjectedYearUtil } from '../utils/dateUtils';
 import { generateBalancedVariableRates, computeAverageRate } from '../utils/variableRatesUtils';
 import { SIMULATION_TYPES } from '../utils/simulation-calculator';
@@ -11,10 +11,10 @@ import { Calculator, Sparkles, Split, Dices, Cpu, Server, Bot, Eye, Settings, X,
 import { CustomSelect } from './common/CustomSelect';
 import { LocalizedDateInput } from './common/LocalizedDateInput';
 import LifeEventsManager from './LifeEventsManager';
-import VariableRatesModal from './VariableRatesModal';
-import ScenarioModal from './ScenarioModal';
-import { AdditionalIncomeModal } from './AdditionalIncomeModal';
-import { IncomeScheduleModal } from './IncomeScheduleModal';
+const VariableRatesModal = React.lazy(() => import('./VariableRatesModal'));
+const ScenarioModal = React.lazy(() => import('./ScenarioModal'));
+const AdditionalIncomeModal = React.lazy(() => import('./AdditionalIncomeModal').then(m => ({ default: m.AdditionalIncomeModal })));
+const IncomeScheduleModal = React.lazy(() => import('./IncomeScheduleModal').then(m => ({ default: m.IncomeScheduleModal })));
 const SafeBucketAmountModal = React.lazy(() => import('./SafeBucketAmountModal'));
 
 export default function InputForm({
@@ -394,7 +394,7 @@ export default function InputForm({
                                         <Sparkles size={10} /> {t('aiMode')}
                                     </label>
                                     <div className="flex gap-1">
-                                        <button onClick={() => { const prompt = generatePrompt(inputs); setPromptText(prompt); }} className={`${iconClass} hover:text-blue-500`} title="Show Prompt" aria-label="Show Prompt"><Eye size={10} /></button>
+                                        <button onClick={() => { import('../utils/ai-calculator').then(m => setPromptText(m.generatePrompt(inputs))); }} className={`${iconClass} hover:text-blue-500`} title="Show Prompt" aria-label="Show Prompt"><Eye size={10} /></button>
                                         <div className="relative group">
                                             <button className={`${iconClass} hover:text-blue-500`} title="API Key" aria-label="API Key"><Settings size={10} /></button>
                                             <div className={`absolute right-0 top-full mt-1 w-48 border rounded-lg p-2 shadow-xl hidden group-hover:block z-[100] ${isLight ? 'bg-white border-gray-200' : 'bg-gray-900 border-white/20'}`}>
@@ -475,8 +475,7 @@ export default function InputForm({
                             <div className="flex gap-2">
                                 <button
                                     onClick={() => {
-                                        const prompt = generatePrompt(inputs);
-                                        setPromptText(prompt);
+                                        import('../utils/ai-calculator').then(m => setPromptText(m.generatePrompt(inputs)));
                                     }}
                                     className={`${iconClass} hover:text-blue-500 transition-colors`}
                                     title="Show Prompt"
@@ -1257,76 +1256,92 @@ export default function InputForm({
                             />
                         </Suspense>
                     )}
-                    <VariableRatesModal
-                        isOpen={showVariableRates}
-                        onClose={() => setShowVariableRates(false)}
-                        onCancel={() => {
-                            if (variableRatesSnapshotRef.current) setInputs(prev => ({ ...prev, ...variableRatesSnapshotRef.current }));
-                            setShowVariableRates(false);
-                        }}
-                        onPreview={(newRates) => {
-                            const key = activeVRType === 'accumulation' ? 'variableRates' :
-                                activeVRType === 'safe' ? 'safeVariableRates' : 'surplusVariableRates';
-                            setInputs(prev => ({ ...prev, [key]: newRates, variableRatesEnabled: true }));
-                        }}
-                        startYear={inputs.enableBuckets ? (activeVRType === 'accumulation' ? currentYear : startYear) : currentYear}
-                        endYear={inputs.enableBuckets ? (activeVRType === 'accumulation' ? startYear : endYear) : endYear}
-                        retirementStartYear={startYear}
-                        retirementEndYear={endYear}
-                        currentRate={
-                            activeVRType === 'accumulation' ? inputs.annualReturnRate :
-                                activeVRType === 'safe' ? inputs.bucketSafeRate :
-                                    inputs.bucketSurplusRate
-                        }
-                        variableRates={
-                            activeVRType === 'accumulation' ? (inputs.variableRates || {}) :
-                                activeVRType === 'safe' ? (inputs.safeVariableRates || {}) :
-                                    (inputs.surplusVariableRates || {})
-                        }
-                        bucketType={activeVRType}
-                        onSave={(newRates) => {
-                            const key = activeVRType === 'accumulation' ? 'variableRates' :
-                                activeVRType === 'safe' ? 'safeVariableRates' : 'surplusVariableRates';
-                            setInputs(prev => ({ ...prev, [key]: newRates, variableRatesEnabled: true }));
-                        }}
-                        language={language}
-                        t={t}
-                        inputs={inputs}
-                    />
+                    {showVariableRates && (
+                        <Suspense fallback={null}>
+                            <VariableRatesModal
+                                isOpen={true}
+                                onClose={() => setShowVariableRates(false)}
+                                onCancel={() => {
+                                    if (variableRatesSnapshotRef.current) setInputs(prev => ({ ...prev, ...variableRatesSnapshotRef.current }));
+                                    setShowVariableRates(false);
+                                }}
+                                onPreview={(newRates) => {
+                                    const key = activeVRType === 'accumulation' ? 'variableRates' :
+                                        activeVRType === 'safe' ? 'safeVariableRates' : 'surplusVariableRates';
+                                    setInputs(prev => ({ ...prev, [key]: newRates, variableRatesEnabled: true }));
+                                }}
+                                startYear={inputs.enableBuckets ? (activeVRType === 'accumulation' ? currentYear : startYear) : currentYear}
+                                endYear={inputs.enableBuckets ? (activeVRType === 'accumulation' ? startYear : endYear) : endYear}
+                                retirementStartYear={startYear}
+                                retirementEndYear={endYear}
+                                currentRate={
+                                    activeVRType === 'accumulation' ? inputs.annualReturnRate :
+                                        activeVRType === 'safe' ? inputs.bucketSafeRate :
+                                            inputs.bucketSurplusRate
+                                }
+                                variableRates={
+                                    activeVRType === 'accumulation' ? (inputs.variableRates || {}) :
+                                        activeVRType === 'safe' ? (inputs.safeVariableRates || {}) :
+                                            (inputs.surplusVariableRates || {})
+                                }
+                                bucketType={activeVRType}
+                                onSave={(newRates) => {
+                                    const key = activeVRType === 'accumulation' ? 'variableRates' :
+                                        activeVRType === 'safe' ? 'safeVariableRates' : 'surplusVariableRates';
+                                    setInputs(prev => ({ ...prev, [key]: newRates, variableRatesEnabled: true }));
+                                }}
+                                language={language}
+                                t={t}
+                                inputs={inputs}
+                            />
+                        </Suspense>
+                    )}
 
-                    <ScenarioModal
-                        isOpen={showScenario}
-                        onClose={() => setShowScenario(false)}
-                        onSave={(updates) => setInputs(prev => ({ ...prev, ...updates }))}
-                        onPreview={(updates) => setInputs(prev => ({ ...prev, ...updates }))}
-                        onCancel={() => { if (scenarioSnapshotRef.current) setInputs(prev => ({ ...prev, ...scenarioSnapshotRef.current })); setShowScenario(false); }}
-                        inputs={inputs}
-                        language={language}
-                        t={t}
-                        aiProvider={aiProvider}
-                        aiModel={aiModel}
-                        apiKeyOverride={apiKeyOverride}
-                    />
+                    {showScenario && (
+                        <Suspense fallback={null}>
+                            <ScenarioModal
+                                isOpen={true}
+                                onClose={() => setShowScenario(false)}
+                                onSave={(updates) => setInputs(prev => ({ ...prev, ...updates }))}
+                                onPreview={(updates) => setInputs(prev => ({ ...prev, ...updates }))}
+                                onCancel={() => { if (scenarioSnapshotRef.current) setInputs(prev => ({ ...prev, ...scenarioSnapshotRef.current })); setShowScenario(false); }}
+                                inputs={inputs}
+                                language={language}
+                                t={t}
+                                aiProvider={aiProvider}
+                                aiModel={aiModel}
+                                apiKeyOverride={apiKeyOverride}
+                            />
+                        </Suspense>
+                    )}
 
-                    <AdditionalIncomeModal
-                        isOpen={showAdditionalIncome}
-                        onClose={() => setShowAdditionalIncome(false)}
-                        inputs={inputs}
-                        setInputs={setInputs}
-                        t={t}
-                        language={language}
-                        currency={currency}
-                    />
-                    <IncomeScheduleModal
-                        isOpen={showIncomeSchedule}
-                        onClose={() => setShowIncomeSchedule(false)}
-                        inputs={inputs}
-                        setInputs={setInputs}
-                        language={language}
-                        currency={currency}
-                        startYear={startYear}
-                        endYear={endYear}
-                    />
+                    {showAdditionalIncome && (
+                        <Suspense fallback={null}>
+                            <AdditionalIncomeModal
+                                isOpen={true}
+                                onClose={() => setShowAdditionalIncome(false)}
+                                inputs={inputs}
+                                setInputs={setInputs}
+                                t={t}
+                                language={language}
+                                currency={currency}
+                            />
+                        </Suspense>
+                    )}
+                    {showIncomeSchedule && (
+                        <Suspense fallback={null}>
+                            <IncomeScheduleModal
+                                isOpen={true}
+                                onClose={() => setShowIncomeSchedule(false)}
+                                inputs={inputs}
+                                setInputs={setInputs}
+                                language={language}
+                                currency={currency}
+                                startYear={startYear}
+                                endYear={endYear}
+                            />
+                        </Suspense>
+                    )}
 
                     {/* Safe Bucket Separate Tax Popover */}
                     {safeTaxPopoverPos && createPortal(
