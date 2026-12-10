@@ -120,6 +120,16 @@ describe('screens render without errors', () => {
         expect(screen.queryByTestId('value-view-toggle')).toBeNull();
     });
 
+    it('RetirementSummaryView: invalid inputs (current age past the retirement age) show what to fix, no crash', async () => {
+        const { default: RetirementSummaryView } = await import('../components/RetirementSummaryView');
+        const lastValid = calculateRetirementProjection(inputs);
+        const bad = { ...inputs, currentAge: parseFloat(inputs.retirementStartAge) + 0.5 };
+        await renderSettled(<RetirementSummaryView inputs={bad} results={lastValid} language={language} t={t} />);
+        const box = screen.getByTestId('summary-invalid-inputs');
+        expect(box.textContent).toContain('הקלט לא תקין');
+        expect(box.textContent).toContain('גיל פרישה');
+    });
+
     it('RetirementSummaryView: purchasing-power button in the header (hidden in compare mode)', async () => {
         const { default: RetirementSummaryView } = await import('../components/RetirementSummaryView');
         const { fireEvent } = await import('@testing-library/react');

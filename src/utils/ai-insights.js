@@ -649,7 +649,7 @@ ${milestoneLines}
         "executiveSummary": "string", // 2-3 sentences with specific numbers: current savings, projected balance at retirement, balance at end, monthly income vs required
         "retirementAgeRecommendation": {
             "reasoning": "string", // Write this FIRST, before choosing the age. Must show the check: at the recommended age, the estimated value of the criteria that limited the score (e.g. Monte Carlo, buffer months, withdrawal rate) and why they reach the ${STRONG_SCORE}+ band there but not one year earlier. Exact amounts and percentages.
-            "expectedScore": number, // The readinessScore you expect this plan to get at recommendedAge under the rubric above (the app checks it against its own computed score for that age). It must be ${STRONG_SCORE}+: if your estimate for an age is below that, that age is NOT the answer — move later and re-estimate, year by year. Do not settle for a nearer age because it is "an improvement". Only if no age before the end age reaches ${STRONG_SCORE}, give the age with your highest expected score and say so in the reasoning.
+            "expectedScore": number, // 0-100, on the same scale as readinessScore (points / available points × 100 + adjustment — not the sum of points). The readinessScore you expect this plan to get at recommendedAge under the rubric above (the app checks it against its own computed score for that age). It must be ${STRONG_SCORE}+: if your estimate for an age is below that, that age is NOT the answer — move later and re-estimate, year by year. Do not settle for a nearer age because it is "an improvement". Only if no age before the end age reaches ${STRONG_SCORE}, give the age with your highest expected score and say so in the reasoning.
             "recommendedAge": number // The EARLIEST retirement age — not below the current age (${inputs.currentAge}), below the end age (${inputs.retirementEndAge}) — at which this plan, with the SAME monthly withdrawal, would score ${STRONG_SCORE}+ under the rubric above, and keep scoring ${STRONG_SCORE}+ at later ages. The end age is when the pensions start — it is not a candidate retirement age: the answer is when to stop working and live on the savings until then, so go through the ages between the current plan and the end age year by year. Estimate how each criterion moves per year of delay (use the "Scoring criteria at retirement age … → …" line, the contributions, the return and the shorter drawdown; effects are not linear: Monte Carlo and the buffer usually improve faster at first). If the current plan already scores ${STRONG_SCORE}+, consider earlier ages too.
         },
         "analysis": {
@@ -1222,6 +1222,14 @@ export async function getAIInsights(inputs, results, provider, model, apiKeyOver
                 parsed.codeReadiness.aiAgeRounds = rounds;
                 // Still at/after the plan's end age after the check rounds → shown as invalid, beside the computed age
                 parsed.codeReadiness.aiAgeOutOfPlan = current.problem === 'end';
+            }
+        }
+        // A score is 0–100 (points / available points × 100), never the raw sum of points (which can reach 105)
+        const rec = parsed?.retirementAgeRecommendation;
+        if (rec) {
+            for (const k of ['expectedScore', 'firstExpectedScore']) {
+                const v = Number(rec[k]);
+                if (rec[k] != null && Number.isFinite(v)) rec[k] = Math.max(0, Math.min(100, Math.round(v)));
             }
         }
         return parsed;

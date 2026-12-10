@@ -43,6 +43,7 @@ import { computeReadinessScore, STRONG_SCORE } from '../utils/readinessScore';
 import { ScoreCompareWindow } from './ScoreCompareWindow';
 import { cleanHebrewDeep } from '../utils/hebrewText';
 import { useBudgetTargetPct } from '../utils/budgetTargetSetting';
+import { validateInputs } from '../utils/calculators/validators';
 import {
     calculateIncomeAtAge,
     calculateRetirementIncomeSummary,
@@ -573,6 +574,12 @@ export default function RetirementSummaryView({
         () => applyResolvedWithdrawalTarget(configuredInputs, withdrawalTarget),
         [configuredInputs, withdrawalTarget]
     );
+    // Invalid inputs (e.g. the current age, from the birth date, has passed the retirement age): the projections
+    // below would throw, so they are skipped and the screen says what to fix instead of crashing
+    const inputErrors = useMemo(() => {
+        try { return validateInputs({ ...inputs, language }); } catch { return []; }
+    }, [inputs, language]);
+    const inputsValid = inputErrors.length === 0;
 
     const [budgetRaw, setBudgetRaw] = useState(null);
     const [checklistRaw, setChecklistRaw] = useState(null);
@@ -879,15 +886,21 @@ export default function RetirementSummaryView({
 
     // FIRE, 4% Rule SWR, real purchasing power & Margin of Safety
     const fireMetrics = useMemo(
-        () => computeFireAndSafetyMetrics(inputs, results, budgetSummary, pensionSummary.atOfficial),
-        [inputs, results, budgetSummary, pensionSummary.atOfficial]
+        () => {
+            if (!inputsValid) return null;
+            try { return computeFireAndSafetyMetrics(inputs, results, budgetSummary, pensionSummary.atOfficial); } catch { return null; }
+        },
+        [inputsValid, inputs, results, budgetSummary, pensionSummary.atOfficial]
     );
 
     // Safe / Surplus bucket allocation & health verdict
     // Wait for the crash sweep: without it the verdict would assume every crash is survived
     const bucketHealth = useMemo(
-        () => (summaryAnalytics.crashSummary ? computeBucketHealthSummary(inputs, results, summaryAnalytics.crashSummary) : null),
-        [inputs, results, summaryAnalytics.crashSummary]
+        () => {
+            if (!inputsValid || !summaryAnalytics.crashSummary) return null;
+            try { return computeBucketHealthSummary(inputs, results, summaryAnalytics.crashSummary); } catch { return null; }
+        },
+        [inputsValid, inputs, results, summaryAnalytics.crashSummary]
     );
 
     // Life events summary (total expenses, total income, net impact)
@@ -904,8 +917,11 @@ export default function RetirementSummaryView({
 
     // Top sensitivity drivers (Tornado)
     const topDrivers = useMemo(
-        () => computeTopSensitivityDrivers(inputs, endBalance),
-        [inputs, endBalance]
+        () => {
+            if (!inputsValid) return [];
+            try { return computeTopSensitivityDrivers(inputs, endBalance); } catch { return []; }
+        },
+        [inputsValid, inputs, endBalance]
     );
     const maxDriverAbs = useMemo(
         () => Math.max(1, ...topDrivers.map((d) => Math.max(Math.abs(d.upside), Math.abs(d.downside)))),
@@ -968,6 +984,26 @@ export default function RetirementSummaryView({
         pensionSummary.atRetEnd?.totalWithInterest || 0,
         pensionSummary.atOfficial?.totalWithInterest || 0
     );
+
+    if (!inputsValid) {
+        return (
+            <div dir={isHe ? 'rtl' : 'ltr'} data-testid="summary-invalid-inputs"
+                className={`rounded-2xl border p-5 ${isHe ? 'text-right' : 'text-left'} ${isLight ? 'border-amber-200 bg-amber-50 text-slate-800' : 'border-amber-400/30 bg-amber-500/10 text-gray-100'}`}>
+                <div className="flex items-center gap-2 mb-2">
+                    <AlertTriangle size={18} className={isLight ? 'text-amber-600' : 'text-amber-300'} />
+                    <h3 className="text-base font-bold">{isHe ? 'אי אפשר להציג את הסיכום: הקלט לא תקין' : 'The summary cannot be shown: invalid inputs'}</h3>
+                </div>
+                <ul className="list-disc ps-5 space-y-1 text-sm">
+                    {inputErrors.map((e) => <li key={e}>{e}</li>)}
+                </ul>
+                <p className={`mt-2 text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                    {isHe
+                        ? 'תקן את הערכים בטופס והסיכום יחושב מחדש. אם הגיל הנוכחי מחושב מתאריך הלידה, הוא עולה עם הזמן ויכול לעבור את גיל הפרישה.'
+                        : 'Fix the values in the form and the summary is recalculated. If the current age comes from the birth date, it grows over time and can pass the retirement age.'}
+                </p>
+            </div>
+        );
+    }
 
     return (
         <div
