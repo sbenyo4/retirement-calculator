@@ -24,7 +24,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language }) {
     const formatCurrency = useCallback((val) => formatCurrencyUtil(Math.round(val || 0), language), [language]);
 
     useBodyScrollLock(true);
-    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(true, {
+    const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(true, {
         constrainToViewport: true,
         viewportMargin: 16,
         onEscape: onClose,
@@ -449,10 +449,13 @@ export default function AgeHorizonModal({ inputs, onClose, t, language }) {
         <div
             className="fixed inset-0 z-[100000] flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
             style={overlayStyle}
+            onMouseDown={bringToFront}
             onClick={onClose}
         >
             <div
                 data-draggable-modal
+                role="dialog"
+                aria-modal="true"
                 style={dragStyle}
                 dir={isHe ? 'rtl' : 'ltr'}
                 onClick={(e) => e.stopPropagation()}

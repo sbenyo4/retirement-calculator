@@ -22,7 +22,11 @@ export default function ChecklistActionPlanModal({ isOpen, onClose, entries, che
     const { theme } = useTheme();
     const isLight = theme === 'light';
     const isHe = language === 'he';
-    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { onEscape: onClose });
+    const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(isOpen, {
+        constrainToViewport: true,
+        viewportMargin: 16,
+        onEscape: onClose,
+    });
     useBodyScrollLock(isOpen);
 
     // 'next' = top next steps; otherwise one of PLAN_BUCKETS
@@ -74,24 +78,25 @@ export default function ChecklistActionPlanModal({ isOpen, onClose, entries, che
         : (isLight ? 'bg-white border-slate-200 hover:bg-slate-50' : 'bg-white/5 border-white/15 hover:bg-white/10')}`;
 
     return createPortal(
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+        <div
+            className="fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
+            style={overlayStyle}
+            onMouseDown={bringToFront}
+            onClick={onClose}
+        >
             <div
-                className={`relative w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden ${isLight ? 'bg-white border-slate-300 text-slate-800' : 'border-white/30 text-white'}`}
+                data-draggable-modal
+                className={`relative w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-slate-200 text-slate-900' : 'bg-slate-900 ring-1 ring-white/15 text-white'}`}
                 style={dragStyle}
                 dir={isHe ? 'rtl' : 'ltr'}
                 role="dialog"
+                aria-modal="true"
                 aria-label={isHe ? 'תוכנית פעולה' : 'Action plan'}
+                onClick={(e) => e.stopPropagation()}
             >
-                {!isLight && (
-                    <>
-                        <div className="absolute inset-0 bg-gradient-to-br from-gray-900 to-blue-900" />
-                        <div className="absolute inset-0 bg-white/10" />
-                    </>
-                )}
-
                 {/* Header */}
                 <div
-                    className={`relative z-10 flex items-center justify-between px-4 py-3 border-b cursor-grab active:cursor-grabbing ${isLight ? 'border-slate-200' : 'border-white/10'}`}
+                    className={`flex items-center justify-between px-5 py-3 border-b cursor-grab active:cursor-grabbing select-none ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}
                     onMouseDown={onDragMouseDown}
                 >
                     <div className="flex items-center gap-2 min-w-0">

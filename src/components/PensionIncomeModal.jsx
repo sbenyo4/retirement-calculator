@@ -1984,6 +1984,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
             capital: capitalAtRetirement,
             monthlyExpenses,
             capitalReturnRate,
+            capitalGainsTaxRate: parseFloat(inputs?.taxRate) || 0,
             parameters: fiscalParameters
                 ? { ...fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest: true, form161d: pensionForm161d }
                 : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest: true, form161d: pensionForm161d }
@@ -2013,6 +2014,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
             capital: Math.max(0, capitalAtRetirement - actualCommInCapital),
             monthlyExpenses,
             capitalReturnRate,
+            capitalGainsTaxRate: parseFloat(inputs?.taxRate) || 0,
             parameters: fiscalParameters
                 ? { ...fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest: true, form161d: { pastExemptSeverance: pastSev, commutationAmount: commAmt, commutationSource: commSource } }
                 : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest: true, form161d: { pastExemptSeverance: pastSev, commutationAmount: commAmt, commutationSource: commSource } }
@@ -2404,6 +2406,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
             capital: capitalAtRetirement,
             monthlyExpenses,
             capitalReturnRate,
+            capitalGainsTaxRate: parseFloat(inputs?.taxRate) || 0,
             parameters: fiscalParameters
                 ? { ...fiscalParameters, retirementAge: parseFloat(pensionOfficialRetirementAge) || 67, officialRetirementAge: parseFloat(pensionOfficialRetirementAge) || 67, familyStatus, ignoreIncomeTest: true }
                 : { familyStatus, retirementAge: parseFloat(pensionOfficialRetirementAge) || 67, officialRetirementAge: parseFloat(pensionOfficialRetirementAge) || 67, ignoreIncomeTest: true }

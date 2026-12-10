@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronUp, X, Lock, Unlock, Globe } from 'lucide-react';
 import { useDraggable } from '../../hooks/useDraggable';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { effectiveIsFixed, trackActiveInYear, matchIncrease, retirementAdditionMonthly, retirementIncreaseMonthly } from './budgetUtils';
 import { CATEGORIES } from './constants';
 const CURRENT_YEAR = new Date().getFullYear();
@@ -28,16 +29,10 @@ export function FixedVarModal({
     getResolvedItemsForYear,
     onAddToRetirementPlan,
 }) {
-    const { dragStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16, onEscape: onClose });
+    const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16, onEscape: onClose });
+    useBodyScrollLock(isOpen);
     const [selectedYear, setSelectedYear] = useState(CURRENT_YEAR);
     const [showLocations, setShowLocations] = useState(false);
-
-    useEffect(() => {
-        if (!isOpen) return;
-        const prev = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
-        return () => { document.body.style.overflow = prev; };
-    }, [isOpen]);
 
     useEffect(() => { if (isOpen) setSelectedYear(initialYear ?? CURRENT_YEAR); }, [isOpen, initialYear]);
 
@@ -199,17 +194,23 @@ export function FixedVarModal({
     return (
       <>
         {createPortal(
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+        <div
+            className="fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
+            style={overlayStyle}
+            onMouseDown={bringToFront}
+            onClick={onClose}
+        >
             <div
                 data-draggable-modal
-                className={`relative w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden ${isLight ? 'bg-white border-slate-300 text-slate-800' : 'border-white/30 text-white'}`}
+                role="dialog"
+                aria-modal="true"
+                className={`relative w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-slate-200 text-slate-900' : 'bg-slate-900 ring-1 ring-white/15 text-white'}`}
                 style={dragStyle}
                 dir={isHe ? 'rtl' : 'ltr'}
+                onClick={(e) => e.stopPropagation()}
             >
-                {!isLight && (<><div className="absolute inset-0 bg-gradient-to-br from-gray-900 to-blue-900" /><div className="absolute inset-0 bg-white/10" /></>)}
-
                 {/* Header */}
-                <div className={`relative z-10 flex items-center gap-3 px-5 py-4 border-b shrink-0 cursor-grab active:cursor-grabbing ${isLight ? 'border-slate-200' : 'border-white/10'}`} onMouseDown={onDragMouseDown}>
+                <div className={`flex items-center gap-3 px-5 py-3 border-b shrink-0 cursor-grab active:cursor-grabbing select-none ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`} onMouseDown={onDragMouseDown}>
                     <div className={`p-1.5 rounded-lg shrink-0 ${isLight ? 'bg-orange-50 text-orange-600' : 'bg-orange-500/20 text-orange-400'}`}><Lock size={16} /></div>
                     <span className={`font-bold text-base flex-1 min-w-0 truncate ${isLight ? 'text-slate-800' : 'text-white'}`}>
                         {isHe ? 'הוצאות קבועות מול משתנות' : 'Fixed vs Variable Expenses'}

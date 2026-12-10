@@ -338,7 +338,7 @@ export function calculateCapitalTax(capitalAmount, taxExemptAmount = 0) {
  * @param {number} annualReturnRate - Annual return rate on capital (percentage)
  * @returns {object} Years calculation details
  */
-export function calculateCapitalDuration(capital, monthlyDeficit, annualReturnRate = 4) {
+export function calculateCapitalDuration(capital, monthlyDeficit, annualReturnRate = 4, capitalGainsTaxRate = 0, initialPrincipalRatio = 1) {
     if (monthlyDeficit <= 0) {
         // No deficit - capital lasts forever (or there's a surplus)
         return {
@@ -350,15 +350,26 @@ export function calculateCapitalDuration(capital, monthlyDeficit, annualReturnRa
     }
 
     const monthlyRate = Math.pow(1 + Math.max(-99.99, annualReturnRate) / 100, 1 / 12) - 1;
+    const taxDecimal = Math.min(0.99, Math.max(0, (parseFloat(capitalGainsTaxRate) || 0) / 100));
+    const safePrincipalRatio = Math.min(1, Math.max(0, Number.isFinite(initialPrincipalRatio) ? initialPrincipalRatio : 1));
     let remainingCapital = capital;
+    let principal = Math.max(0, capital) * safePrincipalRatio;
     let months = 0;
     const maxMonths = 100 * 12; // Cap at 100 years
 
     while (remainingCapital > 0 && months < maxMonths) {
-        // Add interest
+        // Add interest (growth compounds pre-tax; principal stays fixed)
         remainingCapital *= (1 + monthlyRate);
-        // Subtract deficit
-        remainingCapital -= monthlyDeficit;
+        // Gross up deficit for deferred capital gains tax on the profit portion
+        let grossWithdrawal = monthlyDeficit;
+        if (taxDecimal > 0 && remainingCapital > 0) {
+            const profitRatio = Math.max(0, Math.min(1, (remainingCapital - principal) / remainingCapital));
+            const effTax = profitRatio * taxDecimal;
+            grossWithdrawal = effTax < 1 ? monthlyDeficit / (1 - effTax) : monthlyDeficit;
+        }
+        const principalRatio = remainingCapital > 0 ? Math.min(1, principal / remainingCapital) : 0;
+        remainingCapital -= grossWithdrawal;
+        principal = Math.max(0, principal - grossWithdrawal * principalRatio);
         months++;
     }
 
@@ -593,7 +604,9 @@ export function calculateRetirementIncomeSummary({
     // already inside it and must not be added again.
     capitalIncludesProjectedLumpSums = false,
     // Optional: lump sums dated before the current age are treated as already received
-    currentAge = null
+    currentAge = null,
+    // Optional: capital gains tax rate (%) applied to profit portion of deficit withdrawals
+    capitalGainsTaxRate = 0
 }) {
     // Find all unique milestone ages from income sources only
     // Collect start ages from all enabled income sources
@@ -616,6 +629,19 @@ export function calculateRetirementIncomeSummary({
     const form161dAge = parseFloat(parameters?.officialRetirementAge ?? parameters?.retirementAge) || 67;
     if (form161dCommutation > 0 && form161dAge >= retirementEndAge) {
         milestoneAges.add(form161dAge);
+    }
+
+    // If National Insurance is active and work income spans across age 70, add age 70 as a milestone
+    // because the Israeli NI income test expires at age 70 and full NI pension kicks in.
+    const hasEnabledNI = incomeSources.some(s => s && s.enabled !== false && s.type === 'nationalInsurance');
+    const hasWorkSpanning70 = !parameters?.ignoreIncomeTest && incomeSources.some(s => {
+        if (!s || s.enabled === false || s.type !== 'work' || !(parseFloat(s.amount) > 0)) return false;
+        const sStart = parseFloat(s.startAge);
+        const sEnd = s.endAge === null || s.endAge === '' ? null : parseFloat(s.endAge);
+        return (isNaN(sStart) || sStart < 70) && (sEnd === null || isNaN(sEnd) || sEnd > 70);
+    });
+    if (hasEnabledNI && hasWorkSpanning70 && 70 >= retirementEndAge) {
+        milestoneAges.add(70);
     }
 
     // Sort ages
@@ -672,6 +698,8 @@ export function calculateRetirementIncomeSummary({
     // Calculate income and accumulated capital at each milestone age
     // Start from retirementEndAge (where capital is calculated)
     let accumulatedCapital = capital;
+    let capitalPrincipal = Math.max(0, capital);
+    const cgtDecimal = Math.min(0.99, Math.max(0, (parseFloat(capitalGainsTaxRate) || 0) / 100));
     // Part of accumulatedCapital that came from pension capital sources (lump sums / 161d commutation);
     // the rest is the savings accumulated in the plan. Both grow at the same rate and the monthly
     // deficit is taken from both in proportion, so the split always adds up to the total.
@@ -790,14 +818,30 @@ export function calculateRetirementIncomeSummary({
             for (let m = 0; m < months; m++) {
                 const grown = accumulatedCapital * (1 + monthlyRate);
                 const sourcesShare = accumulatedCapital > 0 ? sourcesCapital / accumulatedCapital : 0;
-                accumulatedCapital = Math.max(0, grown - previousMonthlyDeficit);
+                if (previousMonthlyDeficit > 0) {
+                    let grossDraw = previousMonthlyDeficit;
+                    if (cgtDecimal > 0 && grown > 0) {
+                        const profitRatio = Math.max(0, Math.min(1, (grown - capitalPrincipal) / grown));
+                        const effTax = profitRatio * cgtDecimal;
+                        grossDraw = effTax < 1 ? previousMonthlyDeficit / (1 - effTax) : previousMonthlyDeficit;
+                    }
+                    const principalRatio = grown > 0 ? Math.min(1, capitalPrincipal / grown) : 0;
+                    const actualDraw = Math.min(grown, grossDraw);
+                    accumulatedCapital = Math.max(0, grown - grossDraw);
+                    capitalPrincipal = Math.max(0, capitalPrincipal - actualDraw * principalRatio);
+                } else {
+                    const monthlySurplus = Math.abs(previousMonthlyDeficit);
+                    accumulatedCapital = Math.max(0, grown + monthlySurplus);
+                    capitalPrincipal += monthlySurplus;
+                }
                 sourcesCapital = accumulatedCapital * sourcesShare;
             }
         }
 
-        // Add any lump sum at this age
+        // Add any lump sum at this age (new cost basis)
         if (lumpSumsByAge[age]) {
             accumulatedCapital += lumpSumsByAge[age];
+            capitalPrincipal += lumpSumsByAge[age];
             sourcesCapital += lumpSumsByAge[age];
             cumulativeLumpSums = [...cumulativeLumpSums, ...(lumpSumItemsByAge[age] || [])];
         }
@@ -827,7 +871,10 @@ export function calculateRetirementIncomeSummary({
                 .filter(item => item.amount > 0)
         ];
 
-        const capitalDuration = calculateCapitalDuration(displayCapital, monthlyDeficit, capitalReturnRate);
+        const currentPrincipalRatio = accumulatedCapital > 0
+            ? Math.min(1, Math.max(0, capitalPrincipal / accumulatedCapital))
+            : 1;
+        const capitalDuration = calculateCapitalDuration(displayCapital, monthlyDeficit, capitalReturnRate, capitalGainsTaxRate, currentPrincipalRatio);
 
         previousAge = age;
         incomeAtPreviousAge = currentMilestoneIncome;

@@ -127,4 +127,28 @@ describe('scoreFromBreakdown', () => {
         expect(scoreFromBreakdown([], 0)).toBeNull();
         expect(scoreFromBreakdown(undefined, 0)).toBeNull();
     });
+
+    it('computeReadinessCriteria uses effective yearlyIncomeOverrides average for endBalanceMonthsOfSpending', async () => {
+        const { computeReadinessCriteria } = await import('../readinessScore');
+        const nowYear = new Date().getFullYear();
+        const overrides = {};
+        for (let y = nowYear; y <= nowYear + 15; y++) overrides[y] = 10000;
+        const inputs = {
+            ...DEFAULT_INPUTS,
+            currentAge: 60,
+            retirementStartAge: 60,
+            retirementEndAge: 65,
+            currentSavings: 1_500_000,
+            monthlyContribution: 0,
+            monthlyNetIncomeDesired: 25000, // base is 25k, but overrides are 10k/mo
+            yearlyIncomeOverrides: overrides,
+            annualReturnRate: 5,
+            inflationRate: 0,
+            taxRate: 0,
+        };
+        const res = calculateRetirementProjection(inputs);
+        const criteria = computeReadinessCriteria(inputs, res, null);
+        // Should divide balanceAtEnd by 10,000 (not 25,000)
+        expect(criteria.endBalanceMonthsOfSpending).toBeCloseTo(res.balanceAtEnd / 10000, 0);
+    });
 });

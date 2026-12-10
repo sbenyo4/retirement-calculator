@@ -6,6 +6,7 @@ import {
     computeCrashResilienceSummary,
     computeFireAndSafetyMetrics,
     computeMonteCarloSuccessSummary,
+    getRetirementMonthsByYear,
     summarizeBudgetData,
 } from './retirementSummary';
 
@@ -132,14 +133,30 @@ export function computeReadinessCriteria(inputs, results, budgetData = null) {
             : null;
     } catch { budgetSummary = null; }
     try { fireMetrics = computeFireAndSafetyMetrics(inputs, results, budgetSummary, null); } catch { fireMetrics = null; }
-    const monthlyDesired = Math.max(0, parseFloat(inputs?.monthlyNetIncomeDesired) || 0);
+    const baseDesired = Math.max(0, parseFloat(inputs?.monthlyNetIncomeDesired) || 0);
+    const effectiveMonthlyDesired = (() => {
+        if (budgetSummary?.targetAvg > 0) return budgetSummary.targetAvg;
+        const overrides = inputs?.yearlyIncomeOverrides;
+        if (overrides && typeof overrides === 'object' && Object.keys(overrides).length > 0) {
+            const monthsByYear = getRetirementMonthsByYear(inputs);
+            let total = 0;
+            let months = 0;
+            for (const [yr, m] of monthsByYear) {
+                const ov = parseFloat(overrides[yr]);
+                total += (Number.isFinite(ov) && ov > 0 ? ov : baseDesired) * m;
+                months += m;
+            }
+            if (months > 0) return total / months;
+        }
+        return baseDesired;
+    })();
     const endBalance = Number(results?.balanceAtEnd) || 0;
     return {
         crashSummary,
         monteCarlo,
         budgetSummary,
         fireMetrics,
-        endBalanceMonthsOfSpending: monthlyDesired > 0 ? Math.round((endBalance / monthlyDesired) * 10) / 10 : null,
+        endBalanceMonthsOfSpending: effectiveMonthlyDesired > 0 ? Math.round((endBalance / effectiveMonthlyDesired) * 10) / 10 : null,
         fundingGap: (Number(results?.balanceAtRetirement) || 0) - (Number(results?.requiredCapitalAtRetirement) || 0),
     };
 }
@@ -216,9 +233,10 @@ export async function findRecommendedRetirementAge(inputs, results, budgetData =
     const current = rows.find((r) => r.current);
     if (!current) return null;
     rows.sort((a, b) => a.age - b.age);
-    // The table ends at the first age with a full score
+    // The table ends at the first age with a full score, while always keeping the current retirement age
     const firstFull = rows.findIndex((r) => r.score >= 100);
-    if (firstFull >= 0) rows.splice(firstFull + 1);
+    const currentIdx = rows.findIndex((r) => r.current);
+    if (firstFull >= 0) rows.splice(Math.max(firstFull, currentIdx) + 1);
     // Earliest age from which every later age is strong
     let best = null;
     for (let i = rows.length - 1; i >= 0 && rows[i].score >= threshold; i--) best = rows[i];

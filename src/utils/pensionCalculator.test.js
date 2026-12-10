@@ -657,4 +657,35 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
         const commLump = summary.milestones.find(m => m.age === 67)?.capitalBreakdown?.find(i => i.id === 'form161d_commutation');
         expect(commLump?.amount).toBe(300_960);
     });
+
+    it('adds age 70 milestone when work income spans across age 70 so NI restores after income test expires', () => {
+        const sources = [
+            { id: 'ni', type: 'nationalInsurance', amount: 2757, startAge: 67, endAge: null, isTaxable: false, enabled: true, autoCalculated: true },
+            { id: 'work', type: 'work', amount: 20000, startAge: 67, endAge: 75, isTaxable: true, enabled: true },
+        ];
+        const summary = calculateRetirementIncomeSummary({
+            incomeSources: sources,
+            retirementStartAge: 67,
+            retirementEndAge: 67,
+            capital: 0,
+            monthlyExpenses: 10_000,
+            capitalReturnRate: 4,
+            parameters: { officialRetirementAge: 67, familyStatus: 'single' },
+        });
+        const m67 = summary.milestones.find(m => m.age === 67);
+        const m70 = summary.milestones.find(m => m.age === 70);
+        expect(m67).toBeDefined();
+        expect(m70).toBeDefined();
+        // At 67 work income 20k exceeds single NI threshold → NI is 0
+        expect(m67.income.niDetails?.totalMonthly).toBe(0);
+        // At 70 income test expires → full NI pension kicks in
+        expect(m70.income.niDetails?.totalMonthly).toBeGreaterThan(2000);
+    });
+
+    it('calculateCapitalDuration accounts for deferred capital gains tax when capitalGainsTaxRate > 0', () => {
+        const preTax = calculateCapitalDuration(1_000_000, 6_000, 5, 0);
+        const withTax = calculateCapitalDuration(1_000_000, 6_000, 5, 25, 0.5);
+        expect(withTax.yearsUntilDepletion).toBeLessThan(preTax.yearsUntilDepletion);
+        expect(withTax.yearsUntilDepletion).toBeGreaterThan(10);
+    });
 });

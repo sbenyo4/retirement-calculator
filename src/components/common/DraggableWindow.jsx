@@ -10,7 +10,7 @@ import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
  */
 export function DraggableWindow({ title, subtitle, icon: Icon, iconClass, isLight, dir = 'rtl', maxWidthClass = 'max-w-lg', onClose, closeLabel = 'סגור', testId, children }) {
     useBodyScrollLock(true);
-    const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(true, {
+    const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(true, {
         constrainToViewport: true,
         viewportMargin: 16,
         onEscape: onClose,
@@ -19,6 +19,7 @@ export function DraggableWindow({ title, subtitle, icon: Icon, iconClass, isLigh
         <div
             className="fixed inset-0 z-[100000] flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
             style={overlayStyle}
+            onMouseDown={bringToFront}
             onClick={onClose}
             data-testid={testId}
         >

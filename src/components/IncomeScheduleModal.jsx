@@ -4,6 +4,7 @@ import { Calendar, Check, Loader2, RotateCcw, Save, Wallet, X } from 'lucide-rea
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useDraggable } from '../hooks/useDraggable';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { getProjectedAgeDate } from '../utils/dateUtils';
 import { getBudgetItems } from '../utils/db';
 import { buildBudgetIncomeByYear, comparePlanWithBudget } from '../utils/retirementSummary';
@@ -15,6 +16,7 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
     const isLight = theme === 'light';
     const { currentUser } = useAuth();
     const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16, onEscape: onClose });
+    useBodyScrollLock(isOpen);
     const isHe = language === 'he';
     const baseIncome = parseFloat(inputs.monthlyNetIncomeDesired) || 0;
     const sourceOverrides = useMemo(() => (
@@ -182,31 +184,34 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                 overrides[year] = amount;
             }
         });
-        setInputs(prev => ({ ...prev, yearlyIncomeOverrides: overrides, yearlyIncomeOverridesParked: {} }));
+        setInputs(prev => ({
+            ...prev,
+            yearlyIncomeOverrides: overrides,
+            yearlyIncomeOverridesParked: {},
+            ...(Object.keys(overrides).length > 0 ? { targetEndBalance: '' } : {}),
+        }));
         onClose();
     };
 
     return createPortal(
         <div
-            className="fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+            className="fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-150"
             style={overlayStyle}
             dir={isHe ? 'rtl' : 'ltr'}
             onMouseDown={bringToFront}
+            onClick={onClose}
         >
             <div
                 data-draggable-modal
-                className={`relative w-full ${budgetPlan.hasBudget ? 'max-w-3xl' : 'max-w-2xl'} h-[min(calc(100vh-2rem),760px)] flex flex-col rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-gray-300 text-gray-900' : 'ring-1 ring-white/30 text-white'
+                role="dialog"
+                aria-modal="true"
+                className={`relative w-full ${budgetPlan.hasBudget ? 'max-w-3xl' : 'max-w-2xl'} h-[min(calc(100vh-2rem),760px)] flex flex-col rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-slate-200 text-slate-900' : 'bg-slate-900 ring-1 ring-white/15 text-white'
                     }`}
                 style={dragStyle}
+                onClick={(e) => e.stopPropagation()}
             >
-                {!isLight && (
-                    <>
-                        <div className="absolute inset-0 bg-gradient-to-br from-gray-900 to-blue-900" />
-                        <div className="absolute inset-0 bg-white/10" />
-                    </>
-                )}
                 <div
-                    className={`relative z-10 flex items-center justify-between gap-3 p-4 border-b cursor-grab active:cursor-grabbing ${isLight ? 'border-gray-200' : 'border-white/10'
+                    className={`flex items-center justify-between gap-3 px-5 py-3 border-b cursor-grab active:cursor-grabbing select-none ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'
                         }`}
                     onMouseDown={onDragMouseDown}
                 >
@@ -228,8 +233,10 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                         </div>
                     </div>
                     <button
+                        type="button"
+                        onMouseDown={(e) => e.stopPropagation()}
                         onClick={onClose}
-                        className={`p-1.5 rounded-lg transition-colors ${isLight ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100' : 'text-gray-400 hover:text-white hover:bg-white/10'
+                        className={`p-1.5 rounded-lg transition-colors ${isLight ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200' : 'text-gray-400 hover:text-white hover:bg-white/10'
                             }`}
                         aria-label={isHe ? 'סגור' : 'Close'}
                     >

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Brain, Cpu, Dice5, Lock, Percent, PiggyBank, Receipt, ShieldCheck, SlidersHorizontal, Sparkles, Target, TrendingUp } from 'lucide-react';
 import { DraggableWindow } from './common/DraggableWindow';
+import { scoreFromBreakdown } from '../utils/readinessScore';
 
 // One colour per criterion (icon chip), so the rows are easy to tell apart
 const CRITERIA_STYLE = {
@@ -83,19 +84,16 @@ export function ScoreCompareWindow({ code, aiScore, aiStatedScore, aiBreakdown, 
     const adj = Number(aiAdjustment?.points);
     const sumMax = components.reduce((s, c) => s + c.max, 0);
     const sumCode = components.reduce((s, c) => s + c.points, 0);
-    const sumAi = components.reduce((s, c) => s + (Number(ai.get(c.key)?.points) || 0), 0);
+    const aiScored = [...ai.values()].filter((b) => Number.isFinite(Number(b.points)) && Number(b.max) > 0);
+    const sumAi = aiScored.reduce((s, b) => s + Math.max(0, Math.min(Number(b.max), Number(b.points))), 0);
+    const sumAiMax = aiScored.reduce((s, b) => s + Number(b.max), 0);
     const rowCls = (i) => `grid grid-cols-[minmax(0,1.3fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,2.4fr)] gap-3 items-center px-3 py-1 rounded-lg ${i % 2
         ? (isLight ? 'bg-slate-50' : 'bg-white/[0.03]')
         : ''}`;
     const gap = Number.isFinite(aiScore) && Number.isFinite(code?.score) ? aiScore - code.score : null;
-    // The score the AI's own points lead to (its points / their maximum × 100 + adjustment, then the cap)
-    const aiScored = [...ai.values()].filter((b) => Number.isFinite(Number(b.points)) && Number(b.max) > 0);
-    const aiPts = aiScored.reduce((s, b) => s + Number(b.points), 0);
-    const aiMax = aiScored.reduce((s, b) => s + Number(b.max), 0);
+    // The score the AI's own points lead to (same clamped formula as scoreFromBreakdown in readinessScore.js)
     const capLimit = Number.isFinite(code?.cap) ? code.cap : 100;
-    const aiImplied = aiMax > 0
-        ? Math.max(0, Math.min(capLimit, Math.round((aiPts / aiMax) * 100 + (Number.isFinite(adj) ? adj : 0))))
-        : null;
+    const aiImplied = scoreFromBreakdown(aiBreakdown, Number.isFinite(adj) ? adj : 0, capLimit);
     // Gap = (the AI's points vs the computed ones) + (the AI's score vs its own points)
     const gapFromCriteria = aiImplied != null && Number.isFinite(code?.score) ? aiImplied - code.score : null;
     const gapUnexplained = aiImplied != null && Number.isFinite(aiScore) ? aiScore - aiImplied : null;
@@ -232,7 +230,7 @@ export function ScoreCompareWindow({ code, aiScore, aiStatedScore, aiBreakdown, 
                 <div className={rowCls(1)}>
                     <div className="text-xs font-bold">{isHebrew ? 'סה״כ נקודות' : 'Total points'}</div>
                     <PointsBar points={sumCode} max={sumMax} isLight={isLight} />
-                    <PointsBar points={hasAi ? sumAi : NaN} max={sumMax} isLight={isLight} />
+                    <PointsBar points={hasAi ? sumAi : NaN} max={sumAiMax || sumMax} isLight={isLight} />
                     <div />
                 </div>
                 {Number.isFinite(adj) && adj !== 0 && (

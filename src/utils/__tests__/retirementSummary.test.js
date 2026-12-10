@@ -608,4 +608,12 @@ describe('retirementSummary utilities', () => {
         expect(cmpBuffered.budget.requiredCapitalAtRetirement).toBeGreaterThan(cmpExact.budget.requiredCapitalAtRetirement);
         expect(comparePlanWithBudget(sampleInputs, { hasBudget: false })).toBeNull();
     });
+
+    it('computeTopSensitivityDrivers does not throw when monthlyNetIncomeDesired <= 2000', () => {
+        const lowSpendInputs = { ...sampleInputs, monthlyNetIncomeDesired: 1500 };
+        const base = calculateRetirementProjection(lowSpendInputs);
+        expect(() => computeTopSensitivityDrivers(lowSpendInputs, base.balanceAtEnd)).not.toThrow();
+        const drivers = computeTopSensitivityDrivers(lowSpendInputs, base.balanceAtEnd);
+        expect(drivers.some((d) => d.id === 'spending')).toBe(true);
+    });
 });

@@ -154,7 +154,7 @@ export function computeTopSensitivityDrivers(inputs, baselineEndBalance) {
         const next = {};
         for (const [k, v] of Object.entries(map)) {
             const num = parseFloat(v);
-            next[k] = Number.isFinite(num) && num > 0 ? Math.max(0, num + delta) : v;
+            next[k] = Number.isFinite(num) && num > 0 ? Math.max(1, num + delta) : v;
         }
         return next;
     };
@@ -195,7 +195,7 @@ export function computeTopSensitivityDrivers(inputs, baselineEndBalance) {
         const step = 2000;
         const hasOverrides = inputs.yearlyIncomeOverrides && typeof inputs.yearlyIncomeOverrides === 'object' && Object.keys(inputs.yearlyIncomeOverrides).length > 0;
         const up = evalEnd({
-            monthlyNetIncomeDesired: Math.max(0, desired - step),
+            monthlyNetIncomeDesired: Math.max(1, desired - step),
             ...(hasOverrides ? { yearlyIncomeOverrides: shiftOverridesMap(inputs.yearlyIncomeOverrides, -step) } : {}),
         }) - baselineEndBalance;
         const down = evalEnd({
