@@ -398,7 +398,9 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
                                     <bdi dir="ltr">{formatShort(backtest.medianEndBalance, language)}</bdi>
                                 </div>
                                 <div className={`text-[10px] tabular-nums ${muted}`}>
-                                    <bdi dir="ltr">P10: {formatShort(backtest.p10EndBalance, language)} · P90: {formatShort(backtest.p90EndBalance, language)}</bdi>
+                                    <bdi dir="ltr">P10: {formatShort(backtest.p10EndBalance, language)}</bdi>
+                                    {' · '}
+                                    <bdi dir="ltr">P90: {formatShort(backtest.p90EndBalance, language)}</bdi>
                                 </div>
                                 <div
                                     className={`text-[10px] tabular-nums mt-0.5 ${isLight ? 'text-indigo-700' : 'text-indigo-300'}`}
@@ -456,7 +458,8 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
                                         <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
                                         <span>{isHe ? 'מעל התוכנית:' : 'Above plan:'}</span>
                                         <strong className={`tabular-nums ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
-                                            <bdi dir="ltr">{bandStats.abovePlanCount}/{backtest.totalCohorts} ({bandStats.abovePlanPct}%)</bdi>
+                                            <bdi dir="ltr">{bandStats.abovePlanCount}/{backtest.totalCohorts}</bdi>{' '}
+                                            <bdi dir="ltr">({bandStats.abovePlanPct}%)</bdi>
                                         </strong>
                                     </span>
                                     <span
@@ -484,14 +487,16 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
                                         </select>
                                         <span>:</span>
                                         <strong className={`tabular-nums ${isLight ? 'text-sky-700' : 'text-sky-400'}`}>
-                                            <bdi dir="ltr">{bandStats.nearPlanCount} ({bandStats.nearPlanPct}%)</bdi>
+                                            <bdi dir="ltr">{bandStats.nearPlanCount}</bdi>{' '}
+                                            <bdi dir="ltr">({bandStats.nearPlanPct}%)</bdi>
                                         </strong>
                                     </span>
                                     <span className="inline-flex items-center gap-1.5 font-semibold">
                                         <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
                                         <span>{isHe ? 'מתחת לתוכנית:' : 'Below plan:'}</span>
                                         <strong className={`tabular-nums ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
-                                            <bdi dir="ltr">{bandStats.belowPlanSurvivedCount} ({bandStats.belowPlanSurvivedPct}%)</bdi>
+                                            <bdi dir="ltr">{bandStats.belowPlanSurvivedCount}</bdi>{' '}
+                                            <bdi dir="ltr">({bandStats.belowPlanSurvivedPct}%)</bdi>
                                         </strong>
                                     </span>
                                     {backtest.failedCount > 0 && (
@@ -506,10 +511,10 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
                                 </div>
                                 <span className={`font-semibold tabular-nums ${backtest.medianDiffFromPlan >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-rose-600' : 'text-rose-400')}`}>
                                     <span className={`font-normal me-1 ${muted}`}>{isHe ? 'פער חציוני:' : 'Median vs plan:'}</span>
-                                    <bdi dir="ltr">
-                                        {backtest.medianDiffFromPlan >= 0 ? '+' : '−'}{formatShort(Math.abs(backtest.medianDiffFromPlan), language)}
-                                        {backtest.medianDiffFromPlanPct != null ? ` (${backtest.medianDiffFromPlanPct >= 0 ? '+' : ''}${backtest.medianDiffFromPlanPct}%)` : ''}
-                                    </bdi>
+                                    <bdi dir="ltr">{backtest.medianDiffFromPlan >= 0 ? '+' : '−'}{formatShort(Math.abs(backtest.medianDiffFromPlan), language)}</bdi>
+                                    {backtest.medianDiffFromPlanPct != null && (
+                                        <>{' '}<bdi dir="ltr">({backtest.medianDiffFromPlanPct >= 0 ? '+' : ''}{backtest.medianDiffFromPlanPct}%)</bdi></>
+                                    )}
                                 </span>
                             </div>
                             <div className={`flex h-1.5 w-full rounded-full overflow-hidden ${isLight ? 'bg-slate-200' : 'bg-white/10'}`} dir="ltr">
@@ -642,10 +647,10 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
                                                     : (isHe ? `אזל בגיל ${Math.round(selectedCohort.ranOutAtAge || 0)}` : `Depleted at age ${Math.round(selectedCohort.ranOutAtAge || 0)}`)}
                                             </span>
                                             <span className={`text-sm font-bold tabular-nums ${diffColor}`}>
-                                                <bdi dir="ltr">
-                                                    {diffAmount >= 0 ? '+' : '−'}{formatShort(Math.abs(diffAmount), language)}
-                                                    {diffPct != null ? ` (${diffPct >= 0 ? '+' : ''}${diffPct}%)` : ''}
-                                                </bdi>
+                                                <bdi dir="ltr">{diffAmount >= 0 ? '+' : '−'}{formatShort(Math.abs(diffAmount), language)}</bdi>
+                                                {diffPct != null && (
+                                                    <>{' '}<bdi dir="ltr">({diffPct >= 0 ? '+' : ''}{diffPct}%)</bdi></>
+                                                )}
                                                 <span className={`text-[11px] font-normal ms-1 ${muted}`}>
                                                     {isHe ? 'מול התוכנית' : 'vs plan'}
                                                 </span>

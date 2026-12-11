@@ -475,14 +475,16 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                                     {budgetPlan.hasBudget && (
                                         <span
                                             className={`text-[11px] font-medium whitespace-nowrap tabular-nums ${budgetDiffColor}`}
-                                            dir="ltr"
                                             title={yearBudgetRaw > 0
                                                 ? (isHe ? `תקציב לשנה זו: ${format(yearBudgetRaw)}` : `Budget for this year: ${format(yearBudgetRaw)}`)
                                                 : undefined}
                                         >
-                                            {budgetDiff !== null
-                                                ? `${formatSigned(budgetDiff)} (${budgetDiffPct > 0 ? `+${budgetDiffPct}%` : `${budgetDiffPct}%`})`
-                                                : '—'}
+                                            {budgetDiff !== null ? (
+                                                <>
+                                                    <bdi dir="ltr">{formatSigned(budgetDiff)}</bdi>{' '}
+                                                    <bdi dir="ltr">({budgetDiffPct > 0 ? `+${budgetDiffPct}%` : `${budgetDiffPct}%`})</bdi>
+                                                </>
+                                            ) : '—'}
                                         </span>
                                     )}
                                     <button

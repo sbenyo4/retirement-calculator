@@ -1306,6 +1306,9 @@ export function summarizePlanVsActual(historyEntries = [], currentInputs = null,
         const expectedBalance = first.b0 + contributions + expectedGrowth;
         const delta = last.b1 - expectedBalance;
         const actualPct = actualRate == null ? null : Math.round(actualRate * 1000) / 10;
+        const annualizedActualPct = (actualRate != null && months >= 1 && (1 + actualRate) > 0)
+            ? Math.round((Math.pow(1 + actualRate, 12 / months) - 1) * 1000) / 10
+            : null;
         const expectedPct = expectedRate == null ? null : Math.round(expectedRate * 1000) / 10;
         const onTrack = (actualRate != null && expectedRate != null)
             ? actualRate >= expectedRate - 0.0001
@@ -1321,6 +1324,7 @@ export function summarizePlanVsActual(historyEntries = [], currentInputs = null,
             delta: Math.round(delta),
             deltaPct: expectedBalance > 0 ? Math.round((delta / expectedBalance) * 1000) / 10 : 0,
             actualPct,
+            annualizedActualPct,
             expectedPct,
             onTrack,
             monthsTracked: Math.round(months * 10) / 10,

@@ -11,6 +11,7 @@ import { isPlanFunded } from '../utils/calculators/helpers';
 import { computeEndBalanceRange, getAvailableEndBalanceRangeModes, readSavedEndBalanceRangeMode, saveEndBalanceRangeMode, getDisplayedRangeMin } from '../utils/endBalanceRange';
 import { mergeGlobalPensionFields } from '../utils/pensionFields';
 import { summarizeAccumulation } from '../utils/accumulationSummary';
+import { summarizePlanVsActual } from '../utils/retirementSummary';
 import { AmortizationTableButton, SensitivityRangeButton, SensitivityHeatmapButton, InflationButton, HistoricalBacktestButton } from './ResultsToolbarButtons';
 const AmortizationTableModal = React.lazy(() => import('./AmortizationTable').then(m => ({ default: m.AmortizationTableModal })));
 const SensitivityRangeModal = React.lazy(() => import('./SensitivityRangeChart').then(m => ({ default: m.SensitivityRangeModal })));
@@ -156,6 +157,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
     const [showTaxEfficiencyModal, setShowTaxEfficiencyModal] = useState(false);
     const [showLeversModal, setShowLeversModal] = useState(false);
     const [showHistoricalBacktestModal, setShowHistoricalBacktestModal] = useState(false);
+    const [showActualTrend, setShowActualTrend] = useState(false);
     const [profileHistoryState, setProfileHistoryState] = useState({ entries: [], fetchedAt: 0 });
     const [historyRefreshTick, setHistoryRefreshTick] = useState(0);
 
@@ -531,6 +533,39 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
         return count > 0 ? { data: series, count } : { data: null, count: 0 };
     }, [activeResults?.history, profileHistoryState, inputs?.currentAge]);
 
+    const actualTrendMeta = useMemo(() => {
+        const { entries, fetchedAt } = profileHistoryState;
+        if (!Array.isArray(entries) || entries.length < 2) return null;
+        const summary = summarizePlanVsActual(entries, inputs, fetchedAt || undefined);
+        if (!summary?.hasData || summary.annualizedActualPct == null || !(summary.monthsTracked >= 1)) return null;
+        const rawRate = summary.annualizedActualPct;
+        const clampedRate = Math.round(Math.max(0, Math.min(12, rawRate)) * 10) / 10;
+        return {
+            rawRate,
+            clampedRate,
+            wasClamped: Math.abs(rawRate - clampedRate) >= 0.05,
+            monthsTracked: summary.monthsTracked,
+            shortWindow: summary.monthsTracked < 6,
+        };
+    }, [profileHistoryState, inputs]);
+
+    const actualTrendProjection = useMemo(() => {
+        if (!showActualTrend || !actualTrendMeta || !analysisInputs || isCompareMode) return null;
+        try {
+            const trendInputs = {
+                ...analysisInputs,
+                variableRatesEnabled: false,
+                scenarioEnabled: false,
+                annualReturnRate: actualTrendMeta.clampedRate,
+                ...(analysisInputs.enableBuckets ? { bucketSurplusRate: actualTrendMeta.clampedRate } : {}),
+            };
+            const raw = calculateRetirementProjection(trendInputs);
+            return purchasingPowerView ? toPurchasingPower(raw, trendInputs) : raw;
+        } catch {
+            return null;
+        }
+    }, [showActualTrend, actualTrendMeta, analysisInputs, isCompareMode, purchasingPowerView]);
+
     // Memoized Chart Data for performance
     const chartData = useMemo(() => {
         try {
@@ -622,6 +657,22 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                         pointHitRadius: 10,
                         clip: 10,
                     },
+                    ...(!isCompareMode && actualTrendProjection?.history ? [{
+                        label: language === 'he'
+                            ? `מגמה בפועל (${actualTrendMeta?.clampedRate}%/שנה)`
+                            : `Actual trend (${actualTrendMeta?.clampedRate}%/yr)`,
+                        data: actualTrendProjection.history.map((h) => h.balance),
+                        borderColor: '#10b981',
+                        backgroundColor: 'transparent',
+                        borderWidth: 2,
+                        borderDash: [6, 4],
+                        fill: false,
+                        tension: 0.4,
+                        pointRadius: 0,
+                        pointHoverRadius: 5,
+                        pointHitRadius: 10,
+                        clip: 10,
+                    }] : []),
                     ...(!isCompareMode && actualsChartSeries.data ? [{
                         label: language === 'he' ? 'בפועל (תיעוד)' : 'Actual (Check-ins)',
                         data: actualsChartSeries.data,
@@ -644,7 +695,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
             // Silently handle expected errors during profile loading
             return { labels: [], datasets: [] };
         }
-    }, [activeResults?.history, isCompareMode, isAiMode, isSimMode, orderedColumns, sensitivityResults, actualsChartSeries.data, t, isLight, language]);
+    }, [activeResults?.history, isCompareMode, isAiMode, isSimMode, orderedColumns, sensitivityResults, actualsChartSeries.data, actualTrendProjection?.history, actualTrendMeta?.clampedRate, t, isLight, language]);
 
     const STRATEGY_LINES = useMemo(() => [
         { key: WITHDRAWAL_STRATEGIES.FIXED,         label: language === 'he' ? 'לפי היעד'    : 'Target',         color: '#60a5fa' },
@@ -1797,6 +1848,26 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                         language={language}
                                     />
                                 )}
+                                {!isCompareMode && actualTrendMeta && !showStrategyComparison && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowActualTrend((v) => !v)}
+                                        title={language === 'he'
+                                            ? `תחזית לפי קצב התשואה בפועל מהיסטוריית השינויים (${actualTrendMeta.rawRate}%/שנה על פני ${actualTrendMeta.monthsTracked} חודשים${actualTrendMeta.wasClamped ? `, הוגבל ל-${actualTrendMeta.clampedRate}% לשפיות` : ''}${actualTrendMeta.shortWindow ? ' · תקופת מעקב קצרה' : ''})`
+                                            : `Projection at your actual annualized return from history (${actualTrendMeta.rawRate}%/yr over ${actualTrendMeta.monthsTracked}m${actualTrendMeta.wasClamped ? `, capped at ${actualTrendMeta.clampedRate}%` : ''}${actualTrendMeta.shortWindow ? ' · short window' : ''})`}
+                                        className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium whitespace-nowrap shrink-0 transition-all border ${
+                                            showActualTrend
+                                                ? (isLight ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-emerald-500/30 border-emerald-400 text-emerald-200')
+                                                : (isLight ? 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700' : 'bg-white/5 border-white/10 text-gray-300 hover:bg-emerald-500/15 hover:text-emerald-300')
+                                        }`}
+                                    >
+                                        <TrendingUp size={12} />
+                                        <span>
+                                            {language === 'he' ? 'מגמה בפועל' : 'Actual trend'}{' '}
+                                            <bdi dir="ltr">({actualTrendMeta.clampedRate}%)</bdi>
+                                        </span>
+                                    </button>
+                                )}
                                 {!isCompareMode && activeProfileId && onOpenActualsCheckIn && (
                                     <button
                                         type="button"
@@ -1832,6 +1903,15 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                         <span className="w-3 h-3 bg-[#facc15] inline-block"></span>
                                         <span className={`text-sm ${isLight ? 'text-slate-700' : 'text-white'}`}>{t('accumulatedWithdrawals')}</span>
                                     </div>
+                                    {!isCompareMode && actualTrendProjection && actualTrendMeta && (
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="w-3.5 h-0.5 inline-block border-t-2 border-dashed border-emerald-500"></span>
+                                            <span className={`text-sm ${isLight ? 'text-emerald-700' : 'text-emerald-300'}`}>
+                                                {language === 'he' ? 'מגמה בפועל' : 'Actual trend'}{' '}
+                                                <bdi dir="ltr">({actualTrendMeta.clampedRate}%)</bdi>
+                                            </span>
+                                        </div>
+                                    )}
                                     {!isCompareMode && actualsChartSeries.count > 0 && (
                                         <div className="flex items-center gap-1.5">
                                             <span className="w-2.5 h-2.5 bg-emerald-500 inline-block rotate-45"></span>
