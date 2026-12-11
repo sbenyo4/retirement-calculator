@@ -23,6 +23,7 @@ const COMMANDS = [
     { id: 'open:scenario', en: 'Market Scenario', he: 'תרחיש שוק', kw: 'scenario שוק crash market תרחיש קריסה מפולת' },
     { id: 'open:variableRates', en: 'Variable Return Rates', he: 'שיעורי תשואה משתנים', kw: 'variable rates תשואה שיעורים returns' },
     { id: 'open:safeBucket', en: 'Safe Bucket Settings', he: 'הגדרות דלי בטוח', kw: 'safe bucket דלי בטוח דליים buckets drawdown refill stress' },
+    { id: 'open:inflationHistory', en: 'Historical Inflation Analysis & Planning', he: 'ניתוח אינפלציה היסטורית ותכנון עתידי', kw: 'inflation אינפלציה cpi מדד history היסטוריה בנק ישראל wave גל עשורים' },
     // ── Results-side modals ────────────────────────────────────────────────────
     { id: 'open:pension', en: 'Pension Income', he: 'הכנסת פנסיה', kw: 'pension פנסיה income הכנסה annuity ביטוח לאומי מסלקה 161' },
     { id: 'open:amortization', en: 'Year-by-Year Breakdown', he: 'פירוט שנה אחר שנה', kw: 'amortization פירוט שנה לוח year breakdown table' },

@@ -7,7 +7,7 @@ import { calculateAgeFromDate, getProjectedYear as getProjectedYearUtil } from '
 import { generateBalancedVariableRates, computeAverageRate } from '../utils/variableRatesUtils';
 import { SIMULATION_TYPES } from '../utils/simulation-calculator';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
-import { Calculator, Sparkles, Split, Dices, Cpu, Server, Bot, Eye, Settings, X, Check, Calendar, TrendingUp, TrendingDown, Coins, BarChart3, Landmark, PiggyBank, Wallet, Activity, Layers, ShieldCheck, Gem, Target, ClipboardList, PlusCircle, Clock, SlidersHorizontal, Undo2 } from 'lucide-react';
+import { Calculator, Sparkles, Split, Dices, Cpu, Server, Bot, Eye, Settings, X, Check, Calendar, TrendingUp, TrendingDown, Coins, BarChart3, Landmark, PiggyBank, Wallet, Activity, Layers, ShieldCheck, Gem, Target, ClipboardList, PlusCircle, Clock, SlidersHorizontal, Undo2, History } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
 import { LocalizedDateInput } from './common/LocalizedDateInput';
 import LifeEventsManager from './LifeEventsManager';
@@ -16,6 +16,7 @@ const ScenarioModal = React.lazy(() => import('./ScenarioModal'));
 const AdditionalIncomeModal = React.lazy(() => import('./AdditionalIncomeModal').then(m => ({ default: m.AdditionalIncomeModal })));
 const IncomeScheduleModal = React.lazy(() => import('./IncomeScheduleModal').then(m => ({ default: m.IncomeScheduleModal })));
 const SafeBucketAmountModal = React.lazy(() => import('./SafeBucketAmountModal'));
+const InflationAnalysisModal = React.lazy(() => import('./InflationAnalysisModal'));
 
 export default function InputForm({
     inputs,
@@ -78,6 +79,7 @@ export default function InputForm({
     const [activeVRType, setActiveVRType] = useState('accumulation'); // 'accumulation' | 'safe' | 'surplus'
     const [showScenario, setShowScenario] = useState(false);
     const [showSafeBucketAmount, setShowSafeBucketAmount] = useState(false);
+    const [showInflationAnalysis, setShowInflationAnalysis] = useState(false);
     const [safeTaxPopoverPos, setSafeTaxPopoverPos] = useState(null);
     const safeTaxBtnRef = useRef(null);
     const safeTaxPopoverRef = useRef(null);
@@ -119,6 +121,7 @@ export default function InputForm({
             if (id === 'open:additionalIncome') setShowAdditionalIncome(true);
             if (id === 'open:variableRates') setShowVariableRates(true);
             if (id === 'open:incomeSchedule') setShowIncomeSchedule(true);
+            if (id === 'open:inflationHistory') setShowInflationAnalysis(true);
             if (id === 'open:safeBucket') {
                 if (!inputs.enableBuckets) {
                     setInputs(prev => ({ ...prev, enableBuckets: true }));
@@ -931,6 +934,19 @@ export default function InputForm({
                                 value={inputs.inflationRate}
                                 onChange={handleChange}
                                 icon={<TrendingDown size={14} />}
+                                endAction={
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowInflationAnalysis(true)}
+                                        title={language === 'he' ? 'ניתוח אינפלציה היסטורית ובחירת אינפלציה' : 'Historical inflation analysis & picker'}
+                                        aria-label={language === 'he' ? 'ניתוח אינפלציה היסטורית' : 'Historical inflation analysis'}
+                                        className={`p-1 h-full flex items-center justify-center transition-colors ${
+                                            isLight ? 'text-amber-600 hover:text-amber-700' : 'text-amber-400/80 hover:text-amber-300'
+                                        }`}
+                                    >
+                                        <History size={14} />
+                                    </button>
+                                }
                             />
                         </div>
 
@@ -1339,6 +1355,17 @@ export default function InputForm({
                                 currency={currency}
                                 startYear={startYear}
                                 endYear={endYear}
+                            />
+                        </Suspense>
+                    )}
+                    {showInflationAnalysis && (
+                        <Suspense fallback={null}>
+                            <InflationAnalysisModal
+                                isOpen={true}
+                                onClose={() => setShowInflationAnalysis(false)}
+                                inputs={inputs}
+                                onApplyInflation={(rate) => setInputs(prev => ({ ...prev, inflationRate: rate }))}
+                                language={language}
                             />
                         </Suspense>
                     )}
