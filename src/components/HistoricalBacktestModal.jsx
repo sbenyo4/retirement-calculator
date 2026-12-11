@@ -23,6 +23,7 @@ import {
     HISTORICAL_LAST_YEAR,
     START_YEAR_PRESETS,
     fetchMissingHistoricalYears,
+    getHistoricalBacktestWindow,
     loadCachedHistoricalState,
     readNearPlanBandPct,
     runHistoricalBacktest,
@@ -89,6 +90,9 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
     const deferredAllocation = useDeferredValue(allocation.equityWeight);
     const deferredScope = useDeferredValue(scope);
     const deferredMinStartYear = useDeferredValue(minStartYear);
+    const historicalWindow = useMemo(() => isOpen
+        ? getHistoricalBacktestWindow(inputs, { scope, extraRows: histCache.extraRows })
+        : null, [isOpen, inputs, scope, histCache.extraRows]);
 
     const backtest = useMemo(() => {
         if (!isOpen || !inputs) return null;
@@ -450,10 +454,10 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
     const muted = isLight ? 'text-slate-500' : 'text-gray-400';
     const cardCls = isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10';
 
-    const dataLastYear = backtest?.dataLastYear ?? HISTORICAL_LAST_YEAR;
-    const displayStartYear = backtest?.firstStartYear ?? minStartYear;
-    const maxSelectableStartYear = backtest?.lastStartYear ?? HISTORICAL_LAST_YEAR;
-    const availableStartPresets = START_YEAR_PRESETS.filter((p) => p.year <= maxSelectableStartYear);
+    const dataLastYear = historicalWindow?.dataLastYear ?? HISTORICAL_LAST_YEAR;
+    const displayStartYear = backtest?.firstStartYear ?? HISTORICAL_FIRST_YEAR;
+    const maxSelectableStartYear = historicalWindow?.lastStartYear;
+    const availableStartPresets = START_YEAR_PRESETS.filter((p) => p.year <= maxSelectableStartYear || p.year === minStartYear);
     const lastFetchedLabel = histCache.lastCheckedAt
         ? new Date(histCache.lastCheckedAt).toLocaleString(isHe ? 'he-IL' : 'en-GB', {
             day: '2-digit',
@@ -539,7 +543,7 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
                             <span className={`font-medium ${muted}`}>{isHe ? 'משנת:' : 'From:'}</span>
                             <select
                                 aria-label={isHe ? 'שנת התחלה לבדיקה ההיסטורית' : 'Historical backtest start year'}
-                                value={Math.min(minStartYear, maxSelectableStartYear)}
+                                value={minStartYear}
                                 onChange={(e) => {
                                     const yr = Number(e.target.value);
                                     setMinStartYear(yr);
@@ -582,8 +586,16 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
                 </div>
 
                 {!backtest ? (
-                    <div className={`text-center py-10 text-sm ${muted}`}>
-                        {isHe ? 'לא ניתן להריץ בדיקה היסטורית עבור הפרמטרים הנוכחיים.' : 'Unable to run historical backtest for current inputs.'}
+                    <div role="status" className={`text-center py-10 text-sm ${muted}`}>
+                        {historicalWindow && maxSelectableStartYear == null
+                            ? (isHe
+                                ? `אין בנתונים רצף של ${historicalWindow.windowLengthYears} שנים. אפשר לקצר את התקופה הנבדקת.`
+                                : `The data does not contain ${historicalWindow.windowLengthYears} consecutive years. Shorten the period to run the backtest.`)
+                            : maxSelectableStartYear != null && minStartYear > maxSelectableStartYear
+                                ? (isHe
+                                    ? `${minStartYear} מאוחרת מדי לתקופה שנבחרה. שנת ההתחלה המאוחרת ביותר היא ${maxSelectableStartYear}.`
+                                    : `${minStartYear} is too late for this period. The latest possible start is ${maxSelectableStartYear}.`)
+                                : (isHe ? 'לא ניתן להריץ בדיקה היסטורית עבור הפרמטרים הנוכחיים.' : 'Unable to run historical backtest for current inputs.')}
                     </div>
                 ) : (
                     <>

@@ -782,6 +782,15 @@ export default function InputForm({
                             />
                         </div>
 
+                        {results?.goalSeekUnreachableTarget != null
+                            && results.goalSeekUnreachableTarget === parseFloat(inputs.targetEndBalance) && (
+                            <p role="status" className={`text-xs ${isLight ? 'text-amber-800' : 'text-amber-200'}`}>
+                                {language === 'he'
+                                    ? 'לא ניתן להגיע ליתרת היעד באמצעות שינוי המשיכה בלבד. מוצגת התחזית לפי נתוני התוכנית.'
+                                    : 'Changing the withdrawal alone cannot reach this end balance. The projection uses the plan inputs.'}
+                            </p>
+                        )}
+
                         {(() => {
                             const hasTarget = inputs.targetEndBalance !== '' && inputs.targetEndBalance !== null && inputs.targetEndBalance !== undefined;
                             if (!hasTarget) return null;

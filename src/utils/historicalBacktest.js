@@ -1,6 +1,6 @@
 import { calculateRetirementProjection } from './calculator';
-import { getProjectedYear } from './dateUtils';
-import { isPlanFunded } from './calculators/helpers';
+import { getMonthsBetweenAges } from './dateUtils';
+import { getCalendarYearForMonth, isPlanFunded } from './calculators/helpers';
 import { canShowPurchasingPower } from './valueView';
 
 /**
@@ -358,8 +358,39 @@ export function computeHistoricalEquivalentRate(entry, equityWeight, planInflati
     return Math.round(equivNominal * 100) / 100;
 }
 
+export function getHistoricalBacktestWindow(inputs, { scope, extraRows } = {}) {
+    if (!inputs) return null;
+    const accumulationMonths = getMonthsBetweenAges(inputs.currentAge, inputs.retirementStartAge);
+    const retirementMonths = getMonthsBetweenAges(inputs.retirementStartAge, inputs.retirementEndAge);
+    if (accumulationMonths == null || accumulationMonths < 0 || retirementMonths <= 0) return null;
+
+    const now = new Date();
+    const calendarYear = (month) => getCalendarYearForMonth(month, now.getFullYear(), now.getMonth() + 1);
+    const windowStartCalendarYear = calendarYear(scope === 'full' ? 1 : accumulationMonths + 1);
+    const lastCalendarYear = calendarYear(accumulationMonths + retirementMonths);
+    const windowLengthYears = lastCalendarYear - windowStartCalendarYear + 1;
+    const historicalData = mergeHistoricalData(extraRows);
+    const startIndices = [];
+    for (let start = 0; start + windowLengthYears <= historicalData.length; start++) {
+        const end = start + windowLengthYears - 1;
+        // Sorted, unique years fill the window only when the endpoints have this exact distance.
+        if (historicalData[end].year - historicalData[start].year === windowLengthYears - 1) {
+            startIndices.push(start);
+        }
+    }
+    const lastStartIndex = startIndices.at(-1);
+    return {
+        historicalData,
+        startIndices,
+        windowStartCalendarYear,
+        windowLengthYears,
+        lastStartYear: lastStartIndex == null ? null : historicalData[lastStartIndex].year,
+        dataLastYear: historicalData.at(-1).year,
+    };
+}
+
 /**
- * Runs a rolling historical backtest across all available 1928–2024 start years
+ * Runs a rolling historical backtest across all complete historical windows
  * using the app's actual `calculateRetirementProjection` engine (preserving buckets,
  * taxes, life events, pensions, and withdrawal strategies).
  *
@@ -375,6 +406,14 @@ export function runHistoricalBacktest(inputs, options = {}) {
 
     const equityWeight = options.equityWeight ?? 0.8;
     const scope = options.scope === 'full' ? 'full' : 'decumulation';
+    const window = getHistoricalBacktestWindow(inputs, { scope, extraRows: options.extraRows });
+    if (!window?.startIndices.length) return null;
+    const { historicalData, windowStartCalendarYear, windowLengthYears } = window;
+    const requestedMinStartYear = Number.isFinite(Number(options.minStartYear))
+        ? Math.round(Number(options.minStartYear))
+        : HISTORICAL_FIRST_YEAR;
+    const startIndices = window.startIndices.filter((idx) => historicalData[idx].year >= requestedMinStartYear);
+    if (!startIndices.length) return null;
     const planInflationPct = parseFloat(inputs.inflationRate) || 0;
     const usePurchasingPower = Boolean(options.purchasingPower) && canShowPurchasingPower(inputs);
     const cpiDecimal = planInflationPct / 100;
@@ -394,27 +433,6 @@ export function runHistoricalBacktest(inputs, options = {}) {
         return null;
     }
 
-    const nowYear = new Date().getFullYear();
-    const currentAge = parseFloat(inputs.currentAge) || 30;
-    const retStartAge = parseFloat(inputs.retirementStartAge) || 60;
-    const retEndAge = parseFloat(inputs.retirementEndAge) || 85;
-    const retStartYear = getProjectedYear(retStartAge, currentAge, inputs.birthdate, inputs.manualAge)
-        ?? Math.round(nowYear + Math.max(0, retStartAge - currentAge));
-    const retEndYear = getProjectedYear(retEndAge, currentAge, inputs.birthdate, inputs.manualAge)
-        ?? Math.round(nowYear + Math.max(1, retEndAge - currentAge));
-
-    const windowStartCalendarYear = scope === 'full' ? nowYear : retStartYear;
-    const windowLengthYears = Math.max(1, retEndYear - windowStartCalendarYear + 1);
-    const historicalData = mergeHistoricalData(options.extraRows);
-    const totalHistYears = historicalData.length;
-
-    // Every historical start index that fits a full non-wrapping window (if horizon > dataset, at least 1 cohort)
-    const maxStartIdx = Math.max(0, totalHistYears - windowLengthYears);
-    const requestedMinStartYear = Number.isFinite(Number(options.minStartYear))
-        ? Math.round(Number(options.minStartYear))
-        : HISTORICAL_FIRST_YEAR;
-    const minStartIdxRaw = historicalData.findIndex((row) => row.year >= requestedMinStartYear);
-    const minStartIdx = minStartIdxRaw === -1 ? maxStartIdx : Math.min(minStartIdxRaw, maxStartIdx);
     const equivRates = historicalData.map((row) =>
         computeHistoricalEquivalentRate(row, equityWeight, planInflationPct)
     );
@@ -433,15 +451,15 @@ export function runHistoricalBacktest(inputs, options = {}) {
     };
 
     const cohorts = [];
-    for (let startIdx = minStartIdx; startIdx <= maxStartIdx; startIdx++) {
+    for (const startIdx of startIndices) {
         const startHistYear = historicalData[startIdx].year;
-        const endHistYear = historicalData[Math.min(totalHistYears - 1, startIdx + windowLengthYears - 1)].year;
+        const endHistYear = historicalData[startIdx + windowLengthYears - 1].year;
 
         const yearRateMap = {};
         let realCompound = 1;
         let nomCompound = 1;
         for (let offset = 0; offset < windowLengthYears; offset++) {
-            const histIdx = (startIdx + offset) % totalHistYears;
+            const histIdx = startIdx + offset;
             yearRateMap[windowStartCalendarYear + offset] = equivRates[histIdx];
             realCompound *= Math.max(0.01, 1 + realRates[histIdx] / 100);
             nomCompound *= Math.max(0.01, 1 + equivRates[histIdx] / 100);
@@ -574,7 +592,7 @@ export function runHistoricalBacktest(inputs, options = {}) {
         windowLengthYears,
         firstStartYear: cohorts[0].startYear,
         lastStartYear: cohorts[cohorts.length - 1].startYear,
-        dataLastYear: historicalData[historicalData.length - 1].year,
+        dataLastYear: window.dataLastYear,
         totalCohorts,
         survivedCount,
         failedCount: totalCohorts - survivedCount,

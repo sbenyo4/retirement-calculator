@@ -227,8 +227,8 @@ describe('Israeli Tax & Pension Law Golden Cases (2026)', () => {
         expect(calculateNationalInsurance(67, 40, { officialRetirementAge: 67 }, 'single').seniorityBonusPercent).toBe(50);
 
         // Deferral stops at age 70 regardless of claim age
-        expect(calculateNationalInsurance(70, 30, { officialRetirementAge: 67, niStartAge: 70 }, 'single').deferralBonusPercent).toBe(15);
-        expect(calculateNationalInsurance(75, 30, { officialRetirementAge: 67, niStartAge: 75 }, 'single').deferralBonusPercent).toBe(15);
+        expect(calculateNationalInsurance(70, 30, { officialRetirementAge: 67, niStartAge: 70, niQualifiedDeferralYears: 3 }, 'single').deferralBonusPercent).toBe(15);
+        expect(calculateNationalInsurance(75, 30, { officialRetirementAge: 67, niStartAge: 75, niQualifiedDeferralYears: 8 }, 'single').deferralBonusPercent).toBe(15);
         // Aging without deferral claim never adds phantom deferral bonus
         expect(calculateNationalInsurance(75, 30, { officialRetirementAge: 67 }, 'single').deferralBonusPercent).toBe(0);
     });

@@ -346,19 +346,37 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
     it('keeps NI deferral bonus fixed at claim startAge (no phantom aging bonus) and applies 60% income-test taper', () => {
         const at67 = calculateNationalInsurance(67, 35, { niStartAge: 67 }, 'single', 0);
         const at72Claimed67 = calculateNationalInsurance(72, 35, { niStartAge: 67 }, 'single', 0);
-        const at72Claimed70 = calculateNationalInsurance(72, 35, { niStartAge: 70 }, 'single', 0);
+        const at72Claimed70 = calculateNationalInsurance(72, 35, { niStartAge: 70, niQualifiedDeferralYears: 3 }, 'single', 0);
 
         expect(at67.deferralBonusPercent).toBe(0);
         expect(at72Claimed67.deferralBonusPercent).toBe(0);
         expect(at72Claimed67.totalMonthly).toBe(at67.totalMonthly);
         expect(at72Claimed70.deferralBonusPercent).toBe(15);
         expect(at72Claimed70.totalMonthly).toBeGreaterThan(at67.totalMonthly);
+        expect(calculateNationalInsurance(70, 35, { niStartAge: 70 }, 'single').deferralBonusPercent).toBe(0);
+        expect(calculateNationalInsurance(70, 35, { niStartAge: 70, niQualifiedDeferralYears: 2 }, 'single').deferralBonusPercent).toBe(10);
 
         // Gradual 60% income test taper between workEarningsLimit (10,113) and single threshold (14,402)
         const tapered = calculateNationalInsurance(68, 35, { niStartAge: 67 }, 'single', 11_113);
         expect(tapered.incomeTest.applied).toBe(true);
         expect(tapered.incomeTest.reductionAmount).toBe(600);
         expect(tapered.totalMonthly).toBe(at67.totalMonthly - 600);
+    });
+
+    it('pays net NI from the exact eligible month and accepts an explicit zero health deduction', () => {
+        const startAge = 62 + 4 / 12;
+        const source = { type: 'nationalInsurance', startAge, autoCalculated: true };
+        const inputs = {
+            retirementStartAge: 62, pensionOfficialRetirementAge: startAge, contributionYears: 35,
+            includePensionInProjection: true, pensionIncomeSources: [source],
+        };
+        const estimate = buildProjectedPensionSchedule(inputs, 2026, 1, 0, 12);
+        expect([...estimate.byMonth.slice(1, 5)]).toEqual([0, 0, 0, 0]);
+        expect([...estimate.byMonth.slice(5)]).toEqual(Array(8).fill(2520));
+        const exempt = buildProjectedPensionSchedule({
+            ...inputs, pensionIncomeSources: [{ ...source, niHealthInsuranceDeduction: 0 }],
+        }, 2026, 1, 0, 12);
+        expect(exempt.byMonth[5]).toBe(2757);
     });
 
     it('deflates currentAsset pension returns by inflationRate in buildProjectedPensionSchedule', () => {
@@ -622,7 +640,7 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
         expect(at10Years.seniorityBonusPercent).toBe(20);
 
         // Male deferring to 72: deferral bonus legally caps at age 70 (3 years = 15%, NOT 5 years = 25%)
-        const deferTo72 = calculateNationalInsurance(72, 35, { officialRetirementAge: 67, niStartAge: 72 }, 'single');
+        const deferTo72 = calculateNationalInsurance(72, 35, { officialRetirementAge: 67, niStartAge: 72, niQualifiedDeferralYears: 5 }, 'single');
         expect(deferTo72.deferralBonusPercent).toBe(15);
 
         // Omitting niStartAge must default to eligibilityAge (0% deferral), NOT current age

@@ -52,6 +52,7 @@ import { getPensionAIInsights, classifyAiError } from '../utils/ai-insights';
 import { addImpliedRatesToMaslekaSummary, getCompanyLogoUrl, MASLEKA_CATEGORIES, parseMaslekaWorkbook, projectMaslekaSummaryToYears } from '../utils/maslekaParser';
 import {
     calculateNationalInsurance,
+    getNationalInsuranceSourceParameters,
     calculateIncomeAtAge,
     calculateRetirementIncomeSummary,
     createDefaultIncomeSources,
@@ -1662,35 +1663,26 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
     const [maslekaApplyTarget, setMaslekaApplyTarget] = useState(null);
     const [maslekaAppliedKey, setMaslekaAppliedKey] = useState(null);
 
-    // Helper to calculate NI with income test and 67 vs 70 logic
+    const [pensionOfficialRetirementAge, setPensionOfficialRetirementAge] = useState(() =>
+        parseFloat(inputs.pensionOfficialRetirementAge) || DEFAULT_OFFICIAL_RETIREMENT_AGE);
+
     const calculateEffectiveNI = useCallback((sources, currentRetirementStartAge, extraDeferralYears = 0) => {
-        // ALWAYS pass 0 as otherIncome to bypass the income test logic as per user request
-        // This ensures the displayed start age is 67, not 70
         const contributionYears = resolveContributionYears(inputs.contributionYears);
-        const niCalc = calculateNationalInsurance(67, contributionYears, fiscalParameters, familyStatus, 0);
-
-        // If fail income test at 67, effective start age is 70 (when test no longer applies)
-        let effectiveStartAge = 67;
-        let displayAmount = niCalc.totalMonthly;
-
-        if (niCalc.incomeTest.applied && niCalc.totalMonthly === 0) {
-            effectiveStartAge = 70;
-            // At 70, the test doesn't apply, so recalculate without otherIncome
-            const niAt70 = calculateNationalInsurance(70, contributionYears, fiscalParameters, familyStatus, 0);
-            displayAmount = niAt70.totalMonthly;
-        }
-
-        const finalStartAge = Math.max(effectiveStartAge, currentRetirementStartAge) + extraDeferralYears;
-        const deferredCalc = extraDeferralYears > 0
-            ? calculateNationalInsurance(finalStartAge, contributionYears, fiscalParameters, familyStatus, 0)
-            : niCalc;
+        const officialAge = parseFloat(pensionOfficialRetirementAge) || DEFAULT_OFFICIAL_RETIREMENT_AGE;
+        const finalStartAge = Math.max(officialAge, currentRetirementStartAge) + extraDeferralYears;
+        const niSource = sources.find(s => s.type === 'nationalInsurance');
+        const niParams = getNationalInsuranceSourceParameters(
+            { ...niSource, startAge: finalStartAge },
+            { ...fiscalParameters, officialRetirementAge: officialAge }
+        );
+        const calculationDetails = calculateNationalInsurance(finalStartAge, contributionYears, niParams, familyStatus);
 
         return {
-            amount: extraDeferralYears > 0 ? deferredCalc.totalMonthly : displayAmount,
+            amount: calculationDetails.totalMonthly,
             startAge: finalStartAge,
-            calculationDetails: deferredCalc
+            calculationDetails
         };
-    }, [inputs.contributionYears, fiscalParameters, familyStatus]);
+    }, [inputs.contributionYears, fiscalParameters, familyStatus, pensionOfficialRetirementAge]);
 
     // Income sources state
     // Initialize from saved inputs if available, otherwise create defaults
@@ -1795,7 +1787,6 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
     const canRedoSources = sourcesHistoryIdx.current < sourcesHistory.current.length - 1;
     void sourcesHistoryVersion; // consumed only to trigger re-render
     const [pensionInterestRate, setPensionInterestRate] = useState(() => inputs.pensionInterestRate !== undefined ? parseFloat(inputs.pensionInterestRate) : 4);
-    const [pensionOfficialRetirementAge, setPensionOfficialRetirementAge] = useState(() => inputs.pensionOfficialRetirementAge !== undefined ? parseFloat(inputs.pensionOfficialRetirementAge) : DEFAULT_OFFICIAL_RETIREMENT_AGE);
     const [pensionManagerInsuranceAge, setPensionManagerInsuranceAge] = useState(() => inputs.pensionManagerInsuranceAge !== undefined ? parseFloat(inputs.pensionManagerInsuranceAge) : DEFAULT_MANAGER_INSURANCE_AGE);
     const [pensionForm161d, setPensionForm161d] = useState(() => ({
         pastExemptSeverance: parseFloat(inputs.pensionForm161d?.pastExemptSeverance) || 0,
@@ -1951,7 +1942,8 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
         : pensionInterestRate;
 
     // Update National Insurance when age changes or income sources change
-    const nonNISourcesKey = JSON.stringify(incomeSources.filter(s => s.type !== 'nationalInsurance').map(s => ({ id: s.id, amount: s.amount, startAge: s.startAge, endAge: s.endAge, enabled: s.enabled })));
+    const niSourceSettings = incomeSources.find(s => s.type === 'nationalInsurance');
+    const { niQualifiedDeferralYears, niHealthInsuranceDeduction } = niSourceSettings || {};
 
     useEffect(() => {
         setIncomeSources(prev => {
@@ -1960,7 +1952,8 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                 const { amount, startAge, calculationDetails } = calculateEffectiveNI(prev, retirementStartAge, deferralYears);
 
                 // Only update if something actually changed to avoid extra renders
-                if (niSource.amount !== amount || niSource.startAge !== startAge || niSource.niDeferralYears !== deferralYears) {
+                if (niSource.amount !== amount || niSource.startAge !== startAge || niSource.niDeferralYears !== deferralYears
+                    || niSource.calculationDetails?.netMonthly !== calculationDetails.netMonthly) {
                     return prev.map(s =>
                         s.type === 'nationalInsurance'
                             ? { ...s, amount, startAge, calculationDetails, niDeferralYears: deferralYears }
@@ -1970,7 +1963,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
             }
             return prev;
         });
-    }, [retirementStartAge, nonNISourcesKey, calculateEffectiveNI, deferralYears]);
+    }, [retirementStartAge, calculateEffectiveNI, deferralYears, niQualifiedDeferralYears, niHealthInsuranceDeduction]);
 
     // Calculate summary (Pshur exemption applies only from official retirement age, not early retirement)
     const summary = useMemo(() => {
@@ -2383,9 +2376,8 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
         const niStartAge = parseFloat(baseNi.startAge) || 67;
         const niGross = parseFloat(baseNi.amount) || 0;
         const deferredGross = parseFloat(deferredNi.amount) || niGross;
-        // National Insurance is added to pension income as tax-exempt.
-        const baseNet = niGross;
-        const deferredNet = deferredGross;
+        const baseNet = baseNi.calculationDetails?.netMonthly ?? niGross;
+        const deferredNet = deferredNi.calculationDetails?.netMonthly ?? deferredGross;
         const deltaNet = deferredNet - baseNet;
 
         // Compute the baseline (no-deferral) portfolio balance at NI start age.
@@ -3783,6 +3775,35 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                                                 }
                                             </div>
                                         </div>
+
+                                        {niSourceSettings?.autoCalculated && (
+                                            <div className="grid gap-2 sm:grid-cols-2">
+                                                <label className="flex flex-col gap-1 text-xs">
+                                                    {language === 'he' ? 'שנות דחייה המזכות בתוספת עקב הכנסה מעבודה' : 'Deferral years qualifying due to earned income'}
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        step="1"
+                                                        className={`rounded border px-2 py-1 ${isLight ? 'border-slate-300 bg-white' : 'border-white/20 bg-slate-900'}`}
+                                                        value={niQualifiedDeferralYears ?? ''}
+                                                        placeholder="0"
+                                                        onChange={e => updateIncomeSource(niSourceSettings.id, { niQualifiedDeferralYears: e.target.value })}
+                                                    />
+                                                </label>
+                                                <label className="flex flex-col gap-1 text-xs">
+                                                    {language === 'he' ? 'ניכוי חודשי בפועל לביטוח בריאות (₪)' : 'Actual monthly health insurance deduction (₪)'}
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        step="1"
+                                                        className={`rounded border px-2 py-1 ${isLight ? 'border-slate-300 bg-white' : 'border-white/20 bg-slate-900'}`}
+                                                        value={niHealthInsuranceDeduction ?? ''}
+                                                        placeholder={language === 'he' ? 'ברירת מחדל לפי הרכב משפחתי' : 'Household default'}
+                                                        onChange={e => updateIncomeSource(niSourceSettings.id, { niHealthInsuranceDeduction: e.target.value })}
+                                                    />
+                                                </label>
+                                            </div>
+                                        )}
 
                                         {/* Comparison Table */}
                                         <div className={`rounded-lg overflow-hidden border ${isLight ? 'border-slate-200' : 'border-white/10'}`}>

@@ -31,7 +31,11 @@ export function findMonthlyWithdrawalForTargetEndBalance(inputs, targetEndBalanc
     const project = monthlyNetIncomeDesired => calculateRetirementProjection(
         { ...fixedInputs, monthlyNetIncomeDesired }, null, probeOptions
     );
+    const zeroWithdrawal = project(0);
+    if (!isPlanFunded(zeroWithdrawal) || zeroWithdrawal.balanceAtEnd < targetEnd - 1e-7) return null;
+
     const firstTooHigh = findFirstMatchingAmount(amount => {
+        if (amount === 0) return false;
         const result = project(amount);
         return !isPlanFunded(result) || result.balanceAtEnd < targetEnd;
     }, parseFloat(inputs.monthlyNetIncomeDesired) || 0);
@@ -77,6 +81,8 @@ export function runProjectionWithGoalSeek(inputs, { includeMonthlyBreakEven = fa
         projection.goalSeekBaseWithdrawal = seekResult.baseWithdrawal;
         projection.goalSeekEffectiveWithdrawal = seekResult.effectiveWithdrawal;
         projection.goalSeekTargetEndBalance = targetEnd;
+    } else if (Number.isFinite(targetEnd) && targetEnd >= 0) {
+        projection.goalSeekUnreachableTarget = targetEnd;
     }
 
     if (includeMonthlyBreakEven) {

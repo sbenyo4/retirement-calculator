@@ -10,6 +10,7 @@ import {
     getIncomeSourcesWithProvidentAnnuities,
     calculateIncomeAtAge,
     calculateNationalInsurance,
+    getNationalInsuranceSourceParameters,
     resolveContributionYears,
 } from '../utils/pensionCalculator';
 import { formatCurrency as formatCurrencyUtil } from '../utils/formatters';
@@ -91,8 +92,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language }) {
         const annuitySources = getIncomeSourcesWithProvidentAnnuities(projected);
         const nonNISources = annuitySources.filter(s => s.type !== 'nationalInsurance');
         const niSource = annuitySources.find(s => s.type === 'nationalInsurance') || null;
-        const niClaimAge = niSource ? parseFloat(niSource.startAge) : NaN;
-        const niParams = !isNaN(niClaimAge) ? { ...baseParams, niStartAge: niClaimAge } : baseParams;
+        const niParams = getNationalInsuranceSourceParameters(niSource, baseParams);
 
         const startAges = new Set();
         annuitySources.forEach(s => {
@@ -300,13 +300,13 @@ export default function AgeHorizonModal({ inputs, onClose, t, language }) {
                 niActive = true;
                 if (niSource.autoCalculated) {
                     const niRes = calculateNationalInsurance(
-                        Math.floor(age),
+                        age,
                         resolveContributionYears(niSource.details?.contributionYears, contribYears),
                         niParams,
                         familyStatus,
                         incomeExclNI.workIncome
                     );
-                    niMonthly = niRes.totalMonthly;
+                    niMonthly = niRes.netMonthly;
                 } else {
                     niMonthly = parseFloat(niSource.amount) || 0;
                 }

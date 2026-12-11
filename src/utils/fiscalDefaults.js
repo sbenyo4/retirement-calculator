@@ -18,6 +18,7 @@ export const DEFAULT_NATIONAL_INSURANCE = {
         seniorityAdditionPerYear: 2  // 2% per year (up to 50% max)
     },
     deferralBonusPerMonth: 5,   // 5% per year for deferring past 67
+    healthInsuranceMonthly: { single: 237, couple: 340 },
     // Income test thresholds (מבחן הכנסות) - applies ages 67-70 only
     // Source: https://www.btl.gov.il/benefits/old_age/Conditions_of_eligibility/Pages/hachnasotMewavoda.aspx
     incomeTestThreshold: {

@@ -1,10 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
     HISTORICAL_ANNUAL_DATA,
     HISTORICAL_FIRST_YEAR,
     HISTORICAL_LAST_YEAR,
     computeAnnualReturnsFromYahooChart,
     computeHistoricalEquivalentRate,
+    getHistoricalBacktestWindow,
     mergeHistoricalData,
     parseFredCpiCsv,
     runHistoricalBacktest,
@@ -26,6 +27,30 @@ const BASE_INPUTS = {
 };
 
 describe('historicalBacktest', () => {
+    it('requires a complete consecutive historical window from the selected minimum year', () => {
+        expect(runHistoricalBacktest(BASE_INPUTS, { minStartYear: 2020 })).toBeNull();
+        expect(runHistoricalBacktest({
+            ...BASE_INPUTS, currentAge: 18, retirementStartAge: 65, retirementEndAge: 120,
+        }, { scope: 'full' })).toBeNull();
+        expect(runHistoricalBacktest(BASE_INPUTS, {
+            minStartYear: 2024, extraRows: [{ year: 2044, sp500: 4, bond: 2, cpi: 2 }],
+        })).toBeNull();
+    });
+
+    it('counts only calendar years with simulated months when the first month is in January', () => {
+        vi.useFakeTimers();
+        try {
+            vi.setSystemTime(new Date(2026, 11, 1));
+            const window = getHistoricalBacktestWindow({
+                ...BASE_INPUTS, currentAge: 60, retirementStartAge: 60, retirementEndAge: 61,
+            });
+            expect(window.windowStartCalendarYear).toBe(2027);
+            expect(window.windowLengthYears).toBe(1);
+            expect(window.lastStartYear).toBe(2024);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
     it('contains continuous annual data from 1928 through 2024', () => {
         expect(HISTORICAL_FIRST_YEAR).toBe(1928);
         expect(HISTORICAL_LAST_YEAR).toBe(2024);

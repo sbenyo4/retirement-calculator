@@ -130,6 +130,16 @@ describe('monthly break-even alternatives', () => {
 });
 
 describe('goal seek target end balance', () => {
+    it('reports an unreachable end balance and still solves a reachable zero-withdrawal target', () => {
+        const inputs = { ...baseInputs, currentAge: 60, retirementStartAge: 60, retirementEndAge: 61,
+            currentSavings: 120000, annualReturnRate: 0, inflationRate: 0, monthlyNetIncomeDesired: 1000,
+            lifeEvents: [], targetEndBalance: '200000' };
+        const { projection, goalSeekWithdrawal } = runProjectionWithGoalSeek(inputs);
+        expect(goalSeekWithdrawal).toBeNull();
+        expect(projection.goalSeekUnreachableTarget).toBe(200000);
+        expect(projection.balanceAtEnd).toBeCloseTo(108000);
+        expect(findMonthlyWithdrawalForTargetEndBalance(inputs, 120000)).toBe(0);
+    });
     const baseInputs = {
         currentAge: 30,
         retirementStartAge: 50,
