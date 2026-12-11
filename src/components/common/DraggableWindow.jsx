@@ -8,7 +8,7 @@ import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
  * The app's standard window frame: dimmed backdrop, centred, draggable by the header, Esc (top window only),
  * ✕ or a click outside closes it. Same look as the other modals (e.g. AgeHorizonModal).
  */
-export function DraggableWindow({ title, subtitle, icon: Icon, iconClass, isLight, dir = 'rtl', maxWidthClass = 'max-w-lg', onClose, closeLabel = 'סגור', testId, children }) {
+export function DraggableWindow({ title, subtitle, icon: Icon, iconClass, isLight, dir = 'rtl', maxWidthClass = 'max-w-lg', bodyClassName, onClose, closeLabel = 'סגור', testId, children }) {
     useBodyScrollLock(true);
     const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(true, {
         constrainToViewport: true,
@@ -64,7 +64,7 @@ export function DraggableWindow({ title, subtitle, icon: Icon, iconClass, isLigh
                 </div>
 
                 {/* Body */}
-                <div className="flex-1 overflow-y-auto custom-scrollbar scrollbar-right p-3 sm:p-4">
+                <div className={bodyClassName || 'flex-1 overflow-y-auto custom-scrollbar scrollbar-right p-3 sm:p-4'}>
                     {children}
                 </div>
             </div>

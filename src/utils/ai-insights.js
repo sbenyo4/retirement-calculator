@@ -56,6 +56,7 @@ import {
 import { getBudgetTargetRatio, getDisplayPref } from './displayPrefs';
 import { cleanHebrewDeep } from './hebrewText';
 import { STRONG_SCORE, computeOneYearDelayCriteria, readinessScoreCap, scoreAtRetirementAge, scoreFromBreakdown, describeReadinessRubric, findRecommendedRetirementAge } from './readinessScore';
+import { runHistoricalBacktest, loadCachedExtraHistoricalRows } from './historicalBacktest';
 
 /**
  * Computes the same stress-test, Monte Carlo, pension floor, bucket health, budget,
@@ -65,6 +66,7 @@ import { STRONG_SCORE, computeOneYearDelayCriteria, readinessScoreCap, scoreAtRe
 export function computeAIReadinessContext(inputs, results, budgetData = null) {
     let crashSummary = null;
     let monteCarlo = null;
+    let historicalBacktest = null;
     let fireMetrics = null;
     let oneMoreYear = null;
     let delayCriteria = null;
@@ -81,6 +83,16 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
         monteCarlo = computeMonteCarloSuccessSummary(inputs);
     } catch (err) {
         logger.warn('AI readiness Monte Carlo skipped:', err);
+    }
+    try {
+        historicalBacktest = runHistoricalBacktest(inputs, {
+            equityWeight: 0.8,
+            scope: 'decumulation',
+            baseProjection: results || null,
+            extraRows: loadCachedExtraHistoricalRows(),
+        });
+    } catch (err) {
+        logger.warn('AI readiness historical backtest skipped:', err);
     }
     try {
         if (budgetData) {
@@ -172,6 +184,7 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
     return {
         crashSummary,
         monteCarlo,
+        historicalBacktest,
         fireMetrics,
         oneMoreYear,
         delayCriteria,
@@ -570,6 +583,15 @@ ${milestoneLines}
         if (mc) {
             lines.push(`- Monte Carlo Simulation (${mc.iterations || 250} runs): ${mc.successRatePct}% success rate | Median end balance: ${currency}${Math.round(mc.medianBalance || 0).toLocaleString()} | P10 (worst 10%) end balance: ${currency}${Math.round(mc.p10Balance || 0).toLocaleString()}`);
         }
+        const hb = readinessContext.historicalBacktest;
+        if (hb && hb.totalCohorts > 0) {
+            const worstDesc = hb.worstCohort
+                ? (hb.worstCohort.survived
+                    ? `${hb.worstCohort.startYear} (survived, end ${currency}${Math.round(hb.worstCohort.endBalance || 0).toLocaleString()})`
+                    : `${hb.worstCohort.startYear} (depleted at age ${Math.round(hb.worstCohort.ranOutAtAge || 0)})`)
+                : 'N/A';
+            lines.push(`- Historical Rolling Backtest (${hb.firstStartYear}–${hb.dataLastYear || hb.lastStartYear}, 80/20 Stocks/Bonds with real CPI): ${hb.successRate}% success (${hb.survivedCount}/${hb.totalCohorts} cohorts) | vs Plan: ${hb.abovePlanCount} above (${hb.abovePlanPct}%), ${hb.nearPlanCount} near ±${hb.nearPlanBandPct ?? 10}% (${hb.nearPlanPct}%), ${hb.belowPlanSurvivedCount} below survived (${hb.belowPlanSurvivedPct}%), ${hb.failedCount} depleted | Median end balance: ${currency}${Math.round(hb.medianEndBalance || 0).toLocaleString()} (median CAGR ${hb.medianRealCagr}% real / ${hb.medianNominalCagr}% nom vs plan ${hb.planRealRate}% real / ${hb.planNominalRate}% nom) | Worst historical start year: ${worstDesc}`);
+        }
         const fm = readinessContext.fireMetrics;
         if (fm) {
             lines.push(`- Withdrawal Rate (4% Rule): ${fm.swrGrossPct?.toFixed(2) ?? '?'}% gross (${fm.swrNetPct?.toFixed(2) ?? '?'}% net) | 4% Rule monthly gross cap: ${currency}${Math.round(fm.fourPctMonthlyGross || 0).toLocaleString()} | Status: ${fm.swrStatus}`);
@@ -640,7 +662,7 @@ ${milestoneLines}
     1. **Language**: The response MUST be in ${isHebrew ? 'Hebrew (Modern, professional yet accessible), written in Hebrew letters only — no Arabic letters' : 'English'}.
     2. **Format**: Return a strict JSON object with the following structure:
     {
-        "scoreBreakdown": [ // Your points for EVERY rubric criterion that has data above (budget and budgetRatio too when the Detailed Budget line is present — zero deficit years is data that earns full points, not missing data). key is one of: crashes, monteCarlo, withdrawalRate, buffer, returnMargin, budget, budgetRatio
+        "scoreBreakdown": [ // Your points for EVERY rubric criterion that has data above (budget and budgetRatio too when the Detailed Budget line is present — zero deficit years is data that earns full points, not missing data). key is one of: crashes, monteCarlo, historicalBacktest, withdrawalRate, buffer, returnMargin, budget, budgetRatio
             { "key": "string", "points": number, "max": number, "note": "string" } // note: the value you used and how it scored, written in ${isHebrew ? 'HEBREW (e.g. "מונטה קרלו 92% — קרוב לניקוד מלא")' : 'English (e.g. "Monte Carlo 92% — close to full points")'}
         ],
         "scoreAdjustment": { "points": number, "reason": "string" }, // Your judgement adjustment (−5…+5, 0 if none) and why, written in ${isHebrew ? 'HEBREW' : 'English'}

@@ -357,7 +357,14 @@ function MainApp() {
   const handleUpdateFiscalData = useCallback((data) => {
     dispatchSettings({ type: SETTINGS_ACTIONS.SET_FISCAL_DATA, payload: data });
   }, [dispatchSettings, SETTINGS_ACTIONS.SET_FISCAL_DATA]);
-  const handleOpenProfileHistory = useCallback(() => setShowProfileHistory(true), []);
+  const handleOpenProfileHistory = useCallback(() => {
+    setProfileHistoryStartAdding(false);
+    setShowProfileHistory(true);
+  }, []);
+  const handleOpenActualsCheckIn = useCallback(() => {
+    setProfileHistoryStartAdding(true);
+    setShowProfileHistory(true);
+  }, []);
   const handleOpenLifeEvents = useCallback(() => {
     setIsSummaryFullWidth(false);
     dispatchSettings({ type: SETTINGS_ACTIONS.SET_ACTIVE_VIEW, payload: 'events' });
@@ -367,6 +374,7 @@ function MainApp() {
   // UI State
   const [showModelsManager, setShowModelsManager] = useState(false);
   const [showProfileHistory, setShowProfileHistory] = useState(false);
+  const [profileHistoryStartAdding, setProfileHistoryStartAdding] = useState(false);
   // Close settings when user session changes (login/logout)
   useEffect(() => { setShowModelsManager(false); }, [currentUser?.uid]);
 
@@ -1219,6 +1227,7 @@ function MainApp() {
                     geminiApiKey={(settings.aiProvider === 'gemini' ? settings.apiKeyOverride : null) || settings.apiKeys?.gemini || import.meta.env.VITE_GEMINI_API_KEY}
                     onFullWidthChange={setIsSummaryFullWidth}
                     activeProfileId={activeProfileId}
+                    onOpenActualsCheckIn={handleOpenActualsCheckIn}
                     onOpenProfileHistory={handleOpenProfileHistory}
                     onOpenLifeEvents={handleOpenLifeEvents}
 
@@ -1315,7 +1324,8 @@ function MainApp() {
           }>
             <ProfileHistoryModal
               isOpen={showProfileHistory}
-              onClose={() => setShowProfileHistory(false)}
+              onClose={() => { setShowProfileHistory(false); setProfileHistoryStartAdding(false); }}
+              initialAddMode={profileHistoryStartAdding}
               profileId={activeProfileId}
               profileName={profiles.find(p => p.id === activeProfileId)?.name}
               profileData={profiles.find(p => p.id === activeProfileId)?.data}

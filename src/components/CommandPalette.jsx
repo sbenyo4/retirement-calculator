@@ -31,6 +31,8 @@ const COMMANDS = [
     { id: 'open:taxEfficiency', en: 'Tax Efficiency Analysis', he: 'ניתוח יעילות מס', kw: 'tax מס רווחי הון efficiency יעילות קרן השתלמות exempt פטור' },
     { id: 'open:strategyComparison', en: 'Withdrawal Strategy Comparison', he: 'השוואת אסטרטגיות משיכה', kw: 'strategy אסטרטגיות comparison השוואה 4% guardrails vpw cape dynamic' },
     { id: 'open:ageHorizon', en: 'By Age — Balance & Income (to 100)', he: 'לפי גיל — יתרה והכנסה עד גיל 100', kw: 'by age לפי גיל עד 100 יתרה והכנסה age horizon אופק גילאים longevity תוחלת חיים compare השוואה' },
+    { id: 'open:historicalBacktest', en: 'Historical Backtest (1928–2024)', he: 'בדיקת עבר היסטורית (1928–2024)', kw: 'historical backtest היסטורי עבר trinity firecalc sp500 1929 1966 1973 2000 2008' },
+    { id: 'open:actualsCheckIn', en: 'Log Current Balance (Actual vs Plan)', he: 'תיעוד מצב נוכחי (בפועל מול תוכנית)', kw: 'checkin actuals תיעוד מצב בפועל מול תוכנית snapshot יתרה נוכחית' },
     { id: 'open:inflationCheck', en: 'Inflation Reality Check', he: 'בדיקת אינפלציה', kw: 'inflation אינפלציה reality check בדיקה כוח קניה' },
     { id: 'open:sensitivityRange', en: 'Sensitivity Range Chart', he: 'ניתוח טווח', kw: 'sensitivity range טווח ניתוח chart גרף' },
     { id: 'open:heatmap', en: 'Sensitivity Heatmap', he: 'מפת חום רגישות', kw: 'heatmap מפת חום sensitivity range טווח' },

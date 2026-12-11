@@ -9,6 +9,7 @@ import {
     getRetirementMonthsByYear,
     summarizeBudgetData,
 } from './retirementSummary';
+import { runHistoricalBacktest } from './historicalBacktest';
 
 /**
  * Deterministic readiness score (0–100), computed from the same criteria the AI receives,
@@ -27,6 +28,7 @@ export const STRONG_SCORE = 85;
  */
 export const READINESS_THRESHOLDS = {
     mcFull: 98, mcZero: 50,
+    histFull: 98, histZero: 60,
     swrFull: 3, swrZero: 7,
     bufferMonths: 60,
     returnMargin: 3,
@@ -82,6 +84,11 @@ export function computeReadinessScore(context, results, extraCap = 100) {
         add('monteCarlo', 'מונטה קרלו', 'Monte Carlo', 25, (mc.successRatePct - T.mcZero) / (T.mcFull - T.mcZero),
             `${mc.successRatePct}%`, `${mc.successRatePct}%`);
     }
+    const hb = context?.historicalBacktest;
+    if (hb && Number.isFinite(hb.successRate) && (hb.totalCohorts ?? 1) > 0) {
+        add('historicalBacktest', 'בדיקת עבר היסטורית', 'Historical backtest', 10, (hb.successRate - T.histZero) / (T.histFull - T.histZero),
+            `${hb.successRate}%`, `${hb.successRate}%`);
+    }
     const fm = context?.fireMetrics;
     if (fm && Number.isFinite(fm.swrGrossPct)) {
         add('withdrawalRate', 'שיעור משיכה', 'Withdrawal rate', 15, (T.swrZero - fm.swrGrossPct) / (T.swrZero - T.swrFull),
@@ -119,10 +126,12 @@ export function computeReadinessScore(context, results, extraCap = 100) {
 export function computeReadinessCriteria(inputs, results, budgetData = null) {
     let crashSummary = null;
     let monteCarlo = null;
+    let historicalBacktest = null;
     let budgetSummary = null;
     let fireMetrics = null;
     try { crashSummary = computeCrashResilienceSummary(inputs); } catch { crashSummary = null; }
     try { monteCarlo = computeMonteCarloSuccessSummary(inputs); } catch { monteCarlo = null; }
+    try { historicalBacktest = runHistoricalBacktest(inputs, { equityWeight: 0.8, scope: 'decumulation', baseProjection: results || null }); } catch { historicalBacktest = null; }
     // Same budget view as the summary / AI context (grown by inflation when the budget inflation switch is on)
     try {
         budgetSummary = budgetData
@@ -154,6 +163,7 @@ export function computeReadinessCriteria(inputs, results, budgetData = null) {
     return {
         crashSummary,
         monteCarlo,
+        historicalBacktest,
         budgetSummary,
         fireMetrics,
         endBalanceMonthsOfSpending: effectiveMonthlyDesired > 0 ? Math.round((endBalance / effectiveMonthlyDesired) * 10) / 10 : null,
@@ -252,7 +262,7 @@ export async function findRecommendedRetirementAge(inputs, results, budgetData =
 }
 
 /** Criterion keys the AI uses in its scoreBreakdown (same as computeReadinessScore's components) */
-export const READINESS_CRITERIA_KEYS = ['crashes', 'monteCarlo', 'withdrawalRate', 'buffer', 'returnMargin', 'budget', 'budgetRatio'];
+export const READINESS_CRITERIA_KEYS = ['crashes', 'monteCarlo', 'historicalBacktest', 'withdrawalRate', 'buffer', 'returnMargin', 'budget', 'budgetRatio'];
 
 /**
  * Lines comparing the AI's points with the computed ones, criterion by criterion (for a tooltip).
@@ -290,6 +300,7 @@ export function describeReadinessRubric(goalPct = 75) {
         `Score = points earned / points available × 100. Each criterion scores linearly between its zero point and its full-points level (a criterion with no data is left out of both sums):`,
         `  • Crash resilience — 25 pts × (crashes survived / crashes tested)`,
         `  • Monte Carlo success — 25 pts: 0 at ${T.mcZero}%, full at ${T.mcFull}%`,
+        `  • Historical rolling backtest (1928–2024, 80/20) — 10 pts: 0 at ${T.histZero}%, full at ${T.histFull}%`,
         `  • Gross withdrawal rate — 15 pts: full at ≤ ${T.swrFull}%, 0 at ≥ ${T.swrZero}%`,
         `  • End-balance buffer — 15 pts: months of desired spending left at the end, full at ${T.bufferMonths} months, 0 at 0`,
         `  • Return margin of safety (assumed return − break-even return) — 10 pts: full at +${T.returnMargin}%, 0 at ≤ 0`,
@@ -316,6 +327,7 @@ export function computeOneYearDelayCriteria(inputs, results, budgetData = null) 
             crashesSurvived: c.crashSummary ? c.crashSummary.survivedCount : null,
             crashesTotal: c.crashSummary ? c.crashSummary.totalCount : null,
             monteCarloPct: c.monteCarlo?.successRatePct ?? null,
+            historicalPct: c.historicalBacktest?.successRate ?? null,
             swrGrossPct: Number.isFinite(c.fireMetrics?.swrGrossPct) ? Math.round(c.fireMetrics.swrGrossPct * 100) / 100 : null,
             bufferMonths: c.endBalanceMonthsOfSpending,
             returnMargin: c.fireMetrics?.returnMarginOfSafety ?? null,

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Brain, Cpu, Dice5, Lock, Percent, PiggyBank, Receipt, ShieldCheck, SlidersHorizontal, Sparkles, Target, TrendingUp } from 'lucide-react';
+import { Brain, Cpu, Dice5, History, Lock, Percent, PiggyBank, Receipt, ShieldCheck, SlidersHorizontal, Sparkles, Target, TrendingUp } from 'lucide-react';
 import { DraggableWindow } from './common/DraggableWindow';
 import { scoreFromBreakdown } from '../utils/readinessScore';
 
@@ -7,6 +7,7 @@ import { scoreFromBreakdown } from '../utils/readinessScore';
 const CRITERIA_STYLE = {
     crashes: { icon: ShieldCheck, light: 'bg-violet-100 text-violet-700', dark: 'bg-violet-500/20 text-violet-300' },
     monteCarlo: { icon: Dice5, light: 'bg-sky-100 text-sky-700', dark: 'bg-sky-500/20 text-sky-300' },
+    historicalBacktest: { icon: History, light: 'bg-amber-100 text-amber-700', dark: 'bg-amber-500/20 text-amber-300' },
     withdrawalRate: { icon: Percent, light: 'bg-orange-100 text-orange-700', dark: 'bg-orange-500/20 text-orange-300' },
     buffer: { icon: PiggyBank, light: 'bg-teal-100 text-teal-700', dark: 'bg-teal-500/20 text-teal-300' },
     returnMargin: { icon: TrendingUp, light: 'bg-indigo-100 text-indigo-700', dark: 'bg-indigo-500/20 text-indigo-300' },

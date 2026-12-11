@@ -551,6 +551,8 @@ export default function RetirementSummaryView({
     onOpenAgeHorizon,
     onOpenTaxEfficiency,
     onOpenLevers,
+    onOpenHistoricalBacktest,
+    onOpenActualsCheckIn,
     onOpenInflation,
     onOpenSensitivity,
     onOpenHeatmap,
@@ -585,6 +587,13 @@ export default function RetirementSummaryView({
     const [checklistRaw, setChecklistRaw] = useState(null);
     const [historyRaw, setHistoryRaw] = useState([]);
     const [loadingExternal, setLoadingExternal] = useState(Boolean(uid));
+    const [historyRefreshTick, setHistoryRefreshTick] = useState(0);
+
+    useEffect(() => {
+        const onUpdated = () => setHistoryRefreshTick((n) => n + 1);
+        window.addEventListener('rc-profile-history-updated', onUpdated);
+        return () => window.removeEventListener('rc-profile-history-updated', onUpdated);
+    }, []);
 
     useEffect(() => {
         if (!uid) {
@@ -606,11 +615,11 @@ export default function RetirementSummaryView({
             setLoadingExternal(false);
         });
         return () => { cancelled = true; };
-    }, [uid, activeProfileId]);
+    }, [uid, activeProfileId, historyRefreshTick]);
 
-    // Heavy analyses (crash sweep, one-more-year, Monte Carlo) run in a worker so the tab renders immediately
+    // Heavy analyses (crash sweep, one-more-year, Monte Carlo, historical backtest) run in a worker so the tab renders immediately
     const summaryAnalytics = useSummaryAnalytics(inputs, results);
-    const { monteCarlo, oneMoreYear } = summaryAnalytics;
+    const { monteCarlo, oneMoreYear, historicalBacktest } = summaryAnalytics;
     const analyticsPending = summaryAnalytics.isLoading && !summaryAnalytics.hasData;
     const deferredInputs = useDeferredValue(inputs);
     const deferredResults = useDeferredValue(results);
@@ -752,13 +761,13 @@ export default function RetirementSummaryView({
             isHe ? `האינפלציה בפרמטרים: ${pctLabel(paramInflation)}` : `Inflation in the parameters: ${pctLabel(paramInflation)}`,
         ].join('\n');
         return (
-            <div
+            <span
                 data-testid="budget-breakeven-inflation"
                 title={title}
                 className={`leading-4 ${atRisk ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold') : ''}`}
             >
                 {text}
-            </div>
+            </span>
         );
     })() : null;
     // Spending goal (global setting, default 75%): expenses at most this share of the withdrawal
@@ -786,13 +795,13 @@ export default function RetirementSummaryView({
                 : []),
         ].join('\n');
         return (
-            <div
+            <span
                 data-testid="budget-target-ratio"
                 title={title}
                 className={`leading-4 ${atRisk ? (isLight ? 'text-amber-600 font-semibold' : 'text-amber-400 font-semibold') : ''}`}
             >
                 {text}
-            </div>
+            </span>
         );
     })() : null;
     // Year-by-year: what the budget leaves over vs the target, and the running total (nominal, no returns)
@@ -967,12 +976,13 @@ export default function RetirementSummaryView({
         return computeReadinessScore({
             crashSummary: summaryAnalytics.crashSummary,
             monteCarlo,
+            historicalBacktest,
             fireMetrics: scoreFire,
             budgetSummary,
             endBalanceMonthsOfSpending: monthly > 0 ? Math.round((end / monthly) * 10) / 10 : null,
             fundingGap: (Number(scoreResults?.balanceAtRetirement) || 0) - (Number(scoreResults?.requiredCapitalAtRetirement) || 0),
         }, scoreResults);
-    }, [summaryAnalytics.crashSummary, monteCarlo, accountResults, results, inputs, budgetSummary]);
+    }, [summaryAnalytics.crashSummary, monteCarlo, historicalBacktest, accountResults, results, inputs, budgetSummary]);
     const codeScoreStatus = codeScore ? (codeScore.score >= STRONG_SCORE ? 'pass' : codeScore.score >= 60 ? 'partial' : 'fail') : null;
     const [showScoreCompare, setShowScoreCompare] = useState(false);
     const compareTitle = isHe ? 'לחץ להשוואת הקריטריונים: מחושב מול AI' : 'Click to compare the criteria: computed vs AI';
@@ -1014,32 +1024,15 @@ export default function RetirementSummaryView({
             dir={isHe ? 'rtl' : 'ltr'}
         >
             {/* Header Strip */}
-            <div className={`${cardCls} rounded-xl px-4 py-2 flex flex-col gap-2`}>
-            <div className="flex items-start justify-between gap-2 sm:gap-4">
-                <div className="flex min-w-0 flex-1 flex-col gap-2">
-                    <div className="flex items-start gap-3">
-                        <div className={`shrink-0 p-2 rounded-xl ${isLight ? 'bg-indigo-50 text-indigo-600' : 'bg-indigo-500/15 text-indigo-400'}`}>
-                            <Sparkles size={18} />
-                        </div>
-                        <div className="min-w-0">
-                            <h2 className={`text-[17px] font-bold leading-tight ${textPrimary}`}>
-                                {isHe ? 'סיכום מוכנות לפרישה — מבט על מלא' : 'Retirement Readiness — Full Executive Summary'}
-                            </h2>
-                            <p className={`mt-0.5 text-sm font-medium ${textSecondary}`}>
-                                {headerParameters.map(([label, value, note], index) => (
-                                    <React.Fragment key={label}>
-                                        {index > 0 && <span className="mx-1" aria-hidden="true">·</span>}
-                                        <span className="inline-block">
-                                            {label}{' '}
-                                            <bdi title={note} className={`font-semibold tabular-nums ${note
-                                                ? (isLight ? 'text-red-700' : 'text-red-300')
-                                                : (isLight ? 'text-cyan-800' : 'text-cyan-300')}`}>{value}</bdi>
-                                        </span>
-                                    </React.Fragment>
-                                ))}
-                            </p>
-                        </div>
+            <div className={`${cardCls} rounded-xl px-4 py-2 flex flex-col gap-1.5`}>
+            <div className="flex items-center justify-between gap-2 sm:gap-4 flex-wrap">
+                <div className="flex items-center gap-2.5 min-w-0">
+                    <div className={`shrink-0 p-1.5 rounded-xl ${isLight ? 'bg-indigo-50 text-indigo-600' : 'bg-indigo-500/15 text-indigo-400'}`}>
+                        <Sparkles size={18} />
                     </div>
+                    <h2 className={`text-[17px] font-bold leading-tight truncate ${textPrimary}`}>
+                        {isHe ? 'סיכום מוכנות לפרישה — מבט על מלא' : 'Retirement Readiness — Full Executive Summary'}
+                    </h2>
                 </div>
                 <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
                     {codeScore && (
@@ -1090,6 +1083,20 @@ export default function RetirementSummaryView({
                     </button>
                 </div>
             </div>
+            {/* Parameters line: full width so all items stay on a single line whenever there is room */}
+            <p className={`text-sm font-medium ${textSecondary}`}>
+                {headerParameters.map(([label, value, note], index) => (
+                    <React.Fragment key={label}>
+                        {index > 0 && <span className="mx-1" aria-hidden="true">·</span>}
+                        <span className="inline-block whitespace-nowrap">
+                            {label}{' '}
+                            <bdi title={note} className={`font-semibold tabular-nums ${note
+                                ? (isLight ? 'text-red-700' : 'text-red-300')
+                                : (isLight ? 'text-cyan-800' : 'text-cyan-300')}`}>{value}</bdi>
+                        </span>
+                    </React.Fragment>
+                ))}
+            </p>
             {/* Status badges: the full width of the card, so they stay on one line when there is room */}
                     <div className="flex flex-wrap items-center gap-2">
                         {Number.isFinite(results?.balanceAtEnd) && (
@@ -1112,6 +1119,27 @@ export default function RetirementSummaryView({
                                 <bdi dir="ltr" className="tabular-nums">{crashSummary.survivedCount}/{crashSummary.totalCount}</bdi>
                             </RetirementStatusBadge>
                         )}
+                        {historicalBacktest && historicalBacktest.totalCohorts > 0 && (() => {
+                            const hbStatus = historicalBacktest.successRate >= 90
+                                ? 'pass'
+                                : historicalBacktest.successRate >= 75
+                                    ? 'partial'
+                                    : 'fail';
+                            const hbTitle = isHe
+                                ? `בדיקת עבר היסטורית 80/20 (${historicalBacktest.firstStartYear}–${historicalBacktest.lastStartYear}): ${historicalBacktest.survivedCount}/${historicalBacktest.totalCohorts} מחזורים שרדו · מעל ${historicalBacktest.abovePlanCount ?? 0} · באזור ${historicalBacktest.nearPlanCount ?? 0} · מתחת ${historicalBacktest.belowPlanSurvivedCount ?? 0}${historicalBacktest.worstYear != null ? ` · שנה גרועה: ${historicalBacktest.worstYear}` : ''}`
+                                : `Historical 80/20 backtest (${historicalBacktest.firstStartYear}–${historicalBacktest.lastStartYear}): ${historicalBacktest.survivedCount}/${historicalBacktest.totalCohorts} survived · Above ${historicalBacktest.abovePlanCount ?? 0} · Near ${historicalBacktest.nearPlanCount ?? 0} · Below ${historicalBacktest.belowPlanSurvivedCount ?? 0}${historicalBacktest.worstYear != null ? ` · Worst: ${historicalBacktest.worstYear}` : ''}`;
+                            const badge = (
+                                <RetirementStatusBadge status={hbStatus} isLight={isLight} icon={History} title={hbTitle}>
+                                    <span>{isHe ? 'בדיקת עבר' : 'Historical'}</span>
+                                    <bdi dir="ltr" className="tabular-nums">{historicalBacktest.successRate}%</bdi>
+                                </RetirementStatusBadge>
+                            );
+                            return onOpenHistoricalBacktest ? (
+                                <button type="button" onClick={onOpenHistoricalBacktest} className="cursor-pointer hover:brightness-110 print:pointer-events-none">
+                                    {badge}
+                                </button>
+                            ) : badge;
+                        })()}
                         {fireMetrics?.swrGrossPct > 0 && (
                             <RetirementStatusBadge
                                 status={fireMetrics.swrGrossPct <= 4 ? 'pass' : 'partial'}
@@ -1666,8 +1694,7 @@ export default function RetirementSummaryView({
                                 isLight={isLight}
                                 isHe={isHe}
                                 fmt={fmt}
-                                // Each extra footer line takes its height from the bars, so the card keeps its size
-                                height={70 - (breakEvenBudgetLabel !== null ? 16 : 0) - (budgetRatioLine ? 16 : 0)}
+                                height={62}
                             />
                         ) : (
                             <div className={`text-xs ${textMuted} ${breakEvenBudgetLabel ? 'py-4' : 'py-6'} text-center`}>
@@ -1676,32 +1703,49 @@ export default function RetirementSummaryView({
                         )}
                     </div>
 
-                    <div className={`mt-auto text-[11px] pt-1 border-t ${isLight ? 'border-slate-100 text-slate-600' : 'border-white/10 text-slate-300'}`}>
-                        {/* One fact per line (target · savings/deficit · break-even inflation · break-even withdrawal) */}
+                    <div className={`mt-auto text-[11px] pt-1.5 border-t ${isLight ? 'border-slate-100 text-slate-600' : 'border-white/10 text-slate-300'}`}>
+                        {/* Compact 2-row inline footer so multiple facts share a line and save vertical space */}
                         <div className="space-y-0.5">
-                            <div className="leading-4">
-                                {budgetSummary.hasVariableIncome
-                                    ? (isHe ? `יעד משתנה: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}` : `Target: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}`)
-                                    : (isHe ? `יעד קבוע: ${fmt(desiredMonthly)}` : `Target: ${fmt(desiredMonthly)}`)}
-                                {desiredMonthly > 0 && !budgetSummary.hasVariableIncome && (
-                                    <span className="opacity-75">{` · ${ratioPct}%: ${fmt(Math.round(desiredMonthly * budgetTargetRatio))}`}</span>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 leading-4">
+                                <span>
+                                    {budgetSummary.hasVariableIncome
+                                        ? (isHe ? `יעד משתנה: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}` : `Target: ${fmtShort(budgetSummary.targetMin)}–${fmtShort(budgetSummary.targetMax)}`)
+                                        : (isHe ? `יעד קבוע: ${fmt(desiredMonthly)}` : `Target: ${fmt(desiredMonthly)}`)}
+                                    {desiredMonthly > 0 && !budgetSummary.hasVariableIncome && (
+                                        <span className="opacity-75">{` · ${ratioPct}%: ${fmt(Math.round(desiredMonthly * budgetTargetRatio))}`}</span>
+                                    )}
+                                </span>
+                                {budgetSummary.hasData && (
+                                    <>
+                                        <span className="opacity-40" aria-hidden="true">·</span>
+                                        <span title={budgetSavingsTooltip || undefined} className={budgetSummary.deficitYearsCount > 0 ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold') : (isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold')}>
+                                            {budgetSummary.deficitYearsCount > 0
+                                                ? (isHe ? `חריגה ב-${budgetSummary.deficitYearsCount} ש׳ · סה״כ ${fmtSignedShort(budgetSummary.totalDiff)}` : `${budgetSummary.deficitYearsCount}y deficit · total ${fmtSignedShort(budgetSummary.totalDiff)}`)
+                                                : (isHe ? `חיסכון כולל ${fmtSignedShort(budgetSummary.totalDiff)}` : `Total savings ${fmtSignedShort(budgetSummary.totalDiff)}`)}
+                                            {budgetToday && (
+                                                <span className="font-normal opacity-75">
+                                                    {isHe ? ` (היום ${fmtSignedShort(budgetToday.totalDiff)})` : ` (today ${fmtSignedShort(budgetToday.totalDiff)})`}
+                                                </span>
+                                            )}
+                                        </span>
+                                    </>
+                                )}
+                                {breakEvenBudgetLabel && (
+                                    <>
+                                        <span className="opacity-40" aria-hidden="true">·</span>
+                                        {breakEvenBudgetLabel}
+                                    </>
                                 )}
                             </div>
-                            {budgetSummary.hasData && (
-                                <div title={budgetSavingsTooltip || undefined} className={`leading-4 ${budgetSummary.deficitYearsCount > 0 ? (isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold') : (isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold')}`}>
-                                    {budgetSummary.deficitYearsCount > 0
-                                        ? (isHe ? `חריגה ב-${budgetSummary.deficitYearsCount} ש׳ · סה״כ ${fmtSignedShort(budgetSummary.totalDiff)}` : `${budgetSummary.deficitYearsCount}y deficit · total ${fmtSignedShort(budgetSummary.totalDiff)}`)
-                                        : (isHe ? `חיסכון כולל ${fmtSignedShort(budgetSummary.totalDiff)}` : `Total savings ${fmtSignedShort(budgetSummary.totalDiff)}`)}
-                                    {budgetToday && (
-                                        <span className="font-normal opacity-75">
-                                            {isHe ? ` (היום ${fmtSignedShort(budgetToday.totalDiff)})` : ` (today ${fmtSignedShort(budgetToday.totalDiff)})`}
-                                        </span>
+                            {((budgetSummary.hasData && budgetBreakEvenLine) || budgetRatioLine) && (
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 leading-4">
+                                    {budgetSummary.hasData && budgetBreakEvenLine}
+                                    {budgetSummary.hasData && budgetBreakEvenLine && budgetRatioLine && (
+                                        <span className="opacity-40" aria-hidden="true">·</span>
                                     )}
+                                    {budgetRatioLine}
                                 </div>
                             )}
-                            {budgetSummary.hasData && budgetBreakEvenLine}
-                            {budgetRatioLine}
-                            {breakEvenBudgetLabel && <div className="leading-4">{breakEvenBudgetLabel}</div>}
                         </div>
                     </div>
                 </div>
@@ -1901,6 +1945,84 @@ export default function RetirementSummaryView({
                             {isHe ? 'מונטה קרלו · מימון משיכות' : 'Monte Carlo · Withdrawals funded'} <bdi>{monteCarlo.successRatePct}%</bdi>
                             {monteCarlo.incomeTargetCoverageRatePct != null && (
                                 <> · {isHe ? 'כיסוי יעד הכנסה' : 'Income target covered'} <bdi>{monteCarlo.incomeTargetCoverageRatePct}%</bdi></>
+                            )}
+                        </div>
+                    )}
+                    {historicalBacktest && (
+                        <div
+                            className={`rounded-lg px-2.5 py-1.5 text-xs border space-y-1 ${
+                                isLight
+                                    ? 'bg-amber-50/70 border-amber-200/80 text-slate-700'
+                                    : 'bg-amber-500/10 border-amber-400/20 text-slate-200'
+                            }`}
+                            title={isHe
+                                ? `בדיקת עבר היסטורית 80/20 (${historicalBacktest.firstStartYear}–${historicalBacktest.lastStartYear}) · הצלחה: ${historicalBacktest.successRate}% · חציון: ${fmtShort(historicalBacktest.medianEndBalance)} · אחוזון 10: ${fmtShort(historicalBacktest.p10EndBalance)}`
+                                : `Historical 80/20 backtest (${historicalBacktest.firstStartYear}–${historicalBacktest.lastStartYear}) · Success: ${historicalBacktest.successRate}% · Median: ${fmtShort(historicalBacktest.medianEndBalance)} · P10: ${fmtShort(historicalBacktest.p10EndBalance)}`}
+                        >
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                    <span className="font-semibold">
+                                        {isHe ? 'בדיקת עבר (הצלחה):' : 'Historical (success):'}
+                                    </span>
+                                    <strong className={`tabular-nums ${historicalBacktest.successRate >= 90
+                                        ? (isLight ? 'text-emerald-700' : 'text-emerald-400')
+                                        : historicalBacktest.successRate >= 75
+                                            ? (isLight ? 'text-amber-700' : 'text-amber-300')
+                                            : (isLight ? 'text-rose-600' : 'text-rose-400')}`}
+                                    >
+                                        <bdi dir="ltr">{historicalBacktest.successRate}%</bdi>
+                                    </strong>
+                                    <span className={`${textMuted} text-[10.5px] tabular-nums`}>
+                                        ({historicalBacktest.survivedCount}/{historicalBacktest.totalCohorts}
+                                        {historicalBacktest.worstYear != null && (
+                                            <> · {isHe ? 'גרועה' : 'worst'} {historicalBacktest.worstYear}</>
+                                        )})
+                                    </span>
+                                </div>
+                                {onOpenHistoricalBacktest && (
+                                    <button
+                                        type="button"
+                                        onClick={onOpenHistoricalBacktest}
+                                        className={`${shortcutBtnCls} shrink-0 print:hidden`}
+                                    >
+                                        <span>{isHe ? 'פירוט' : 'Details'}</span>
+                                        <ArrowIcon size={11} />
+                                    </button>
+                                )}
+                            </div>
+                            {historicalBacktest.abovePlanCount != null && historicalBacktest.totalCohorts > 0 && (
+                                <div className="flex items-center gap-2 text-[10px] tabular-nums">
+                                    <span className="flex items-center gap-2 shrink-0">
+                                        <span className={isLight ? 'text-emerald-700 font-semibold' : 'text-emerald-400 font-semibold'}>
+                                            {isHe ? `מעל ${historicalBacktest.abovePlanCount}` : `Above ${historicalBacktest.abovePlanCount}`}
+                                        </span>
+                                        <span className={isLight ? 'text-sky-700 font-semibold' : 'text-sky-400 font-semibold'}>
+                                            {isHe ? `באזור ${historicalBacktest.nearPlanCount}` : `Near ${historicalBacktest.nearPlanCount}`}
+                                        </span>
+                                        <span className={isLight ? 'text-amber-700 font-semibold' : 'text-amber-300 font-semibold'}>
+                                            {isHe ? `מתחת ${historicalBacktest.belowPlanSurvivedCount}` : `Below ${historicalBacktest.belowPlanSurvivedCount}`}
+                                        </span>
+                                        {historicalBacktest.failedCount > 0 && (
+                                            <span className={isLight ? 'text-rose-600 font-semibold' : 'text-rose-400 font-semibold'}>
+                                                {isHe ? `אזל ${historicalBacktest.failedCount}` : `Out ${historicalBacktest.failedCount}`}
+                                            </span>
+                                        )}
+                                    </span>
+                                    <div className={`flex-1 flex h-1 rounded-full overflow-hidden ${isLight ? 'bg-slate-200' : 'bg-white/10'}`} dir="ltr">
+                                        {historicalBacktest.abovePlanCount > 0 && (
+                                            <div className="bg-emerald-500" style={{ width: `${(historicalBacktest.abovePlanCount / historicalBacktest.totalCohorts) * 100}%` }} />
+                                        )}
+                                        {historicalBacktest.nearPlanCount > 0 && (
+                                            <div className="bg-sky-500" style={{ width: `${(historicalBacktest.nearPlanCount / historicalBacktest.totalCohorts) * 100}%` }} />
+                                        )}
+                                        {historicalBacktest.belowPlanSurvivedCount > 0 && (
+                                            <div className="bg-amber-500" style={{ width: `${(historicalBacktest.belowPlanSurvivedCount / historicalBacktest.totalCohorts) * 100}%` }} />
+                                        )}
+                                        {historicalBacktest.failedCount > 0 && (
+                                            <div className="bg-rose-500" style={{ width: `${(historicalBacktest.failedCount / historicalBacktest.totalCohorts) * 100}%` }} />
+                                        )}
+                                    </div>
+                                </div>
                             )}
                         </div>
                     )}
@@ -2188,12 +2310,27 @@ export default function RetirementSummaryView({
                                 </span>
                             )}
                         </div>
-                        {onOpenProfileHistory && activeProfileId && (
-                            <button type="button" onClick={onOpenProfileHistory} className={`${shortcutBtnCls} print:hidden`}>
-                                <span>{isHe ? 'היסטוריה' : 'History'}</span>
-                                <ArrowIcon size={12} />
-                            </button>
-                        )}
+                        <div className="flex items-center gap-1.5 print:hidden">
+                            {onOpenActualsCheckIn && activeProfileId && (
+                                <button
+                                    type="button"
+                                    onClick={onOpenActualsCheckIn}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-colors border ${
+                                        isLight
+                                            ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                                            : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300 hover:bg-emerald-500/25'
+                                    }`}
+                                >
+                                    <span>{isHe ? '+ תעד מצב' : '+ Check-in'}</span>
+                                </button>
+                            )}
+                            {onOpenProfileHistory && activeProfileId && (
+                                <button type="button" onClick={onOpenProfileHistory} className={shortcutBtnCls}>
+                                    <span>{isHe ? 'היסטוריה' : 'History'}</span>
+                                    <ArrowIcon size={12} />
+                                </button>
+                            )}
+                        </div>
                     </div>
 
                     <div className="flex-1 flex flex-col justify-center">

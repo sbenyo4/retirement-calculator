@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, History, Trash2, RotateCcw, TrendingUp, Clock, Loader2, Pencil, Check, Plus } from 'lucide-react';
 import { Line } from 'react-chartjs-2';
@@ -88,7 +88,7 @@ function BreakdownRow({ r, className, label, isLight, he, fmtValue, fmtPct, fmtM
 export default function ProfileHistoryModal({
     isOpen, onClose, profileId, profileName, profileData,
     getHistory, deleteHistoryEntry, updateHistoryEntry, addHistoryEntry, getHistoryLimit, setHistoryLimit,
-    onRestore, language, t,
+    onRestore, language, t, initialAddMode = false,
 }) {
     const { theme } = useTheme();
     const isLight = theme === 'light';
@@ -110,6 +110,7 @@ export default function ProfileHistoryModal({
     const [isAdding, setIsAdding] = useState(false);
     const [addForm, setAddForm] = useState(null); // { datetime: string, values: { [field]: string } }
     const [addError, setAddError] = useState(null);
+    const autoAddTriggeredRef = useRef(false);
 
     // Retention control
     const [limitEnabled, setLimitEnabled] = useState(true);
@@ -383,6 +384,7 @@ export default function ProfileHistoryModal({
                 setEntries(prev => prev.filter(e => e.id !== versionId)); // optimistic
                 try {
                     await deleteHistoryEntry(profileId, versionId);
+                    window.dispatchEvent(new Event('rc-profile-history-updated'));
                 } catch {
                     load(); // revert to server truth on failure
                 }
@@ -467,6 +469,7 @@ export default function ProfileHistoryModal({
 
         try {
             await updateHistoryEntry(profileId, entry.id, patch);
+            window.dispatchEvent(new Event('rc-profile-history-updated'));
         } catch {
             load(); // revert to server truth on failure
         }
@@ -556,10 +559,22 @@ export default function ProfileHistoryModal({
             if (nextEntry && updateHistoryEntry) {
                 await updateHistoryEntry(profileId, nextEntry.id, { changes: nextChanges });
             }
+            window.dispatchEvent(new Event('rc-profile-history-updated'));
         } catch {
             load(); // revert to server truth on failure
         }
     }, [addForm, addHistoryEntry, updateHistoryEntry, entries, profileData, profileId, load, tr, he]);
+
+    useEffect(() => {
+        if (!isOpen) {
+            autoAddTriggeredRef.current = false;
+            return;
+        }
+        if (initialAddMode && !loading && !autoAddTriggeredRef.current && addHistoryEntry) {
+            autoAddTriggeredRef.current = true;
+            startAdd();
+        }
+    }, [isOpen, initialAddMode, loading, addHistoryEntry, startAdd]);
 
     if (!isOpen) return null;
 

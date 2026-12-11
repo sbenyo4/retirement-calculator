@@ -7,6 +7,7 @@ import { EVENT_TYPES } from '../constants';
 import { getCalendarYearForMonth, isPlanFunded } from './calculators/helpers.js';
 import { findMonthlyWithdrawalForTargetEndBalance, runProjectionWithGoalSeek } from './calculators/goalSeek.js';
 import { MONTE_CARLO_ITERATIONS, prepareMonteCarloInputs, runMonteCarloPaths, summarizeMonteCarloResults } from './monteCarlo.js';
+import { runHistoricalBacktest } from './historicalBacktest.js';
 
 /**
  * Sweeps every possible crash start year (from current year through bridge end year)
@@ -1137,10 +1138,37 @@ export function computeSummaryAnalytics(inputs, results) {
     let crashSummary = null;
     let oneMoreYear = null;
     let monteCarlo = null;
+    let historicalBacktest = null;
     try { crashSummary = computeCrashResilienceSummary(inputs); } catch { crashSummary = null; }
     try { oneMoreYear = computeOneMoreYearAnalysis(inputs, results, crashSummary); } catch { oneMoreYear = null; }
     try { monteCarlo = computeMonteCarloSuccessSummary(inputs); } catch { monteCarlo = null; }
-    return { crashSummary, oneMoreYear, monteCarlo };
+    try {
+        const bt = runHistoricalBacktest(inputs, { equityWeight: 0.8, scope: 'decumulation', baseProjection: results ?? null });
+        if (bt) {
+            historicalBacktest = {
+                successRate: bt.successRate,
+                survivedCount: bt.survivedCount,
+                failedCount: bt.failedCount,
+                totalCohorts: bt.totalCohorts,
+                abovePlanCount: bt.abovePlanCount,
+                abovePlanPct: bt.abovePlanPct,
+                nearPlanCount: bt.nearPlanCount,
+                nearPlanPct: bt.nearPlanPct,
+                belowPlanSurvivedCount: bt.belowPlanSurvivedCount,
+                belowPlanSurvivedPct: bt.belowPlanSurvivedPct,
+                nearPlanBandPct: bt.nearPlanBandPct,
+                firstStartYear: bt.firstStartYear,
+                lastStartYear: bt.lastStartYear,
+                medianEndBalance: bt.medianEndBalance,
+                p10EndBalance: bt.p10EndBalance,
+                worstYear: bt.worstCohort?.startYear ?? null,
+                worstSurvived: bt.worstCohort?.survived ?? true,
+                worstRanOutAtAge: bt.worstCohort?.ranOutAtAge ?? null,
+                worstEndBalance: bt.worstCohort?.endBalance ?? 0,
+            };
+        }
+    } catch { historicalBacktest = null; }
+    return { crashSummary, oneMoreYear, monteCarlo, historicalBacktest };
 }
 
 /**

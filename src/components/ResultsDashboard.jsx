@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef, useDeferredValue, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../contexts/ThemeContext';
+import { useAuth } from '../contexts/AuthContext';
+import { getProfileHistory } from '../utils/db';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { applyChartScenarioInput } from '../utils/chartScenarioInputs';
 import { applyResolvedWithdrawalTarget } from '../utils/calculators/goalSeek';
@@ -9,16 +11,17 @@ import { isPlanFunded } from '../utils/calculators/helpers';
 import { computeEndBalanceRange, getAvailableEndBalanceRangeModes, readSavedEndBalanceRangeMode, saveEndBalanceRangeMode, getDisplayedRangeMin } from '../utils/endBalanceRange';
 import { mergeGlobalPensionFields } from '../utils/pensionFields';
 import { summarizeAccumulation } from '../utils/accumulationSummary';
-import { AmortizationTableButton, SensitivityRangeButton, SensitivityHeatmapButton, InflationButton } from './ResultsToolbarButtons';
+import { AmortizationTableButton, SensitivityRangeButton, SensitivityHeatmapButton, InflationButton, HistoricalBacktestButton } from './ResultsToolbarButtons';
 const AmortizationTableModal = React.lazy(() => import('./AmortizationTable').then(m => ({ default: m.AmortizationTableModal })));
 const SensitivityRangeModal = React.lazy(() => import('./SensitivityRangeChart').then(m => ({ default: m.SensitivityRangeModal })));
 const SensitivityHeatmapModal = React.lazy(() => import('./SensitivityHeatmap').then(m => ({ default: m.SensitivityHeatmapModal })));
 const InflationModal = React.lazy(() => import('./InflationRealityCheck').then(m => ({ default: m.InflationModal })));
+const HistoricalBacktestModal = React.lazy(() => import('./HistoricalBacktestModal'));
 import { PensionIncomeButton } from './PensionIncomeButton';
 import { MonthlyBreakEven } from './MonthlyBreakEven';
 import { RetirementIncomeCoverageStatus } from './RetirementIncomeCoverageStatus';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
-import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange, ClipboardList, GripVertical } from 'lucide-react';
+import { LayoutDashboard, BrainCircuit, Wallet, Info, X, TrendingUp, PlusCircle, Landmark, Flag, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange, ClipboardList, GripVertical, BookmarkCheck } from 'lucide-react';
 import { useDraggable } from '../hooks/useDraggable';
 import { canShowPurchasingPower, toPurchasingPower } from '../utils/valueView';
 import { useDisplayPref } from '../utils/displayPrefs';
@@ -122,9 +125,10 @@ const retirementMarkerPlugin = {
     }
 };
 
-export const ResultsDashboard = React.memo(function ResultsDashboard({ results: rawResults, inputs, setInputs, t, language, calculationMode, aiResults, simulationResults, aiLoading, aiError, profiles, selectedProfileIds, setSelectedProfileIds, profileResults, showInterestSensitivity, setShowInterestSensitivity, showIncomeSensitivity, setShowIncomeSensitivity, showAgeSensitivity, setShowAgeSensitivity, aiProvider, aiModel, apiKeyOverride, aiInsightsData, setAiInsightsData, fiscalParameters, familyStatus, onUpdateFiscalData, saveGlobalPension, geminiApiKey, onFullWidthChange, activeProfileId, onOpenProfileHistory, onOpenLifeEvents }) {
+export const ResultsDashboard = React.memo(function ResultsDashboard({ results: rawResults, inputs, setInputs, t, language, calculationMode, aiResults, simulationResults, aiLoading, aiError, profiles, selectedProfileIds, setSelectedProfileIds, profileResults, showInterestSensitivity, setShowInterestSensitivity, showIncomeSensitivity, setShowIncomeSensitivity, showAgeSensitivity, setShowAgeSensitivity, aiProvider, aiModel, apiKeyOverride, aiInsightsData, setAiInsightsData, fiscalParameters, familyStatus, onUpdateFiscalData, saveGlobalPension, geminiApiKey, onFullWidthChange, activeProfileId, onOpenActualsCheckIn, onOpenProfileHistory, onOpenLifeEvents }) {
     // ALL HOOKS MUST BE AT THE TOP - React rules of hooks
     const { theme } = useTheme();
+    const { currentUser } = useAuth();
     const isLight = theme === 'light';
     // Amounts view (switched next to the inflation field): 'account' = the shekels the account will show
     // (engine output, default); 'today' = the same money in today's purchasing power (an estimate).
@@ -151,6 +155,32 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
     const [showAccumulationBreakdownModal, setShowAccumulationBreakdownModal] = useState(false);
     const [showTaxEfficiencyModal, setShowTaxEfficiencyModal] = useState(false);
     const [showLeversModal, setShowLeversModal] = useState(false);
+    const [showHistoricalBacktestModal, setShowHistoricalBacktestModal] = useState(false);
+    const [profileHistoryState, setProfileHistoryState] = useState({ entries: [], fetchedAt: 0 });
+    const [historyRefreshTick, setHistoryRefreshTick] = useState(0);
+
+    useEffect(() => {
+        const onUpdated = () => setHistoryRefreshTick((n) => n + 1);
+        window.addEventListener('rc-profile-history-updated', onUpdated);
+        return () => window.removeEventListener('rc-profile-history-updated', onUpdated);
+    }, []);
+
+    useEffect(() => {
+        const uid = currentUser?.uid;
+        if (!uid || !activeProfileId) {
+            setProfileHistoryState({ entries: [], fetchedAt: 0 });
+            return undefined;
+        }
+        let cancelled = false;
+        getProfileHistory(uid, activeProfileId)
+            .then((entries) => {
+                if (!cancelled) setProfileHistoryState({ entries: Array.isArray(entries) ? entries : [], fetchedAt: Date.now() });
+            })
+            .catch(() => {
+                if (!cancelled) setProfileHistoryState({ entries: [], fetchedAt: 0 });
+            });
+        return () => { cancelled = true; };
+    }, [currentUser?.uid, activeProfileId, historyRefreshTick]);
 
     const showAiLoadingSpinner = useDelayedFlag(aiLoading);
 
@@ -207,6 +237,8 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
             if (id === 'open:taxEfficiency')    setShowTaxEfficiencyModal(true);
             if (id === 'open:strategyComparison') { setActiveTab('numerical'); setShowStrategyComparison(true); }
             if (id === 'open:ageHorizon')       setShowAgeHorizonModal(true);
+            if (id === 'open:historicalBacktest') setShowHistoricalBacktestModal(true);
+            if (id === 'open:actualsCheckIn')   onOpenActualsCheckIn?.();
             if (id === 'open:budgetAI' || id === 'open:budgetStats' || id === 'open:budgetFixedVar' || id === 'open:budgetLocations') {
                 setActiveTab('budget');
                 // BudgetPlanner may not be mounted yet — re-fire after it renders
@@ -215,7 +247,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
         };
         window.addEventListener('app:command', handler);
         return () => window.removeEventListener('app:command', handler);
-    }, []);
+    }, [onOpenActualsCheckIn]);
 
     // Note: showInterestSensitivity and showIncomeSensitivity are now received as props
 
@@ -458,6 +490,47 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
         return currencyFormatter.format(value);
     }, [currencyFormatter]);
 
+    const actualsChartSeries = useMemo(() => {
+        const hist = activeResults?.history;
+        const { entries: profileHistoryEntries, fetchedAt: nowTs } = profileHistoryState;
+        if (!Array.isArray(hist) || hist.length === 0 || !Array.isArray(profileHistoryEntries) || profileHistoryEntries.length === 0) {
+            return { data: null, count: 0 };
+        }
+        const curAge = parseFloat(inputs?.currentAge);
+        const MS_PER_YEAR = 365.25 * 24 * 60 * 60 * 1000;
+        const asc = [...profileHistoryEntries]
+            .filter((e) => e && Number.isFinite(parseFloat(e.data?.currentSavings)))
+            .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+        const series = new Array(hist.length).fill(null);
+        let count = 0;
+        for (const entry of asc) {
+            const bal = Math.round(parseFloat(entry.data.currentSavings));
+            const storedAge = parseFloat(entry.data.currentAge);
+            const snapAge = Number.isFinite(storedAge)
+                ? storedAge
+                : (Number.isFinite(curAge) && entry.createdAt && nowTs
+                    ? curAge - Math.max(0, (nowTs - entry.createdAt) / MS_PER_YEAR)
+                    : NaN);
+            if (!Number.isFinite(snapAge)) continue;
+
+            let bestIdx = -1;
+            let bestDiff = Infinity;
+            for (let i = 0; i < hist.length; i++) {
+                const diff = Math.abs((hist[i].age ?? 0) - snapAge);
+                if (diff < bestDiff) {
+                    bestDiff = diff;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx !== -1 && bestDiff <= 0.75) {
+                if (series[bestIdx] === null) count += 1;
+                series[bestIdx] = bal;
+            }
+        }
+        return count > 0 ? { data: series, count } : { data: null, count: 0 };
+    }, [activeResults?.history, profileHistoryState, inputs?.currentAge]);
+
     // Memoized Chart Data for performance
     const chartData = useMemo(() => {
         try {
@@ -548,14 +621,30 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                         pointHoverBorderColor: isLight ? '#d97706' : '#fb923c',
                         pointHitRadius: 10,
                         clip: 10,
-                    }
+                    },
+                    ...(!isCompareMode && actualsChartSeries.data ? [{
+                        label: language === 'he' ? 'בפועל (תיעוד)' : 'Actual (Check-ins)',
+                        data: actualsChartSeries.data,
+                        borderColor: '#10b981',
+                        backgroundColor: '#10b981',
+                        borderWidth: 2,
+                        borderDash: [3, 3],
+                        fill: false,
+                        spanGaps: true,
+                        pointRadius: 5,
+                        pointHoverRadius: 7,
+                        pointStyle: 'rectRot',
+                        pointBorderColor: isLight ? '#ffffff' : '#0f172a',
+                        pointBorderWidth: 1.5,
+                        pointHitRadius: 12,
+                    }] : [])
                 ]
             };
         } catch {
             // Silently handle expected errors during profile loading
             return { labels: [], datasets: [] };
         }
-    }, [activeResults?.history, isCompareMode, isAiMode, isSimMode, orderedColumns, sensitivityResults, t, isLight, language]);
+    }, [activeResults?.history, isCompareMode, isAiMode, isSimMode, orderedColumns, sensitivityResults, actualsChartSeries.data, t, isLight, language]);
 
     const STRATEGY_LINES = useMemo(() => [
         { key: WITHDRAWAL_STRATEGIES.FIXED,         label: language === 'he' ? 'לפי היעד'    : 'Target',         color: '#60a5fa' },
@@ -972,6 +1061,8 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                         onOpenAgeHorizon={() => setShowAgeHorizonModal(true)}
                         onOpenTaxEfficiency={() => setShowTaxEfficiencyModal(true)}
                         onOpenLevers={() => setShowLeversModal(true)}
+                        onOpenHistoricalBacktest={() => setShowHistoricalBacktestModal(true)}
+                        onOpenActualsCheckIn={onOpenActualsCheckIn}
                         onOpenInflation={() => setShowInflationModal(true)}
                         onOpenSensitivity={() => setShowSensitivityModal(true)}
                         onOpenHeatmap={() => setShowHeatmapModal(true)}
@@ -1680,9 +1771,9 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                     {/* Chart */}
                     <div className={`backdrop-blur-md border rounded-2xl p-4 shadow-xl ${isLight ? 'bg-white border-slate-300 shadow-md' : 'bg-white/10 border-white/40'}`}>
                         {/* Chart Title with Custom Legend */}
-                        <div className="flex items-center justify-between mb-4">
-                            <div className="flex items-center gap-3">
-                                <h3 className={`text-lg font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>{t('wealthProjection')}</h3>
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                                <h3 className={`text-lg font-semibold whitespace-nowrap shrink-0 ${isLight ? 'text-slate-900' : 'text-white'}`}>{t('wealthProjection')}</h3>
                                 {/* Year-by-Year Progress Button */}
                                 {!isCompareMode && !showStrategyComparison && history && (
                                     <AmortizationTableButton
@@ -1693,13 +1784,34 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                 {/* Strategy Comparison Toggle */}
                                 <button
                                     onClick={() => setShowStrategyComparison(v => !v)}
-                                    className={`px-2 py-1 rounded-lg text-[10px] font-medium transition-all border ${showStrategyComparison
+                                    className={`px-2 py-1 rounded-lg text-[10px] font-medium whitespace-nowrap shrink-0 transition-all border ${showStrategyComparison
                                         ? (isLight ? 'bg-indigo-100 border-indigo-300 text-indigo-700' : 'bg-indigo-500/30 border-indigo-400/50 text-indigo-300')
                                         : (isLight ? 'bg-slate-100 border-slate-200 text-slate-500 hover:bg-slate-200' : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10')
                                     }`}
                                 >
                                     {language === 'he' ? 'השוואת אסטרטגיות' : 'Compare strategies'}
                                 </button>
+                                {!isCompareMode && (
+                                    <HistoricalBacktestButton
+                                        onClick={() => setShowHistoricalBacktestModal(true)}
+                                        language={language}
+                                    />
+                                )}
+                                {!isCompareMode && activeProfileId && onOpenActualsCheckIn && (
+                                    <button
+                                        type="button"
+                                        onClick={onOpenActualsCheckIn}
+                                        title={language === 'he' ? 'הוסף נקודת תיעוד בהיסטוריית השינויים להצגה על הגרף' : 'Add a snapshot in Change History to plot on chart'}
+                                        className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium whitespace-nowrap shrink-0 transition-all border ${
+                                            isLight
+                                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                                                : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300 hover:bg-emerald-500/25'
+                                        }`}
+                                    >
+                                        <BookmarkCheck size={12} />
+                                        <span>{language === 'he' ? 'תעד מצב' : 'Check-in'}</span>
+                                    </button>
+                                )}
                             </div>
                             {showStrategyComparison ? (
                                 <div className="flex flex-wrap gap-x-3 gap-y-1">
@@ -1720,6 +1832,14 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                         <span className="w-3 h-3 bg-[#facc15] inline-block"></span>
                                         <span className={`text-sm ${isLight ? 'text-slate-700' : 'text-white'}`}>{t('accumulatedWithdrawals')}</span>
                                     </div>
+                                    {!isCompareMode && actualsChartSeries.count > 0 && (
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="w-2.5 h-2.5 bg-emerald-500 inline-block rotate-45"></span>
+                                            <span className={`text-sm ${isLight ? 'text-slate-700' : 'text-white'}`}>
+                                                {language === 'he' ? 'בפועל' : 'Actual'}
+                                            </span>
+                                        </div>
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -1782,6 +1902,18 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                         isOpen={true}
                         onClose={() => setShowInflationModal(false)}
                         t={t}
+                        language={language}
+                    />
+                </Suspense>
+            )}
+
+            {showHistoricalBacktestModal && (
+                <Suspense fallback={null}>
+                    <HistoricalBacktestModal
+                        isOpen={true}
+                        onClose={() => setShowHistoricalBacktestModal(false)}
+                        inputs={analysisInputs}
+                        results={rawResults}
                         language={language}
                     />
                 </Suspense>

@@ -56,6 +56,7 @@ export function useSummaryAnalytics(inputs, results) {
         crashSummary: state.data?.crashSummary ?? null,
         oneMoreYear: state.data?.oneMoreYear ?? null,
         monteCarlo: state.data?.monteCarlo ?? null,
+        historicalBacktest: state.data?.historicalBacktest ?? null,
         isLoading,
         hasData: state.data !== null,
     };

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Table, BarChart3, Flame, Rocket } from 'lucide-react';
+import { Table, BarChart3, Flame, Rocket, History } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 
 export function AmortizationTableButton({ onClick, t }) {
@@ -55,6 +55,28 @@ export function InflationButton({ onClick, t }) {
         >
             <Rocket size={14} />
             <span className="hidden md:inline">{t('inflationBtn')}</span>
+        </button>
+    );
+}
+
+export function HistoricalBacktestButton({ onClick, language }) {
+    const { theme } = useTheme();
+    const isLight = theme === 'light';
+    const isHe = language === 'he';
+
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            title={isHe ? 'בדיקת עבר היסטורית (1928–2024)' : 'Historical Backtest (1928–2024)'}
+            className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium whitespace-nowrap shrink-0 transition-all border ${
+                isLight
+                    ? 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
+                    : 'bg-amber-500/15 border-amber-400/30 text-amber-200 hover:bg-amber-500/25'
+            }`}
+        >
+            <History size={12} />
+            <span>{isHe ? 'בדיקת עבר' : 'Backtest'}</span>
         </button>
     );
 }
