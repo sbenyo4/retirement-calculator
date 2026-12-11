@@ -731,7 +731,7 @@ export function getRetirementMonthsByYear(inputs, baseYear = new Date().getFullY
 export function buildBudgetIncomeByYear(
     budgetData,
     years = [],
-    { bufferPct = 0, baseYear = new Date().getFullYear() } = {}
+    { bufferPct = 0, baseYear = new Date().getFullYear(), inflationRate = 0 } = {}
 ) {
     const items = Array.isArray(budgetData?.items) ? budgetData.items : [];
     const yearAmounts = budgetData?.yearAmounts || {};
@@ -754,6 +754,9 @@ export function buildBudgetIncomeByYear(
     const parsedBuffer = parseFloat(bufferPct);
     const safeBuffer = Number.isFinite(parsedBuffer) ? Math.max(-50, Math.min(200, parsedBuffer)) : 0;
     const multiplier = 1 + safeBuffer / 100;
+    const safeInflation = Number.isFinite(Number(inflationRate)) && Number(inflationRate) > 0
+        ? Number(inflationRate)
+        : 0;
 
     const rawByYear = {};
     const byYear = {};
@@ -777,8 +780,11 @@ export function buildBudgetIncomeByYear(
         }
 
         if (Number.isFinite(budgetAmount) && budgetAmount > 0) {
-            const rawRounded = Math.round(budgetAmount);
-            const bufferedRounded = Math.max(1, Math.round(budgetAmount * multiplier));
+            const inflatedAmount = safeInflation > 0
+                ? budgetAmount * Math.pow(1 + safeInflation, Math.max(0, y - baseYear))
+                : budgetAmount;
+            const rawRounded = Math.round(inflatedAmount);
+            const bufferedRounded = Math.max(1, Math.round(inflatedAmount * multiplier));
             rawByYear[y] = rawRounded;
             byYear[y] = bufferedRounded;
             rawSum += rawRounded;
@@ -1008,6 +1014,16 @@ function summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseM
     const budgetAvg = Math.round(monthsCount > 0 ? budgetTotal / monthsCount : nowSums.total);
     const budgetMin = budgets.length ? Math.min(...budgets) : Math.round(nowSums.total);
     const budgetMax = budgets.length ? Math.max(...budgets) : Math.round(nowSums.total);
+    const peakBudgetRow = yearlyComparison.reduce(
+        (peak, cur) => (!peak || cur.budgetMonthly > peak.budgetMonthly ? cur : peak),
+        null
+    );
+    const minAvgWithdrawalForRatio = active.length > 0 && targetRatio > 0 && monthsCount > 0
+        ? Math.ceil(budgetTotal / (monthsCount * targetRatio))
+        : null;
+    const minFixedWithdrawalForRatio = active.length > 0 && targetRatio > 0 && budgetMax > 0
+        ? Math.ceil(budgetMax / targetRatio)
+        : null;
 
     const avgDiff = targetAvg - budgetAvg;
     const deficitYears = yearlyComparison.filter((r) => r.diff < 0);
@@ -1057,6 +1073,9 @@ function summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseM
         targetRatio,
         ratioOverYearsCount: ratioOverYears.length,
         firstRatioOverYear: ratioOverYears[0]?.year ?? null,
+        minAvgWithdrawalForRatio,
+        minFixedWithdrawalForRatio,
+        peakBudgetYear: peakBudgetRow?.year ?? null,
         worstYear,
         firstYear: yearlyComparison[0] || null,
         lastYear: yearlyComparison[yearlyComparison.length - 1] || null,

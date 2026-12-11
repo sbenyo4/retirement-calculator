@@ -7,7 +7,9 @@ import { useDraggable } from '../hooks/useDraggable';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { getProjectedAgeDate } from '../utils/dateUtils';
 import { getBudgetItems } from '../utils/db';
-import { buildBudgetIncomeByYear, comparePlanWithBudget } from '../utils/retirementSummary';
+import { useBudgetTargetPct } from '../utils/budgetTargetSetting';
+import { useDisplayPref } from '../utils/displayPrefs';
+import { budgetInflationRate, buildBudgetIncomeByYear, comparePlanWithBudget } from '../utils/retirementSummary';
 
 const BUDGET_BUFFER_PRESETS = [0, 5, 10, 15];
 
@@ -29,6 +31,13 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
     const [loadingBudget, setLoadingBudget] = useState(false);
     const [bufferPctInput, setBufferPctInput] = useState('0');
     const [justAppliedBudget, setJustAppliedBudget] = useState(false);
+    const [budgetTargetPct] = useBudgetTargetPct();
+    const [budgetInflationOn] = useDisplayPref('budgetInflation');
+    const paramInflationRate = budgetInflationRate(inputs);
+    const paramInflationPct = Math.round(paramInflationRate * 1000) / 10;
+    const [includeInflation, setIncludeInflation] = useState(() => Boolean(budgetInflationOn && paramInflationRate > 0));
+    const budgetTargetRatio = budgetTargetPct > 0 ? budgetTargetPct / 100 : 0.75;
+    const ratioBufferPct = Math.round(((1 / budgetTargetRatio) - 1) * 1000) / 10;
 
     const years = useMemo(() => {
         const fallbackStart = new Date().getFullYear();
@@ -81,7 +90,8 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
         });
         setDraft(next);
         setJustAppliedBudget(false);
-    }, [isOpen, years, sourceOverrides, baseIncome]);
+        setIncludeInflation(Boolean(budgetInflationOn && paramInflationRate > 0));
+    }, [isOpen, years, sourceOverrides, baseIncome, budgetInflationOn, paramInflationRate]);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -110,9 +120,11 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
         return Number.isFinite(val) ? Math.max(-50, Math.min(200, val)) : 0;
     }, [bufferPctInput]);
 
+    const effectiveInflationRate = includeInflation && paramInflationRate > 0 ? paramInflationRate : 0;
+
     const budgetPlan = useMemo(
-        () => buildBudgetIncomeByYear(budgetData, years, { bufferPct: parsedBufferPct }),
-        [budgetData, years, parsedBufferPct]
+        () => buildBudgetIncomeByYear(budgetData, years, { bufferPct: parsedBufferPct, inflationRate: effectiveInflationRate }),
+        [budgetData, years, parsedBufferPct, effectiveInflationRate]
     );
 
     const budgetComparison = useMemo(
@@ -136,6 +148,19 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
         return `${sign}${currency}${Math.abs(rounded).toLocaleString()}`;
     };
     const changedCount = years.filter(year => Math.abs((parseFloat(draft[year]) || 0) - baseIncome) > 0.001).length;
+    const hasUnsavedChanges = years.some(year => {
+        const override = parseFloat(sourceOverrides[year]);
+        const initial = !isNaN(override) && override > 0 ? Math.round(override) : Math.round(baseIncome);
+        const current = Math.round(parseFloat(draft[year]) || 0);
+        return Math.abs(current - initial) > 0;
+    });
+    const overRatioCount = budgetPlan.hasBudget
+        ? years.filter(year => {
+            const val = parseFloat(draft[year]) || 0;
+            const raw = budgetPlan.rawByYear[year];
+            return raw > 0 && val > 0 && raw > val * budgetTargetRatio;
+        }).length
+        : 0;
     const averageIncome = years.length
         ? years.reduce((sum, year) => sum + (parseFloat(draft[year]) || baseIncome), 0) / years.length
         : baseIncome;
@@ -148,10 +173,14 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
 
     const applyFromBudget = () => {
         if (!budgetPlan.hasBudget) return;
+        const isRatioPreset = Math.abs(parsedBufferPct - ratioBufferPct) < 0.05;
         setDraft(prev => {
             const next = { ...prev };
             years.forEach(year => {
-                if (budgetPlan.byYear[year] > 0) {
+                const raw = budgetPlan.rawByYear[year];
+                if (isRatioPreset && raw > 0) {
+                    next[year] = String(Math.ceil(raw / budgetTargetRatio));
+                } else if (budgetPlan.byYear[year] > 0) {
                     next[year] = String(budgetPlan.byYear[year]);
                 }
             });
@@ -205,7 +234,7 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                 data-draggable-modal
                 role="dialog"
                 aria-modal="true"
-                className={`relative w-full ${budgetPlan.hasBudget ? 'max-w-3xl' : 'max-w-2xl'} h-[min(calc(100vh-2rem),760px)] flex flex-col rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-slate-200 text-slate-900' : 'bg-slate-900 ring-1 ring-white/15 text-white'
+                className={`relative w-full ${budgetPlan.hasBudget ? 'max-w-5xl' : 'max-w-2xl'} h-[min(calc(100vh-2rem),760px)] flex flex-col rounded-2xl shadow-2xl overflow-hidden ${isLight ? 'bg-white ring-1 ring-slate-200 text-slate-900' : 'bg-slate-900 ring-1 ring-white/15 text-white'
                     }`}
                 style={dragStyle}
                 onClick={(e) => e.stopPropagation()}
@@ -252,6 +281,23 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                             <span className={`text-xs font-semibold ${isLight ? 'text-slate-800' : 'text-white'}`}>
                                 {isHe ? 'אתחול לפי הוצאות התקציב' : 'Initialize from budget expenses'}
                             </span>
+                            {paramInflationRate > 0 && budgetPlan.hasBudget && (
+                                <button
+                                    type="button"
+                                    onClick={() => setIncludeInflation(v => !v)}
+                                    title={isHe
+                                        ? `הצמדת סכומי התקציב לאינפלציה של ${paramInflationPct}% לשנה (זהה למסך התקציב והסיכום)`
+                                        : `Grow budget amounts by ${paramInflationPct}%/yr inflation (matches Budget & Summary screens)`}
+                                    className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors ${includeInflation
+                                        ? (isLight ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-amber-500/20 text-amber-300 border-amber-400/40')
+                                        : (isLight ? 'bg-white text-slate-500 border-slate-300 hover:bg-slate-100' : 'bg-white/5 text-gray-400 border-white/15 hover:bg-white/10')
+                                        }`}
+                                >
+                                    {includeInflation
+                                        ? (isHe ? `כולל אינפלציה (${paramInflationPct}%)` : `Incl. inflation (${paramInflationPct}%)`)
+                                        : (isHe ? `ללא אינפלציה (מחירי היום)` : `No inflation (today’s prices)`)}
+                                </button>
+                            )}
                             {loadingBudget && (
                                 <Loader2 size={13} className="animate-spin text-emerald-500" />
                             )}
@@ -283,6 +329,38 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                                     </button>
                                 );
                             })}
+                            {(() => {
+                                const isRatioActive = Math.abs(parsedBufferPct - ratioBufferPct) < 0.05 && bufferPctInput !== '';
+                                return (
+                                    <button
+                                        type="button"
+                                        disabled={!budgetPlan.hasBudget}
+                                        onClick={() => {
+                                            setBufferPctInput(String(ratioBufferPct));
+                                            setDraft(prev => {
+                                                const next = { ...prev };
+                                                years.forEach(year => {
+                                                    const raw = budgetPlan.rawByYear[year];
+                                                    if (raw > 0) {
+                                                        next[year] = String(Math.ceil(raw / budgetTargetRatio));
+                                                    }
+                                                });
+                                                return next;
+                                            });
+                                            setJustAppliedBudget(true);
+                                        }}
+                                        title={isHe
+                                            ? `ממלא מיד את כל השנים לפי יעד ${budgetTargetPct}% (+${ratioBufferPct}% מעל התקציב)`
+                                            : `Immediately fills all years for the ${budgetTargetPct}% goal (+${ratioBufferPct}% above budget)`}
+                                        className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors border ${isRatioActive
+                                            ? (isLight ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-indigo-500 text-white border-indigo-400')
+                                            : (isLight ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100' : 'bg-indigo-500/15 text-indigo-300 border-indigo-400/30 hover:bg-indigo-500/25')
+                                            } ${!budgetPlan.hasBudget ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                    >
+                                        {isHe ? `החל יעד ${budgetTargetPct}%` : `Apply ${budgetTargetPct}%`}
+                                    </button>
+                                );
+                            })()}
                             <div className="relative w-16">
                                 <input
                                     type="text"
@@ -302,7 +380,7 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                                 type="button"
                                 onClick={applyFromBudget}
                                 disabled={!budgetPlan.hasBudget}
-                                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${budgetPlan.hasBudget
+                                className={`inline-flex items-center justify-center gap-1 min-w-[108px] rounded-lg px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${budgetPlan.hasBudget
                                     ? (justAppliedBudget
                                         ? 'bg-emerald-600 text-white'
                                         : (isLight ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'bg-emerald-500 text-white hover:bg-emerald-400'))
@@ -332,6 +410,11 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                             {budgetPlan.usesSavedRetirementTotals && (
                                 <span className={isLight ? 'text-slate-500' : 'text-gray-400'}>
                                     · {isHe ? 'כולל התאמות פרישה מהתקציב' : 'includes retirement budget adjustments'}
+                                </span>
+                            )}
+                            {overRatioCount > 0 && (
+                                <span className={`font-semibold ${isLight ? 'text-amber-700' : 'text-amber-400'}`}>
+                                    · {isHe ? `${overRatioCount} שנים מעל ${budgetTargetPct}%` : `${overRatioCount} yrs above ${budgetTargetPct}%`}
                                 </span>
                             )}
                         </div>
@@ -411,12 +494,15 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                     })()}
                 </div>
 
-                <div className={`relative z-10 grid ${budgetPlan.hasBudget ? 'grid-cols-[0.95fr_0.6fr_0.6fr_0.8fr_1fr_auto]' : 'grid-cols-[0.7fr_1fr_1fr_auto]'} gap-2 px-4 py-2 text-[11px] font-medium border-b ${isLight ? 'text-slate-500 border-slate-200 bg-slate-50' : 'text-gray-400 border-white/10 bg-white/5'
+                <div className={`relative z-10 grid ${budgetPlan.hasBudget ? 'grid-cols-[0.9fr_0.55fr_0.55fr_0.6fr_0.75fr_0.95fr_auto]' : 'grid-cols-[0.7fr_1fr_1fr_auto]'} gap-2 px-4 py-2 text-[11px] font-medium border-b ${isLight ? 'text-slate-500 border-slate-200 bg-slate-50' : 'text-gray-400 border-white/10 bg-white/5'
                     }`}>
                     <span>{isHe ? 'שנה' : 'Year'}</span>
                     <span>{isHe ? 'מקור' : 'Source'}</span>
                     {budgetPlan.hasBudget && (
                         <span>{isHe ? 'תקציב' : 'Budget'}</span>
+                    )}
+                    {budgetPlan.hasBudget && (
+                        <span>{isHe ? `ל-${budgetTargetPct}%` : `For ${budgetTargetPct}%`}</span>
                     )}
                     <span>{isHe ? 'הכנסה' : 'Income'}</span>
                     {budgetPlan.hasBudget && (
@@ -430,6 +516,11 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                             const value = parseFloat(draft[year]) || 0;
                             const changed = Math.abs(value - baseIncome) > 0.001;
                             const yearBudgetRaw = budgetPlan.rawByYear[year];
+                            const yearTargetForRatio = yearBudgetRaw > 0 ? Math.ceil(yearBudgetRaw / budgetTargetRatio) : null;
+                            const matchesRatio = yearTargetForRatio !== null && Math.abs(value - yearTargetForRatio) <= 1;
+                            const isDeficit = yearBudgetRaw > 0 && value > 0 && value < yearBudgetRaw;
+                            const isOverRatio = yearBudgetRaw > 0 && value > 0 && !isDeficit && yearBudgetRaw > value * budgetTargetRatio;
+                            const budgetSharePct = yearBudgetRaw > 0 && value > 0 ? Math.round((yearBudgetRaw / value) * 100) : null;
                             const budgetDiff = yearBudgetRaw > 0 ? Math.round(value - yearBudgetRaw) : null;
                             const budgetDiffPct = yearBudgetRaw > 0 ? Math.round(((value - yearBudgetRaw) / yearBudgetRaw) * 1000) / 10 : null;
                             const budgetDiffColor = budgetDiff === null || budgetDiff === 0
@@ -440,7 +531,7 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                             return (
                                 <div
                                     key={year}
-                                    className={`grid ${budgetPlan.hasBudget ? 'grid-cols-[0.95fr_0.6fr_0.6fr_0.8fr_1fr_auto]' : 'grid-cols-[0.7fr_1fr_1fr_auto]'} gap-2 items-center rounded-lg px-2 py-1.5 border ${changed
+                                    className={`grid ${budgetPlan.hasBudget ? 'grid-cols-[0.9fr_0.55fr_0.55fr_0.6fr_0.75fr_0.95fr_auto]' : 'grid-cols-[0.7fr_1fr_1fr_auto]'} gap-2 items-center rounded-lg px-2 py-1.5 border ${changed
                                             ? (isLight ? 'bg-emerald-50 border-emerald-200' : 'bg-emerald-500/10 border-emerald-500/25')
                                             : (isLight ? 'bg-slate-50 border-transparent' : 'bg-white/5 border-transparent')
                                         }`}
@@ -459,16 +550,53 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                                             {yearBudgetRaw > 0 ? format(yearBudgetRaw) : '—'}
                                         </span>
                                     )}
+                                    {budgetPlan.hasBudget && (
+                                        yearTargetForRatio !== null ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => updateYear(year, String(yearTargetForRatio))}
+                                                title={isHe
+                                                    ? `לחץ כדי לבחור ${format(yearTargetForRatio)} לשנת ${year} (התקציב יהיה ${budgetTargetPct}% מההכנסה)`
+                                                    : `Click to set ${format(yearTargetForRatio)} for ${year} (budget will be ${budgetTargetPct}% of income)`}
+                                                className={`text-start text-xs whitespace-nowrap tabular-nums px-1.5 py-0.5 rounded-md border transition-colors ${matchesRatio
+                                                    ? (isLight ? 'bg-indigo-100 border-indigo-300 text-indigo-800 font-semibold' : 'bg-indigo-500/25 border-indigo-400/50 text-indigo-200 font-semibold')
+                                                    : (isLight ? 'bg-white/80 border-slate-200 text-indigo-700 hover:bg-indigo-50 hover:border-indigo-300' : 'bg-white/5 border-white/10 text-indigo-300 hover:bg-indigo-500/20 hover:border-indigo-400/40')
+                                                    }`}
+                                            >
+                                                {format(yearTargetForRatio)}
+                                            </button>
+                                        ) : (
+                                            <span className={`text-xs ${isLight ? 'text-gray-400' : 'text-gray-500'}`}>—</span>
+                                        )
+                                    )}
                                     <div className="relative">
-                                        <span className={`absolute left-2 top-1/2 -translate-y-1/2 text-xs ${isLight ? 'text-gray-400' : 'text-gray-400'}`}>{currency}</span>
+                                        <span className={`absolute left-2 top-1/2 -translate-y-1/2 text-xs ${isDeficit
+                                            ? (isLight ? 'text-rose-500' : 'text-rose-400')
+                                            : isOverRatio
+                                                ? (isLight ? 'text-amber-600' : 'text-amber-400')
+                                                : 'text-gray-400'
+                                            }`}>{currency}</span>
                                         <input
                                             type="text"
                                             inputMode="decimal"
                                             value={draft[year] ?? ''}
                                             onChange={e => updateYear(year, e.target.value)}
-                                            className={`w-full rounded-lg border py-1 pl-5 pr-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${isLight
-                                                    ? 'bg-white border-gray-300 text-gray-900'
-                                                    : 'bg-black/20 border-white/30 text-white'
+                                            title={isDeficit
+                                                ? (isHe ? `מתחת לתקציב (${budgetSharePct}% מההכנסה · נדרש ${format(yearTargetForRatio)} ל-${budgetTargetPct}%)` : `Below budget (${budgetSharePct}% of income · needs ${format(yearTargetForRatio)} for ${budgetTargetPct}%)`)
+                                                : isOverRatio
+                                                    ? (isHe ? `התקציב הוא ${budgetSharePct}% מההכנסה — מעל יעד ${budgetTargetPct}% (נדרש ${format(yearTargetForRatio)})` : `Budget is ${budgetSharePct}% of income — above ${budgetTargetPct}% goal (needs ${format(yearTargetForRatio)})`)
+                                                    : undefined}
+                                            className={`w-full rounded-lg border py-1 pl-5 pr-2 text-xs focus:outline-none focus:ring-2 ${isDeficit
+                                                ? (isLight
+                                                    ? 'bg-rose-50 border-rose-400 text-rose-800 font-semibold focus:ring-rose-500'
+                                                    : 'bg-rose-500/15 border-rose-400/60 text-rose-200 font-semibold focus:ring-rose-500')
+                                                : isOverRatio
+                                                    ? (isLight
+                                                        ? 'bg-amber-50 border-amber-400 text-amber-800 font-semibold focus:ring-amber-500'
+                                                        : 'bg-amber-500/15 border-amber-400/60 text-amber-200 font-semibold focus:ring-amber-500')
+                                                    : (isLight
+                                                        ? 'bg-white border-gray-300 text-gray-900 focus:ring-emerald-500'
+                                                        : 'bg-black/20 border-white/30 text-white focus:ring-emerald-500')
                                                 }`}
                                         />
                                     </div>
@@ -513,9 +641,17 @@ export function IncomeScheduleModal({ isOpen, onClose, inputs, setInputs, langua
                             {isHe ? 'החזר הכל למקור' : 'Reset all'}
                         </button>
                         <button
+                            type="button"
                             onClick={save}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-blue-500 transition-colors"
+                            className="relative inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-blue-500 transition-colors"
                         >
+                            {hasUnsavedChanges && (
+                                <span
+                                    data-testid="income-schedule-unsaved-dot"
+                                    className="absolute -top-1 -end-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-slate-900"
+                                    title={isHe ? 'יש שינויים לא שמורים' : 'Unsaved changes'}
+                                />
+                            )}
                             <Save size={14} />
                             {isHe ? 'שמור' : 'Save'}
                         </button>

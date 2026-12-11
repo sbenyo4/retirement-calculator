@@ -1737,13 +1737,59 @@ export default function RetirementSummaryView({
                                     </>
                                 )}
                             </div>
-                            {((budgetSummary.hasData && budgetBreakEvenLine) || budgetRatioLine) && (
+                            {((budgetSummary.hasData && budgetBreakEvenLine) || budgetRatioLine || (budgetSummary.hasData && (budgetSummary.minFixedWithdrawalForRatio != null || budgetSummary.minAvgWithdrawalForRatio != null))) && (
                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 leading-4">
                                     {budgetSummary.hasData && budgetBreakEvenLine}
                                     {budgetSummary.hasData && budgetBreakEvenLine && budgetRatioLine && (
                                         <span className="opacity-40" aria-hidden="true">·</span>
                                     )}
                                     {budgetRatioLine}
+                                    {budgetSummary.hasData && (() => {
+                                        const isVar = budgetSummary.hasVariableIncome;
+                                        const primaryVal = isVar
+                                            ? budgetSummary.minAvgWithdrawalForRatio
+                                            : (budgetSummary.minFixedWithdrawalForRatio ?? budgetSummary.minAvgWithdrawalForRatio);
+                                        if (primaryVal == null) return null;
+                                        const label = isVar
+                                            ? (isHe ? `ממוצע מינ׳ ל-${ratioPct}%:` : `Min avg for ${ratioPct}%:`)
+                                            : (isHe ? `מינ׳ ל-${ratioPct}%:` : `Min for ${ratioPct}%:`);
+                                        const tipLines = isVar
+                                            ? [
+                                                isHe
+                                                    ? `משיכה חודשית ממוצעת מינימלית (משיכה משתנה לפי תקציב) כדי שהתקציב לא יחרוג מ-${ratioPct}%: ${fmt(budgetSummary.minAvgWithdrawalForRatio)}`
+                                                    : `Min. average monthly withdrawal (variable by budget) to stay within ${ratioPct}%: ${fmt(budgetSummary.minAvgWithdrawalForRatio)}`,
+                                                budgetSummary.minFixedWithdrawalForRatio != null
+                                                    ? (isHe
+                                                        ? `למשיכה קבועה אחידה ללא חריגה באף שנה: ${fmt(budgetSummary.minFixedWithdrawalForRatio)}${budgetSummary.peakBudgetYear ? ` (שיא ב-${budgetSummary.peakBudgetYear})` : ''}`
+                                                        : `For a flat fixed withdrawal with zero years over ${ratioPct}%: ${fmt(budgetSummary.minFixedWithdrawalForRatio)}${budgetSummary.peakBudgetYear ? ` (peak in ${budgetSummary.peakBudgetYear})` : ''}`)
+                                                    : null,
+                                            ]
+                                            : [
+                                                isHe
+                                                    ? `משיכה קבועה מינימלית ללא חריגה מ-${ratioPct}% באף שנה: ${fmt(budgetSummary.minFixedWithdrawalForRatio)}${budgetSummary.peakBudgetYear ? ` (שיא ב-${budgetSummary.peakBudgetYear})` : ''}`
+                                                    : `Min. flat fixed withdrawal with zero years over ${ratioPct}%: ${fmt(budgetSummary.minFixedWithdrawalForRatio)}${budgetSummary.peakBudgetYear ? ` (peak in ${budgetSummary.peakBudgetYear})` : ''}`,
+                                                budgetSummary.minAvgWithdrawalForRatio != null
+                                                    ? (isHe
+                                                        ? `במשיכה משתנה המותאמת לתקציב כל שנה (ממוצע): ${fmt(budgetSummary.minAvgWithdrawalForRatio)}`
+                                                        : `With variable withdrawals tailored to each year’s budget (avg): ${fmt(budgetSummary.minAvgWithdrawalForRatio)}`)
+                                                    : null,
+                                            ];
+                                        return (
+                                            <>
+                                                {(budgetBreakEvenLine || budgetRatioLine) && (
+                                                    <span className="opacity-40" aria-hidden="true">·</span>
+                                                )}
+                                                <span
+                                                    data-testid="budget-min-withdrawal-for-ratio"
+                                                    className={`shrink-0 whitespace-nowrap font-semibold ${isLight ? 'text-indigo-700' : 'text-indigo-300'}`}
+                                                    title={tipLines.filter(Boolean).join('\n')}
+                                                >
+                                                    {label}{' '}
+                                                    <bdi dir="ltr" className="tabular-nums">{fmt(primaryVal)}</bdi>
+                                                </span>
+                                            </>
+                                        );
+                                    })()}
                                 </div>
                             )}
                         </div>
