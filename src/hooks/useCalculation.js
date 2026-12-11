@@ -23,7 +23,7 @@ const isValidAgeSequence = (inp) => {
  * Projection + goal-seek run off the main thread via the Web Worker.
  * Simulation (Monte Carlo / conservative / optimistic) also runs off-thread.
  */
-export function useCalculation(inputs, settings) {
+export function useCalculation(inputs, settings, { enabled = true } = {}) {
     const [results, setResults] = useState(null);
     const [simulationResults, setSimulationResults] = useState(null);
     const [validationError, setValidationError] = useState(null);
@@ -41,14 +41,17 @@ export function useCalculation(inputs, settings) {
     const { runSimulation, runProjection } = useSimulationWorker();
     const { calculationMode, simulationType } = settings;
 
-    // Debounce inputs for heavy calculations (300ms delay)
-    const debouncedInputs = useDebouncedValue(inputs, 300);
+    // Debounce inputs for heavy calculations (300ms delay).
+    // Passing `enabled` as resetKey syncs the loaded inputs immediately (0ms) when enabled flips false -> true,
+    // preventing a flash of stale default-input results on startup.
+    const debouncedInputs = useDebouncedValue(inputs, 300, enabled);
 
     // Use deep comparison memo for efficient change detection (replaces JSON.stringify)
     const memoizedDebouncedInputs = useDeepCompareMemo(debouncedInputs);
 
     // 1. Core Mathematical Projection (+ goal-seek) — depends ONLY on inputs, not calculationMode/simulationType
     useEffect(() => {
+        if (!enabled) return;
         const generation = ++projGenerationRef.current;
 
         if (isValidAgeSequence(memoizedDebouncedInputs)) {
@@ -81,10 +84,11 @@ export function useCalculation(inputs, settings) {
             lastSimInputs.current = null;
             lastSimType.current = null;
         }
-    }, [memoizedDebouncedInputs, runProjection]);
+    }, [enabled, memoizedDebouncedInputs, runProjection]);
 
     // 2. Simulation (Monte Carlo / Conservative / Optimistic) — runs independently when needed
     useEffect(() => {
+        if (!enabled) return;
         const simGen = ++simGenerationRef.current;
         if (!isValidAgeSequence(memoizedDebouncedInputs)) return;
 
@@ -113,7 +117,7 @@ export function useCalculation(inputs, settings) {
                 );
             }
         }
-    }, [memoizedDebouncedInputs, calculationMode, simulationType, runSimulation]);
+    }, [enabled, memoizedDebouncedInputs, calculationMode, simulationType, runSimulation]);
 
     return {
         results,
