@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef, useDeferredValue, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { calculateRetirementProjection } from '../utils/calculator';
@@ -568,12 +568,13 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
         { key: WITHDRAWAL_STRATEGIES.CAPE,          label: 'CAPE',                                              color: '#f87171' },
     ], [language]);
 
+    const deferredStrategyInputs = useDeferredValue(showStrategyComparison ? analysisInputs : null);
     const strategyComparisonData = useMemo(() => {
-        if (!showStrategyComparison || !analysisInputs) return null;
+        if (!deferredStrategyInputs) return null;
         const labels = results?.history?.map(h => `${language === 'he' ? 'גיל' : 'Age'} ${Math.floor(h.age)}`) || [];
         const datasets = STRATEGY_LINES.map(({ key, label, color }) => {
             try {
-                const res = calculateRetirementProjection({ ...analysisInputs, withdrawalStrategy: key });
+                const res = calculateRetirementProjection({ ...deferredStrategyInputs, withdrawalStrategy: key });
                 return {
                     label,
                     data: res.history?.map(h => h.balance) || [],
@@ -588,7 +589,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
             } catch { return null; }
         }).filter(Boolean);
         return { labels, datasets };
-    }, [showStrategyComparison, analysisInputs, results?.history, STRATEGY_LINES, language]);
+    }, [deferredStrategyInputs, results?.history, STRATEGY_LINES, language]);
 
     // Growth split (deposits / interest / life events) from the engine's own month-by-month accumulation
     const accumulationSummary = useMemo(

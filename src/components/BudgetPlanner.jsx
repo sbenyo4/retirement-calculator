@@ -1498,6 +1498,23 @@ export default function BudgetPlanner({ inputs, setInputs, results, t, language,
         setInputs(prev => ({ ...prev, monthlyNetIncomeDesired: Math.round(adoptableMonthly) }));
     }, [setInputs, adoptableMonthly]);
 
+    const handleToggleCategory = useCallback((catId) => {
+        setOpenCategoryId(prev => prev === catId ? null : catId);
+    }, []);
+
+    const itemsByCategory = useMemo(() => {
+        const map = new Map();
+        for (const item of displayItems) {
+            let list = map.get(item.categoryId);
+            if (!list) {
+                list = [];
+                map.set(item.categoryId, list);
+            }
+            list.push(item);
+        }
+        return map;
+    }, [displayItems]);
+
     const handleToggleCategoryItems = useCallback((categoryId) => {
         const currentItems = Array.isArray(latestStateRef.current.items) ? latestStateRef.current.items : [];
             const catItems = currentItems.filter(i => i.categoryId === categoryId);
@@ -2294,7 +2311,7 @@ Gap vs target and what can be optimized.`;
 
             {/* ── Categories ── */}
             {visibleCategories.map(cat => {
-                const catItems = displayItems.filter(i => i.categoryId === cat.id);
+                const catItems = itemsByCategory.get(cat.id) || [];
                 if (catItems.length === 0 && !CATEGORIES.find(c => c.id === cat.id)) return null;
                 return (
                     <CategorySection
@@ -2306,14 +2323,14 @@ Gap vs target and what can be optimized.`;
                         currency={currency}
                         t={t}
                         open={openCategoryId === cat.id}
-                        onToggle={() => setOpenCategoryId(prev => prev === cat.id ? null : cat.id)}
+                        onToggle={handleToggleCategory}
                         onChangeItem={handleChangeItem}
                         onDeleteItem={handleDeleteItem}
                         onToggleItemEnabled={handleToggleItemEnabled}
-                        onAddItem={() => handleAddItem(cat.id)}
-                        onAddLoanItem={() => handleAddLoanItem(cat.id)}
-                        onAddMaintenanceItem={() => handleAddMaintenanceItem(cat.id)}
-                        onToggleAll={() => handleToggleCategoryItems(cat.id)}
+                        onAddItem={handleAddItem}
+                        onAddLoanItem={handleAddLoanItem}
+                        onAddMaintenanceItem={handleAddMaintenanceItem}
+                        onToggleAll={handleToggleCategoryItems}
                         projFactor={projFactor}
                         projYears={projYears}
                         showInflation={showInflation}

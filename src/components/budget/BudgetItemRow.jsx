@@ -1,10 +1,10 @@
-import { useState, useEffect, useRef } from 'react';
+import { memo, useState, useEffect, useRef } from 'react';
 import { ToggleLeft, ToggleRight, Trash2, MessageSquare, Bell, Save, TrendingUp, Lock, Unlock, RefreshCw } from 'lucide-react';
 import { silenceReminder, nextOccurrenceOf, nextOccurrenceByInterval } from '../../hooks/useReminders';
 import { toMonthly, withReminderPausedState, effectiveIsFixed } from './budgetUtils';
 import { LocalizedDateInput } from '../common/LocalizedDateInput';
 
-export function BudgetItemRow({ item, isHe, isLight, currency, t, onChange, onDelete, onToggleEnabled, projFactor, showInflation, extraActionButton: _extraActionButton, labelAdornment, currentAge, retirementEndAge }) {
+export const BudgetItemRow = memo(function BudgetItemRow({ item, isHe, isLight, currency, t, onChange, onDelete, onToggleEnabled, projFactor, showInflation, extraActionButton: _extraActionButton, labelAdornment, currentAge, retirementEndAge }) {
     const [editingLabel, setEditingLabel] = useState(false);
     const [labelDraft, setLabelDraft] = useState(item.label);
     const [amountDraft, setAmountDraft] = useState(item.amount === 0 ? '' : String(item.amount));
@@ -182,7 +182,7 @@ export function BudgetItemRow({ item, isHe, isLight, currency, t, onChange, onDe
 
             {/* Delete */}
             <button
-                onClick={onDelete}
+                onClick={() => onDelete(item.id)}
                 className={`shrink-0 p-0.5 rounded transition-colors ${isLight ? 'text-slate-300 hover:text-red-500 hover:bg-red-50' : 'text-gray-600 hover:text-red-400 hover:bg-red-900/20'}`}
             >
                 <Trash2 size={13} />
@@ -463,4 +463,4 @@ export function BudgetItemRow({ item, isHe, isLight, currency, t, onChange, onDe
             )}
         </div>
     );
-}
+});

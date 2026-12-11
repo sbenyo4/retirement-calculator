@@ -127,25 +127,50 @@ function profileHistoryRef(uid, profileId, versionId) {
     return doc(db, 'users', uid, 'profiles', profileId, 'history', versionId);
 }
 
-// ─── Settings ──────────────────────────────────────────────────────
+// ─── Short-Lived Read Cache (dedupes rapid tab switches & modal opens) ───
+const DB_CACHE_TTL_MS = 30_000;
+const docCache = new Map();     // key -> { value, expiresAt }
+const inFlightReads = new Map(); // key -> Promise
 
-const inFlightUserSettings = new Map();
-
-export async function getUserSettings(uid) {
-    if (inFlightUserSettings.has(uid)) {
-        return inFlightUserSettings.get(uid);
+function readThroughCache(cacheKey, fetcher) {
+    const cached = docCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+        return Promise.resolve(cached.value);
     }
-    const promise = dbCall(async () => {
-        const snap = await getDoc(settingsRef(uid));
-        return snap.exists() ? snap.data() : null;
-    }, 'getUserSettings').finally(() => {
-        inFlightUserSettings.delete(uid);
-    });
-    inFlightUserSettings.set(uid, promise);
+    if (inFlightReads.has(cacheKey)) {
+        return inFlightReads.get(cacheKey);
+    }
+    const promise = fetcher()
+        .then((value) => {
+            docCache.set(cacheKey, { value, expiresAt: Date.now() + DB_CACHE_TTL_MS });
+            return value;
+        })
+        .finally(() => {
+            inFlightReads.delete(cacheKey);
+        });
+    inFlightReads.set(cacheKey, promise);
     return promise;
 }
 
+function invalidateCache(cacheKey) {
+    docCache.delete(cacheKey);
+}
+
+export function clearDbCache() {
+    docCache.clear();
+}
+
+// ─── Settings ──────────────────────────────────────────────────────
+
+export async function getUserSettings(uid) {
+    return readThroughCache(`settings:${uid}`, () => dbCall(async () => {
+        const snap = await getDoc(settingsRef(uid));
+        return snap.exists() ? snap.data() : null;
+    }, 'getUserSettings'));
+}
+
 export async function setUserSettings(uid, data) {
+    invalidateCache(`settings:${uid}`);
     return dbCall(() => setDoc(settingsRef(uid), data, { merge: true }), 'setUserSettings');
 }
 
@@ -314,6 +339,7 @@ export function onProfilesSnapshot(uid, callback) {
 
 export function onBudgetItemsSnapshot(uid, callback) {
     return onSnapshot(budgetItemsRef(uid), (snap) => {
+        invalidateCache(`budgetItems:${uid}`);
         if (!snap.exists()) {
             callback(null);
             return;
@@ -337,7 +363,7 @@ export function onBudgetItemsSnapshot(uid, callback) {
 // ─── Budget Items ──────────────────────────────────────────────────
 
 export async function getBudgetItems(uid) {
-    return dbCall(async () => {
+    return readThroughCache(`budgetItems:${uid}`, () => dbCall(async () => {
         const snap = await getDoc(budgetItemsRef(uid));
         if (!snap.exists()) return null;
         const data = snap.data();
@@ -354,7 +380,7 @@ export async function getBudgetItems(uid) {
             retirementModeByYear: data.retirementModeByYear ?? null,
             retirementYearTotals: data.retirementYearTotals ?? null,
         };
-    }, 'getBudgetItems');
+    }, 'getBudgetItems'));
 }
 
 // Dedicated isolated document — never touched by setBudgetItems
@@ -372,6 +398,7 @@ export async function setBudgetAiInsight(uid, insight) {
 }
 
 export async function setBudgetItems(uid, items, householdSize, backupSlots, yearAmounts, retirementModeByYear, retirementYearTotals) {
+    invalidateCache(`budgetItems:${uid}`);
     return dbCall(() => {
         const payload = {
             items: stripUndefinedDeep(normalizeBudgetItemsStatus(items)),
@@ -412,13 +439,14 @@ export async function setChecklistOverview(uid, overviewText) {
 // ─── Checklist State ───────────────────────────────────────────────
 
 export async function getChecklistState(uid) {
-    return dbCall(async () => {
+    return readThroughCache(`checklistState:${uid}`, () => dbCall(async () => {
         const snap = await getDoc(checklistStateRef(uid));
         return snap.exists() ? snap.data() : null;
-    }, 'getChecklistState');
+    }, 'getChecklistState'));
 }
 
 export async function setChecklistState(uid, state) {
+    invalidateCache(`checklistState:${uid}`);
     return dbCall(() => setDoc(checklistStateRef(uid), stripUndefinedDeep({ ...state, updatedAt: Date.now() }), { merge: true }), 'setChecklistState');
 }
 

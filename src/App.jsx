@@ -126,6 +126,39 @@ function StartupSplash({ t, language, theme }) {
   );
 }
 
+function IdleTimeoutGuard({ timeoutMinutes, onLogout, enabled, screenLocked, language, resetRef }) {
+  const { warningActive, secondsLeft, resetTimer } = useIdleTimer({
+    timeoutMinutes,
+    onLogout,
+    enabled,
+    trackActivity: !screenLocked,
+  });
+
+  useEffect(() => {
+    if (resetRef) resetRef.current = resetTimer;
+    return () => { if (resetRef) resetRef.current = null; };
+  }, [resetRef, resetTimer]);
+
+  const handleStayLoggedIn = useCallback(() => {
+    resetTimer();
+    if (screenLocked) {
+      setTimeout(() => window.dispatchEvent(new Event('rc-focus-pin-input')), 0);
+    }
+  }, [resetTimer, screenLocked]);
+
+  if (!warningActive) return null;
+
+  return (
+    <Suspense fallback={null}>
+      <IdleWarningModal
+        secondsLeft={secondsLeft}
+        onStayLoggedIn={handleStayLoggedIn}
+        language={language}
+      />
+    </Suspense>
+  );
+}
+
 function MainApp() {
   const { currentUser, logout } = useAuth();
   const { theme } = useTheme();
@@ -187,13 +220,8 @@ function MainApp() {
     return () => window.removeEventListener('rc-smart-alerts-triggered', handle);
   }, []);
 
-  // Idle auto-logout
-  const { warningActive, secondsLeft, resetTimer } = useIdleTimer({
-    timeoutMinutes: settings.idleTimeoutMinutes ?? 5,
-    onLogout: logout,
-    enabled: !!currentUser && (settings.idleTimeoutEnabled ?? true),
-    trackActivity: !screenLocked,
-  });
+  // Idle auto-logout (countdown state isolated in IdleTimeoutGuard so MainApp doesn't re-render every second)
+  const resetIdleTimerRef = useRef(null);
   const idleTimeoutMinutes = settings.idleTimeoutMinutes ?? 5;
   const screenLockTimeoutMinutes = Math.min(
     Math.max(1, settings.screenLockTimeoutMinutes ?? 2),
@@ -208,15 +236,9 @@ function MainApp() {
   });
   const unlockScreen = useCallback(() => {
     setScreenLocked(false);
-    resetTimer();
+    resetIdleTimerRef.current?.();
     resetScreenLockTimer();
-  }, [resetScreenLockTimer, resetTimer]);
-  const handleStayLoggedIn = useCallback(() => {
-    resetTimer();
-    if (screenLocked) {
-      setTimeout(() => window.dispatchEvent(new Event('rc-focus-pin-input')), 0);
-    }
-  }, [resetTimer, screenLocked]);
+  }, [resetScreenLockTimer]);
   const { inputs, setInputs, saveGlobalPension, inputsLoaded } = useRetirementData();
 
   const [capeRatio, setCapeRatio] = useState(33.5);
@@ -335,6 +357,11 @@ function MainApp() {
   const handleUpdateFiscalData = useCallback((data) => {
     dispatchSettings({ type: SETTINGS_ACTIONS.SET_FISCAL_DATA, payload: data });
   }, [dispatchSettings, SETTINGS_ACTIONS.SET_FISCAL_DATA]);
+  const handleOpenProfileHistory = useCallback(() => setShowProfileHistory(true), []);
+  const handleOpenLifeEvents = useCallback(() => {
+    setIsSummaryFullWidth(false);
+    dispatchSettings({ type: SETTINGS_ACTIONS.SET_ACTIVE_VIEW, payload: 'events' });
+  }, [dispatchSettings, SETTINGS_ACTIONS.SET_ACTIVE_VIEW]);
   const aiAbortRef = useRef(null);
 
   // UI State
@@ -1192,11 +1219,8 @@ function MainApp() {
                     geminiApiKey={(settings.aiProvider === 'gemini' ? settings.apiKeyOverride : null) || settings.apiKeys?.gemini || import.meta.env.VITE_GEMINI_API_KEY}
                     onFullWidthChange={setIsSummaryFullWidth}
                     activeProfileId={activeProfileId}
-                    onOpenProfileHistory={() => setShowProfileHistory(true)}
-                    onOpenLifeEvents={() => {
-                      setIsSummaryFullWidth(false);
-                      dispatchSettings({ type: SETTINGS_ACTIONS.SET_ACTIVE_VIEW, payload: 'events' });
-                    }}
+                    onOpenProfileHistory={handleOpenProfileHistory}
+                    onOpenLifeEvents={handleOpenLifeEvents}
 
                     // Sensitivity analysis props
                     showInterestSensitivity={showInterestSensitivity}
@@ -1271,16 +1295,15 @@ function MainApp() {
         </Suspense>
       )}
 
-      {/* Idle Warning Modal */}
-      {warningActive && (
-        <Suspense fallback={null}>
-          <IdleWarningModal
-            secondsLeft={secondsLeft}
-            onStayLoggedIn={handleStayLoggedIn}
-            language={language}
-          />
-        </Suspense>
-      )}
+      {/* Idle Warning Modal (isolated countdown) */}
+      <IdleTimeoutGuard
+        timeoutMinutes={idleTimeoutMinutes}
+        onLogout={logout}
+        enabled={!!currentUser && (settings.idleTimeoutEnabled ?? true)}
+        screenLocked={screenLocked}
+        language={language}
+        resetRef={resetIdleTimerRef}
+      />
 
       {/* Profile Change History Modal */}
       {showProfileHistory && (

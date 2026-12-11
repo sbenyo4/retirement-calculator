@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
     Activity,
     AlertTriangle,
@@ -612,6 +612,9 @@ export default function RetirementSummaryView({
     const summaryAnalytics = useSummaryAnalytics(inputs, results);
     const { monteCarlo, oneMoreYear } = summaryAnalytics;
     const analyticsPending = summaryAnalytics.isLoading && !summaryAnalytics.hasData;
+    const deferredInputs = useDeferredValue(inputs);
+    const deferredResults = useDeferredValue(results);
+    const deferredBudgetRaw = useDeferredValue(budgetRaw);
 
     const fmt = (v) => formatCurrency(Math.round(v || 0), language);
     const fmtShort = (v) => formatShortCurrency(v, language, false);
@@ -659,14 +662,14 @@ export default function RetirementSummaryView({
     const endBalance = results?.balanceAtEnd ?? 0;
     // Lowest end balance of the range shown on the results screen (same mode the user chose there)
     const endBalanceRange = useMemo(() => {
-        if (!results || results.simulationRange) return null;
+        if (!deferredResults || deferredResults.simulationRange) return null;
         try {
-            const mode = resolveEndBalanceRangeMode(inputs);
-            return computeEndBalanceRange({ inputs, activeResults: results, mode });
+            const mode = resolveEndBalanceRangeMode(deferredInputs);
+            return computeEndBalanceRange({ inputs: deferredInputs, activeResults: deferredResults, mode });
         } catch {
             return null;
         }
-    }, [inputs, results]);
+    }, [deferredInputs, deferredResults]);
     const minEndBalance = getDisplayedRangeMin(endBalanceRange, results?.balanceAtEnd);
     const balanceAtRetirement = results?.balanceAtRetirement ?? 0;
     const hasSurplus = isPlanFunded(results);
@@ -726,7 +729,7 @@ export default function RetirementSummaryView({
     );
     const budgetInflationPct = budgetToday ? +(budgetSummary.inflationRate * 100).toFixed(1) : 0;
     // Yearly inflation at which spending would go above the target (expenses grow, the target stays fixed)
-    const budgetBreakEven = useMemo(() => budgetBreakEvenInflation(budgetRaw, inputs), [budgetRaw, inputs]);
+    const budgetBreakEven = useMemo(() => budgetBreakEvenInflation(deferredBudgetRaw, deferredInputs), [deferredBudgetRaw, deferredInputs]);
     const pctLabel = (rate) => `${(rate * 100).toFixed(1)}%`;
     // A break-even rate is rounded UP (e.g. 3.04% → 3.1%) so the shown rate really causes the deficit
     const ceilPctLabel = (rate) => `${(Math.ceil(rate * 1000 - 1e-9) / 10).toFixed(1)}%`;
@@ -761,8 +764,8 @@ export default function RetirementSummaryView({
     // Spending goal (global setting, default 75%): expenses at most this share of the withdrawal
     const ratioPct = budgetTargetPct;
     const budgetRatioBreakEven = useMemo(
-        () => budgetBreakEvenInflation(budgetRaw, inputs, undefined, undefined, { ratio: budgetTargetRatio }),
-        [budgetRaw, inputs, budgetTargetRatio]
+        () => budgetBreakEvenInflation(deferredBudgetRaw, deferredInputs, undefined, undefined, { ratio: budgetTargetRatio }),
+        [deferredBudgetRaw, deferredInputs, budgetTargetRatio]
     );
     const budgetRatioLine = budgetSummary.hasData && budgetSummary.yearsCount > 0 ? (() => {
         const over = budgetSummary.ratioOverYearsCount;
@@ -919,9 +922,9 @@ export default function RetirementSummaryView({
     const topDrivers = useMemo(
         () => {
             if (!inputsValid) return [];
-            try { return computeTopSensitivityDrivers(inputs, endBalance); } catch { return []; }
+            try { return computeTopSensitivityDrivers(deferredInputs, deferredResults?.balanceAtEnd ?? endBalance); } catch { return []; }
         },
-        [inputsValid, inputs, endBalance]
+        [inputsValid, deferredInputs, deferredResults?.balanceAtEnd, endBalance]
     );
     const maxDriverAbs = useMemo(
         () => Math.max(1, ...topDrivers.map((d) => Math.max(Math.abs(d.upside), Math.abs(d.downside)))),
@@ -1011,7 +1014,8 @@ export default function RetirementSummaryView({
             dir={isHe ? 'rtl' : 'ltr'}
         >
             {/* Header Strip */}
-            <div className={`${cardCls} rounded-xl px-4 py-2 flex items-start justify-between gap-2 sm:gap-4`}>
+            <div className={`${cardCls} rounded-xl px-4 py-2 flex flex-col gap-2`}>
+            <div className="flex items-start justify-between gap-2 sm:gap-4">
                 <div className="flex min-w-0 flex-1 flex-col gap-2">
                     <div className="flex items-start gap-3">
                         <div className={`shrink-0 p-2 rounded-xl ${isLight ? 'bg-indigo-50 text-indigo-600' : 'bg-indigo-500/15 text-indigo-400'}`}>
@@ -1035,41 +1039,6 @@ export default function RetirementSummaryView({
                                 ))}
                             </p>
                         </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        {Number.isFinite(results?.balanceAtEnd) && (
-                            <RetirementStatusBadge status={hasSurplus ? 'pass' : 'fail'} isLight={isLight}>
-                                {hasSurplus
-                                    ? (isHe ? 'המשיכות לפי האסטרטגיה מכוסות' : 'Strategy withdrawals funded')
-                                    : (isHe ? `גירעון בגיל ${results?.ranOutAtAge != null ? Number(results.ranOutAtAge).toFixed(2) : retEndAge}` : `Shortfall at ${results?.ranOutAtAge != null ? Number(results.ranOutAtAge).toFixed(2) : retEndAge}`)}
-                            </RetirementStatusBadge>
-                        )}
-                        <RetirementIncomeCoverageStatus
-                            coverage={results?.retirementIncomeCoverage}
-                            isHe={isHe}
-                            isLight={isLight}
-                            formatCurrency={fmt}
-                            showBadge
-                        />
-                        {crashSummary.totalCount > 0 && (
-                            <RetirementStatusBadge status={crashStatus} isLight={isLight} icon={crashStatus === 'pass' ? ShieldCheck : ShieldAlert}>
-                                <span>{isHe ? 'עמידה במשברים' : 'Crashes survived'}</span>
-                                <bdi dir="ltr" className="tabular-nums">{crashSummary.survivedCount}/{crashSummary.totalCount}</bdi>
-                            </RetirementStatusBadge>
-                        )}
-                        {fireMetrics?.swrGrossPct > 0 && (
-                            <RetirementStatusBadge
-                                status={fireMetrics.swrGrossPct <= 4 ? 'pass' : 'partial'}
-                                isLight={isLight}
-                                icon={Gauge}
-                                title={isHe
-                                    ? 'משיכה שנתית ממוצעת ברוטו לאורך הפרישה, כאחוז מהתיק בתחילת הפרישה. 4% משמש כאן כנקודת ייחוס.'
-                                    : 'Average annual gross withdrawal over retirement as a share of the starting portfolio. 4% is shown as a reference.'}
-                            >
-                                <span>{isHe ? 'משיכה ממוצעת מול 4%' : 'Average withdrawal vs 4%'}</span>
-                                <bdi dir="ltr" className="tabular-nums">{fireMetrics.swrGrossPct.toFixed(2)}%</bdi>
-                            </RetirementStatusBadge>
-                        )}
                     </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
@@ -1120,6 +1089,43 @@ export default function RetirementSummaryView({
                         <span className="hidden sm:inline">{isHe ? 'הדפסה / PDF' : 'Print / PDF'}</span>
                     </button>
                 </div>
+            </div>
+            {/* Status badges: the full width of the card, so they stay on one line when there is room */}
+                    <div className="flex flex-wrap items-center gap-2">
+                        {Number.isFinite(results?.balanceAtEnd) && (
+                            <RetirementStatusBadge status={hasSurplus ? 'pass' : 'fail'} isLight={isLight}>
+                                {hasSurplus
+                                    ? (isHe ? 'המשיכות לפי האסטרטגיה מכוסות' : 'Strategy withdrawals funded')
+                                    : (isHe ? `גירעון בגיל ${results?.ranOutAtAge != null ? Number(results.ranOutAtAge).toFixed(2) : retEndAge}` : `Shortfall at ${results?.ranOutAtAge != null ? Number(results.ranOutAtAge).toFixed(2) : retEndAge}`)}
+                            </RetirementStatusBadge>
+                        )}
+                        <RetirementIncomeCoverageStatus
+                            coverage={results?.retirementIncomeCoverage}
+                            isHe={isHe}
+                            isLight={isLight}
+                            formatCurrency={fmt}
+                            showBadge
+                        />
+                        {crashSummary.totalCount > 0 && (
+                            <RetirementStatusBadge status={crashStatus} isLight={isLight} icon={crashStatus === 'pass' ? ShieldCheck : ShieldAlert}>
+                                <span>{isHe ? 'עמידה במשברים' : 'Crashes survived'}</span>
+                                <bdi dir="ltr" className="tabular-nums">{crashSummary.survivedCount}/{crashSummary.totalCount}</bdi>
+                            </RetirementStatusBadge>
+                        )}
+                        {fireMetrics?.swrGrossPct > 0 && (
+                            <RetirementStatusBadge
+                                status={fireMetrics.swrGrossPct <= 4 ? 'pass' : 'partial'}
+                                isLight={isLight}
+                                icon={Gauge}
+                                title={isHe
+                                    ? 'משיכה שנתית ממוצעת ברוטו לאורך הפרישה, כאחוז מהתיק בתחילת הפרישה. 4% משמש כאן כנקודת ייחוס.'
+                                    : 'Average annual gross withdrawal over retirement as a share of the starting portfolio. 4% is shown as a reference.'}
+                            >
+                                <span>{isHe ? 'משיכה ממוצעת מול 4%' : 'Average withdrawal vs 4%'}</span>
+                                <bdi dir="ltr" className="tabular-nums">{fireMetrics.swrGrossPct.toFixed(2)}%</bdi>
+                            </RetirementStatusBadge>
+                        )}
+                    </div>
             </div>
 
             {/* Row 1: 4 Large Hero KPI Cards */}

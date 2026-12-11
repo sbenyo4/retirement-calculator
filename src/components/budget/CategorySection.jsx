@@ -1,10 +1,11 @@
+import { memo } from 'react';
 import { ChevronDown, ChevronUp, Plus, ToggleLeft, ToggleRight, MessageSquare, Bell, Calculator } from 'lucide-react';
 import { toMonthly, toProjectedMonthly, matchIncrease, retirementAdditionMonthly, retirementIncreaseMonthly } from './budgetUtils';
 import { BudgetItemRow } from './BudgetItemRow';
 import { LoanItemRow } from './LoanItemRow';
 import { MaintenanceCalcItemRow } from './MaintenanceCalcItemRow';
 
-export function CategorySection({ category, items, isHe, isLight, currency, t, open, onToggle, onChangeItem, onDeleteItem, onToggleItemEnabled, onAddItem, onAddLoanItem, onAddMaintenanceItem, onToggleAll, projFactor, projYears, showInflation, totalMonthly, currentSavings, inputs, results, householdSize, aiProvider, aiModel, apiKeyOverride, retirementOverlay, currentAge, retirementEndAge, yearsSinceRetirement = 0 }) {
+export const CategorySection = memo(function CategorySection({ category, items, isHe, isLight, currency, t, open, onToggle, onChangeItem, onDeleteItem, onToggleItemEnabled, onAddItem, onAddLoanItem, onAddMaintenanceItem, onToggleAll, projFactor, projYears, showInflation, totalMonthly, currentSavings, inputs, results, householdSize, aiProvider, aiModel, apiKeyOverride, retirementOverlay, currentAge, retirementEndAge, yearsSinceRetirement = 0 }) {
     const label = isHe ? category.labelHe : category.labelEn;
     const enabledItems = items.filter(i => i.enabled !== false);
     const categoryTotal = enabledItems.reduce((s, i) => s + toMonthly(i), 0);
@@ -45,7 +46,7 @@ export function CategorySection({ category, items, isHe, isLight, currency, t, o
                 }`}
                 dir={isHe ? 'rtl' : 'ltr'}
             >
-                <button tabIndex={-1} onClick={onToggle} className="flex items-center gap-2 flex-1 min-w-0 text-start select-none outline-none focus:outline-none">
+                <button tabIndex={-1} onClick={() => onToggle(category.id)} className="flex items-center gap-2 flex-1 min-w-0 text-start select-none outline-none focus:outline-none">
                     <span className="text-base shrink-0">{category.icon}</span>
                     <span className="flex-1 min-w-0 truncate">
                         {label} <span className="font-normal opacity-60">({items.length})</span>
@@ -98,7 +99,7 @@ export function CategorySection({ category, items, isHe, isLight, currency, t, o
                     </span>
                 )}
                 <button
-                    onClick={e => { e.stopPropagation(); onToggleAll(); }}
+                    onClick={e => { e.stopPropagation(); onToggleAll(category.id); }}
                     title={allDisabled ? (isHe ? 'הפעל הכל' : 'Enable all') : (isHe ? 'השהה הכל' : 'Pause all')}
                     className="shrink-0 p-0.5"
                 >
@@ -106,7 +107,7 @@ export function CategorySection({ category, items, isHe, isLight, currency, t, o
                         ? <ToggleLeft size={18} className={isLight ? 'text-slate-400' : 'text-gray-400'} />
                         : <ToggleRight size={18} className="text-blue-500" />}
                 </button>
-                <button onClick={onToggle} className="shrink-0 opacity-50">
+                <button onClick={() => onToggle(category.id)} className="shrink-0 opacity-50">
                     {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                 </button>
             </div>
@@ -182,7 +183,7 @@ export function CategorySection({ category, items, isHe, isLight, currency, t, o
                                 currency={currency}
                                 t={t}
                                 onChange={onChangeItem}
-                                onDelete={() => onDeleteItem(item.id)}
+                                onDelete={onDeleteItem}
                                 onToggleEnabled={onToggleItemEnabled}
                                 projFactor={projFactor}
                                 showInflation={showInflation}
@@ -204,14 +205,14 @@ export function CategorySection({ category, items, isHe, isLight, currency, t, o
                     ))}
                     <div className="flex items-center gap-2 mt-1 flex-wrap" dir={isHe ? 'rtl' : 'ltr'}>
                         <button
-                            onClick={onAddItem}
+                            onClick={() => onAddItem(category.id)}
                             className={`flex items-center gap-1.5 px-2 py-1 text-xs rounded-lg transition-colors ${isLight ? 'text-blue-600 hover:bg-blue-50' : 'text-blue-400 hover:bg-blue-900/20'}`}
                         >
                             <Plus size={12} />
                             {t('budgetAddItem')}
                         </button>
                         <button
-                            onClick={onAddLoanItem}
+                            onClick={() => onAddLoanItem(category.id)}
                             className={`flex items-center gap-1.5 px-2 py-1 text-xs rounded-lg transition-colors ${isLight ? 'text-indigo-600 hover:bg-indigo-50' : 'text-indigo-400 hover:bg-indigo-900/20'}`}
                         >
                             <Plus size={12} />
@@ -219,7 +220,7 @@ export function CategorySection({ category, items, isHe, isLight, currency, t, o
                         </button>
                         {category.id === 'housing' && onAddMaintenanceItem && (
                             <button
-                                onClick={onAddMaintenanceItem}
+                                onClick={() => onAddMaintenanceItem(category.id)}
                                 className={`flex items-center gap-1.5 px-2 py-1 text-xs rounded-lg transition-colors ${isLight ? 'text-teal-600 hover:bg-teal-50' : 'text-teal-400 hover:bg-teal-900/20'}`}
                             >
                                 <Plus size={12} />
@@ -232,4 +233,4 @@ export function CategorySection({ category, items, isHe, isLight, currency, t, o
             )}
         </div>
     );
-}
+});
