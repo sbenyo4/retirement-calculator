@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState, useDeferredValue } from 'react';
-import { History, TrendingDown, TrendingUp, ShieldCheck, AlertTriangle, RefreshCw } from 'lucide-react';
-import { Line } from 'react-chartjs-2';
+import { History, TrendingDown, TrendingUp, ShieldCheck, AlertTriangle, RefreshCw, LineChart, BarChart3, Layers } from 'lucide-react';
+import { Line, Bar } from 'react-chartjs-2';
 import {
     Chart as ChartJS,
     CategoryScale,
     LinearScale,
     PointElement,
     LineElement,
+    BarElement,
     Tooltip,
     Legend,
     Filler,
@@ -20,6 +21,7 @@ import {
     ALLOCATION_PRESETS,
     HISTORICAL_FIRST_YEAR,
     HISTORICAL_LAST_YEAR,
+    START_YEAR_PRESETS,
     fetchMissingHistoricalYears,
     loadCachedHistoricalState,
     readNearPlanBandPct,
@@ -28,7 +30,7 @@ import {
 } from '../utils/historicalBacktest';
 import { formatCurrency as formatCurrencyUtil } from '../utils/formatters';
 
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend, Filler);
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, BarElement, Tooltip, Legend, Filler);
 
 function formatShort(value, language) {
     const n = Number(value) || 0;
@@ -47,7 +49,9 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
 
     const [allocationId, setAllocationId] = useState('80/20');
     const [scope, setScope] = useState('decumulation');
+    const [minStartYear, setMinStartYear] = useState(HISTORICAL_FIRST_YEAR);
     const [selectedStartYear, setSelectedStartYear] = useState(null);
+    const [chartMode, setChartMode] = useState('fan'); // 'fan' | 'byYear' | 'byDecade'
     const [nearPlanBandPct, setNearPlanBandPct] = useState(() => readNearPlanBandPct());
     const [histCache, setHistCache] = useState(() => loadCachedHistoricalState());
     const [fetchingYears, setFetchingYears] = useState(false);
@@ -84,17 +88,19 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
     const allocation = ALLOCATION_PRESETS.find((p) => p.id === allocationId) || ALLOCATION_PRESETS[1];
     const deferredAllocation = useDeferredValue(allocation.equityWeight);
     const deferredScope = useDeferredValue(scope);
+    const deferredMinStartYear = useDeferredValue(minStartYear);
 
     const backtest = useMemo(() => {
         if (!isOpen || !inputs) return null;
         return runHistoricalBacktest(inputs, {
             equityWeight: deferredAllocation,
             scope: deferredScope,
+            minStartYear: deferredMinStartYear,
             baseProjection: results || null,
             purchasingPower: purchasingPowerView,
             extraRows: histCache.extraRows,
         });
-    }, [isOpen, inputs, results, deferredAllocation, deferredScope, purchasingPowerView, histCache.extraRows]);
+    }, [isOpen, inputs, results, deferredAllocation, deferredScope, deferredMinStartYear, purchasingPowerView, histCache.extraRows]);
 
     const selectedCohort = useMemo(() => {
         if (!backtest || selectedStartYear == null) return null;
@@ -251,6 +257,186 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
         },
     }), [isLight, language]);
 
+    // View 2: End balance per historical start year (colored by above / near / below / depleted)
+    const byYearChartData = useMemo(() => {
+        if (!backtest || !bandStats) return { labels: [], datasets: [] };
+        const labels = backtest.cohorts.map((c) => String(c.startYear));
+        const bgColors = backtest.cohorts.map((c) => {
+            if (selectedStartYear === c.startYear) return '#a855f7';
+            if (!c.survived) return 'rgba(244, 63, 94, 0.8)';
+            if (c.endBalance > bandStats.nearHi) return 'rgba(16, 185, 129, 0.82)';
+            if (c.endBalance >= bandStats.nearLo) return 'rgba(14, 165, 233, 0.85)';
+            return 'rgba(245, 158, 11, 0.82)';
+        });
+        return {
+            labels,
+            datasets: [
+                {
+                    type: 'bar',
+                    label: isHe ? 'יתרה סופית במחזור' : 'Cohort End Balance',
+                    data: backtest.cohorts.map((c) => c.endBalance),
+                    backgroundColor: bgColors,
+                    borderRadius: 2,
+                    barPercentage: 0.9,
+                    categoryPercentage: 0.9,
+                },
+                {
+                    type: 'line',
+                    label: isHe ? 'התוכנית שלך' : 'Your Plan',
+                    data: backtest.cohorts.map(() => backtest.baseEndBalance),
+                    borderColor: '#60a5fa',
+                    borderWidth: 2,
+                    borderDash: [5, 4],
+                    pointRadius: 0,
+                    fill: false,
+                },
+            ],
+        };
+    }, [backtest, bandStats, selectedStartYear, isHe]);
+
+    const byYearChartOptions = useMemo(() => ({
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        onClick: (_event, elements) => {
+            if (!elements?.length || !backtest) return;
+            const idx = elements[0].index;
+            const cohort = backtest.cohorts[idx];
+            if (cohort) {
+                setSelectedStartYear((prev) => (prev === cohort.startYear ? null : cohort.startYear));
+            }
+        },
+        plugins: {
+            legend: {
+                position: 'top',
+                labels: {
+                    color: isLight ? '#334155' : '#cbd5e1',
+                    boxWidth: 12,
+                    font: { size: 11 },
+                    padding: 8,
+                },
+            },
+            tooltip: {
+                backgroundColor: isLight ? 'rgba(255,255,255,0.96)' : 'rgba(15,23,42,0.96)',
+                titleColor: isLight ? '#0f172a' : '#f8fafc',
+                bodyColor: isLight ? '#334155' : '#cbd5e1',
+                borderColor: isLight ? '#e2e8f0' : 'rgba(255,255,255,0.15)',
+                borderWidth: 1,
+                callbacks: {
+                    title: (items) => {
+                        const idx = items?.[0]?.dataIndex;
+                        const c = idx != null ? backtest?.cohorts?.[idx] : null;
+                        if (!c) return '';
+                        const cagr = purchasingPowerView ? c.realCagr : c.nominalCagr;
+                        return `${c.startYear}–${c.endHistYear} (${cagr}%/${isHe ? 'שנה' : 'yr'})`;
+                    },
+                    label: (ctx) => `${ctx.dataset.label}: ${formatShort(ctx.parsed.y, language)}`,
+                },
+            },
+        },
+        scales: {
+            x: {
+                grid: { display: false },
+                ticks: { color: isLight ? '#64748b' : '#94a3b8', maxTicksLimit: 12, font: { size: 10 } },
+            },
+            y: {
+                beginAtZero: true,
+                grid: { color: isLight ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.06)' },
+                ticks: {
+                    color: isLight ? '#64748b' : '#94a3b8',
+                    font: { size: 10 },
+                    callback: (v) => formatShort(v, language),
+                },
+            },
+        },
+    }), [isLight, language, isHe, backtest, purchasingPowerView]);
+
+    // View 3: Stacked count of Above / Near / Below / Depleted per decade
+    const byDecadeChartData = useMemo(() => {
+        if (!backtest || !bandStats) return { labels: [], datasets: [] };
+        const map = new Map();
+        for (const c of backtest.cohorts) {
+            const dec = Math.floor(c.startYear / 10) * 10;
+            if (!map.has(dec)) map.set(dec, { above: 0, near: 0, below: 0, failed: 0 });
+            const bucket = map.get(dec);
+            if (!c.survived) bucket.failed += 1;
+            else if (c.endBalance > bandStats.nearHi) bucket.above += 1;
+            else if (c.endBalance >= bandStats.nearLo) bucket.near += 1;
+            else bucket.below += 1;
+        }
+        const decades = Array.from(map.keys()).sort((a, b) => a - b);
+        const labels = decades.map((d) => `${d}s`);
+        const datasets = [
+            {
+                label: isHe ? 'מעל התוכנית' : 'Above plan',
+                data: decades.map((d) => map.get(d).above),
+                backgroundColor: 'rgba(16, 185, 129, 0.85)',
+                borderRadius: 2,
+            },
+            {
+                label: isHe ? `באזור (±${nearPlanBandPct}%)` : `Near (±${nearPlanBandPct}%)`,
+                data: decades.map((d) => map.get(d).near),
+                backgroundColor: 'rgba(14, 165, 233, 0.85)',
+                borderRadius: 2,
+            },
+            {
+                label: isHe ? 'מתחת לתוכנית' : 'Below plan',
+                data: decades.map((d) => map.get(d).below),
+                backgroundColor: 'rgba(245, 158, 11, 0.85)',
+                borderRadius: 2,
+            },
+        ];
+        if (backtest.failedCount > 0) {
+            datasets.push({
+                label: isHe ? 'אזל' : 'Depleted',
+                data: decades.map((d) => map.get(d).failed),
+                backgroundColor: 'rgba(244, 63, 94, 0.85)',
+                borderRadius: 2,
+            });
+        }
+        return { labels, datasets };
+    }, [backtest, bandStats, nearPlanBandPct, isHe]);
+
+    const byDecadeChartOptions = useMemo(() => ({
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+            legend: {
+                position: 'top',
+                labels: {
+                    color: isLight ? '#334155' : '#cbd5e1',
+                    boxWidth: 12,
+                    font: { size: 11 },
+                    padding: 8,
+                },
+            },
+            tooltip: {
+                backgroundColor: isLight ? 'rgba(255,255,255,0.96)' : 'rgba(15,23,42,0.96)',
+                titleColor: isLight ? '#0f172a' : '#f8fafc',
+                bodyColor: isLight ? '#334155' : '#cbd5e1',
+                borderColor: isLight ? '#e2e8f0' : 'rgba(255,255,255,0.15)',
+                borderWidth: 1,
+                callbacks: {
+                    label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y} ${isHe ? 'מחזורים' : 'cohorts'}`,
+                },
+            },
+        },
+        scales: {
+            x: {
+                stacked: true,
+                grid: { display: false },
+                ticks: { color: isLight ? '#64748b' : '#94a3b8', font: { size: 10 } },
+            },
+            y: {
+                stacked: true,
+                beginAtZero: true,
+                grid: { color: isLight ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.06)' },
+                ticks: { color: isLight ? '#64748b' : '#94a3b8', stepSize: 2, font: { size: 10 } },
+            },
+        },
+    }), [isLight, isHe]);
+
     if (!isOpen) return null;
 
     const rateColor = !backtest
@@ -265,6 +451,9 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
     const cardCls = isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10';
 
     const dataLastYear = backtest?.dataLastYear ?? HISTORICAL_LAST_YEAR;
+    const displayStartYear = backtest?.firstStartYear ?? minStartYear;
+    const maxSelectableStartYear = backtest?.lastStartYear ?? HISTORICAL_LAST_YEAR;
+    const availableStartPresets = START_YEAR_PRESETS.filter((p) => p.year <= maxSelectableStartYear);
     const lastFetchedLabel = histCache.lastCheckedAt
         ? new Date(histCache.lastCheckedAt).toLocaleString(isHe ? 'he-IL' : 'en-GB', {
             day: '2-digit',
@@ -278,8 +467,8 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
     return (
         <DraggableWindow
             title={isHe
-                ? `בדיקת עבר היסטורית (${HISTORICAL_FIRST_YEAR}–${dataLastYear})`
-                : `Historical Backtest (${HISTORICAL_FIRST_YEAR}–${dataLastYear})`}
+                ? `בדיקת עבר היסטורית (${displayStartYear}–${dataLastYear})`
+                : `Historical Backtest (${displayStartYear}–${dataLastYear})`}
             subtitle={
                 <span className="inline-flex items-center gap-1.5 flex-wrap">
                     <span>
@@ -316,7 +505,7 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
             iconClass={isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/20 text-amber-300'}
             isLight={isLight}
             dir={isHe ? 'rtl' : 'ltr'}
-            maxWidthClass="max-w-4xl"
+            maxWidthClass="max-w-5xl"
             bodyClassName="flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-4"
             onClose={onClose}
             closeLabel={isHe ? 'סגור' : 'Close'}
@@ -346,11 +535,34 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
                     </div>
 
                     <div className="flex items-center gap-2 flex-wrap">
+                        <label className="inline-flex items-center gap-1.5 text-xs">
+                            <span className={`font-medium ${muted}`}>{isHe ? 'משנת:' : 'From:'}</span>
+                            <select
+                                aria-label={isHe ? 'שנת התחלה לבדיקה ההיסטורית' : 'Historical backtest start year'}
+                                value={Math.min(minStartYear, maxSelectableStartYear)}
+                                onChange={(e) => {
+                                    const yr = Number(e.target.value);
+                                    setMinStartYear(yr);
+                                    setSelectedStartYear((prev) => (prev != null && prev < yr ? null : prev));
+                                }}
+                                className={`rounded-lg border px-2 py-1 text-xs font-semibold outline-none cursor-pointer transition-colors ${
+                                    isLight
+                                        ? 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
+                                        : 'bg-white/5 border-white/15 text-gray-200 hover:bg-white/10'
+                                }`}
+                            >
+                                {availableStartPresets.map((p) => (
+                                    <option key={p.year} value={p.year} className={isLight ? 'bg-white text-slate-900' : 'bg-slate-900 text-white'}>
+                                        {isHe ? p.labelHe : p.labelEn}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
                         <ValueViewToggle inputs={inputs} language={language} />
                         <div className={`inline-flex rounded-lg p-0.5 border ${isLight ? 'bg-slate-100 border-slate-200' : 'bg-white/5 border-white/15'}`}>
                             {[
-                                { id: 'decumulation', he: 'תקופת פרישה בלבד', en: 'Retirement only' },
-                                { id: 'full', he: 'כל הציר (צבירה + פרישה)', en: 'Full timeline' },
+                                { id: 'decumulation', he: 'בפרישה בלבד', en: 'Retirement' },
+                                { id: 'full', he: 'כל הציר', en: 'Full timeline' },
                             ].map((opt) => (
                                 <button
                                     key={opt.id}
@@ -546,10 +758,34 @@ export default function HistoricalBacktestModal({ isOpen, onClose, inputs, resul
                         </div>
                         )}
 
-                        {/* Fan Chart */}
-                        <div className={`shrink-0 rounded-xl border p-2.5 ${cardCls}`}>
+                        {/* Chart Card with 3-view icon switcher */}
+                        <div className={`shrink-0 relative rounded-xl border p-2.5 ${cardCls}`}>
+                            <div className={`absolute top-2 ${isHe ? 'left-2.5' : 'right-2.5'} z-10 inline-flex items-center gap-0.5 rounded-lg p-0.5 border ${isLight ? 'bg-white/90 border-slate-200 shadow-xs' : 'bg-slate-900/90 border-white/15'}`}>
+                                {[
+                                    { id: 'fan', Icon: LineChart, titleHe: 'מסלול היתרה לפי גיל (מניפת אחוזונים)', titleEn: 'Balance trajectory by age (percentile fan)' },
+                                    { id: 'byYear', Icon: BarChart3, titleHe: 'יתרה סופית לפי שנת התחלה (מעל/באזור/מתחת — לחץ לבחירת שנה)', titleEn: 'End balance by start year (click bar to select)' },
+                                    { id: 'byDecade', Icon: Layers, titleHe: 'התפלגות מעל / באזור / מתחת לפי עשורים', titleEn: 'Above / Near / Below distribution by decade' },
+                                ].map(({ id, Icon, titleHe, titleEn }) => (
+                                    <button
+                                        key={id}
+                                        type="button"
+                                        onClick={() => setChartMode(id)}
+                                        title={isHe ? titleHe : titleEn}
+                                        aria-label={isHe ? titleHe : titleEn}
+                                        className={`p-1 rounded-md transition-colors ${
+                                            chartMode === id
+                                                ? (isLight ? 'bg-indigo-600 text-white' : 'bg-indigo-500 text-white')
+                                                : (isLight ? 'text-slate-500 hover:bg-slate-100 hover:text-slate-900' : 'text-gray-400 hover:bg-white/10 hover:text-white')
+                                        }`}
+                                    >
+                                        <Icon size={13} />
+                                    </button>
+                                ))}
+                            </div>
                             <div className="h-[205px] sm:h-[225px] w-full">
-                                <Line data={chartData} options={chartOptions} />
+                                {chartMode === 'fan' && <Line data={chartData} options={chartOptions} />}
+                                {chartMode === 'byYear' && <Bar data={byYearChartData} options={byYearChartOptions} />}
+                                {chartMode === 'byDecade' && <Bar data={byDecadeChartData} options={byDecadeChartOptions} />}
                             </div>
                         </div>
 

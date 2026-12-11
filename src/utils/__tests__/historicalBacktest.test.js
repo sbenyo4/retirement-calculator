@@ -123,4 +123,12 @@ describe('historicalBacktest', () => {
         const cpi = parseFredCpiCsv('DATE,CPIAUCSL\n2024-12-01,310.0\n2025-12-01,319.3\n');
         expect(cpi.get(2025)).toBeCloseTo(3.0, 2);
     });
+
+    it('filters cohorts starting from minStartYear', () => {
+        const all = runHistoricalBacktest(BASE_INPUTS, { equityWeight: 0.8 });
+        const from1980 = runHistoricalBacktest(BASE_INPUTS, { equityWeight: 0.8, minStartYear: 1980 });
+        expect(from1980.firstStartYear).toBe(1980);
+        expect(from1980.totalCohorts).toBeLessThan(all.totalCohorts);
+        expect(from1980.cohorts.every((c) => c.startYear >= 1980)).toBe(true);
+    });
 });

@@ -312,9 +312,19 @@ export async function fetchMissingHistoricalYears({ signal, nowYear = new Date()
 }
 
 export const ALLOCATION_PRESETS = [
-    { id: '100/0', equityWeight: 1.0, labelHe: '100% מניות (S&P 500)', labelEn: '100% Stocks (S&P 500)' },
-    { id: '80/20', equityWeight: 0.8, labelHe: '80/20 מניות/אג״ח', labelEn: '80/20 Stocks/Bonds' },
-    { id: '60/40', equityWeight: 0.6, labelHe: '60/40 קלאסי (Trinity)', labelEn: '60/40 Classic (Trinity)' },
+    { id: '100/0', equityWeight: 1.0, labelHe: '100% מניות', labelEn: '100% Stocks' },
+    { id: '80/20', equityWeight: 0.8, labelHe: '80/20', labelEn: '80/20' },
+    { id: '60/40', equityWeight: 0.6, labelHe: '60/40', labelEn: '60/40' },
+];
+
+export const START_YEAR_PRESETS = [
+    { year: 1928, labelHe: '1928 (הכל)', labelEn: '1928 (All)' },
+    { year: 1950, labelHe: '1950', labelEn: '1950' },
+    { year: 1965, labelHe: '1965', labelEn: '1965' },
+    { year: 1970, labelHe: '1970', labelEn: '1970' },
+    { year: 1980, labelHe: '1980', labelEn: '1980' },
+    { year: 1990, labelHe: '1990', labelEn: '1990' },
+    { year: 2000, labelHe: '2000', labelEn: '2000' },
 ];
 
 export const NOTABLE_HISTORICAL_ERAS = [
@@ -400,6 +410,11 @@ export function runHistoricalBacktest(inputs, options = {}) {
 
     // Every historical start index that fits a full non-wrapping window (if horizon > dataset, at least 1 cohort)
     const maxStartIdx = Math.max(0, totalHistYears - windowLengthYears);
+    const requestedMinStartYear = Number.isFinite(Number(options.minStartYear))
+        ? Math.round(Number(options.minStartYear))
+        : HISTORICAL_FIRST_YEAR;
+    const minStartIdxRaw = historicalData.findIndex((row) => row.year >= requestedMinStartYear);
+    const minStartIdx = minStartIdxRaw === -1 ? maxStartIdx : Math.min(minStartIdxRaw, maxStartIdx);
     const equivRates = historicalData.map((row) =>
         computeHistoricalEquivalentRate(row, equityWeight, planInflationPct)
     );
@@ -418,7 +433,7 @@ export function runHistoricalBacktest(inputs, options = {}) {
     };
 
     const cohorts = [];
-    for (let startIdx = 0; startIdx <= maxStartIdx; startIdx++) {
+    for (let startIdx = minStartIdx; startIdx <= maxStartIdx; startIdx++) {
         const startHistYear = historicalData[startIdx].year;
         const endHistYear = historicalData[Math.min(totalHistYears - 1, startIdx + windowLengthYears - 1)].year;
 
