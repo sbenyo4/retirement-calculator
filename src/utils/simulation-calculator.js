@@ -1,13 +1,10 @@
+import { SIMULATION_TYPES } from '../constants';
 import { calculateRetirementProjection } from './calculator';
 import { MONTE_CARLO_ITERATIONS, prepareMonteCarloInputs, runMonteCarloPaths, summarizeMonteCarloResults } from './monteCarlo.js';
 
 export { MONTE_CARLO_SEED } from './monteCarlo.js';
 
-export const SIMULATION_TYPES = {
-    MONTE_CARLO: 'monte_carlo',
-    CONSERVATIVE: 'conservative',
-    OPTIMISTIC: 'optimistic'
-};
+export { SIMULATION_TYPES };
 
 const shiftRatesMap = (rates, delta, floor = -Infinity, ceiling = Infinity) => {
     if (!rates || typeof rates !== 'object') return rates;
@@ -19,7 +16,7 @@ const shiftRatesMap = (rates, delta, floor = -Infinity, ceiling = Infinity) => {
     return shifted;
 };
 
-export function calculateSimulation(inputs, type) {
+export function calculateSimulation(inputs, type, onProgress) {
     // Resolve on the original assumptions once. Each path tests that same spending
     // plan, so adverse returns can cause a shortfall rather than lower its target.
     const baseInputs = prepareMonteCarloInputs(inputs);
@@ -72,7 +69,7 @@ export function calculateSimulation(inputs, type) {
     if (type === SIMULATION_TYPES.MONTE_CARLO) {
         const iterations = MONTE_CARLO_ITERATIONS;
         // Shared engine (utils/monteCarlo.js) — same sampling as the summary success rate
-        const { baseResult, results } = runMonteCarloPaths(baseInputs, { iterations });
+        const { baseResult, results, replay } = runMonteCarloPaths(baseInputs, { iterations, onProgress });
         const stats = summarizeMonteCarloResults(results, baseResult);
 
         // Sort results by ending balance (breaking 0-balance ties by survival age) to pick the median path
@@ -80,7 +77,7 @@ export function calculateSimulation(inputs, type) {
             if (a.balanceAtEnd !== b.balanceAtEnd) return a.balanceAtEnd - b.balanceAtEnd;
             return (a.ranOutAtAge ?? Infinity) - (b.ranOutAtAge ?? Infinity);
         });
-        const median = results[Math.floor(iterations * 0.5)];
+        const median = replay(results[Math.floor(iterations * 0.5)]);
 
         // Merge median simulation results consistently: prefer all median-path metrics
         // (including drawdown, forcedLossSales, refillTax, accumulation breakdown) while

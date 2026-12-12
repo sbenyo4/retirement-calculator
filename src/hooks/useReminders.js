@@ -200,14 +200,12 @@ export function useReminders() {
         try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || '[]'); }
         catch { return []; }
     });
-    const [tick, setTick] = useState(0);
 
     useEffect(() => {
         const update = () => {
             try {
                 const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || '[]');
                 setReminders(saved);
-                setTick(t => t + 1);
             } catch {}
         };
         window.addEventListener('rc-reminders-updated', update);
@@ -243,7 +241,7 @@ export function useReminders() {
             if (isForced(globalId)) return true;
             return !loginHandledReminderIds.has(globalId);
         });
-    }, [dueNow, tick]);
+    }, [dueNow]);
 
     const pendingAlert = useMemo(() => {
         return alertDueNow[0] || null;
@@ -254,7 +252,6 @@ export function useReminders() {
         const globalId = toGlobalId(id, source);
         shownThisSession.add(globalId);
         forcedPopupUntil.delete(globalId);
-        setTick(t => t + 1);
         window.dispatchEvent(new Event('rc-reminders-updated'));
     }, []);
 

@@ -3,7 +3,7 @@
  * All user data is stored under users/{uid}/...
  */
 import { db } from '../firebase';
-import { logger } from './logger';
+import { reportFailure } from './logger';
 import {
     doc,
     getDoc,
@@ -25,9 +25,9 @@ async function dbCall(fn, context) {
         return await fn();
     } catch (err) {
         const message = `[DB:${context}] ${err?.message || err}`;
-        logger.error(message, err);
         const wrapped = new Error(message);
         wrapped.cause = err;
+        reportFailure('database', wrapped);
         throw wrapped;
     }
 }
@@ -305,11 +305,25 @@ export async function updateProfileHistoryEntry(uid, profileId, versionId, patch
     }, 'updateProfileHistoryEntry');
 }
 
-export function onProfilesSnapshot(uid, callback) {
-    return onSnapshot(profilesCollection(uid), (snap) => {
-        const profiles = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        callback(profiles);
+export function onProfilesSnapshot(uid, callback, onError) {
+    // A cache-only first snapshot can be empty even when saved profiles exist.
+    // Include metadata so an identical server snapshot still unlocks startup.
+    let ready = false;
+    const timeout = setTimeout(() => onError?.(new Error('Profile sync timed out')), 20000);
+    const unsubscribe = onSnapshot(profilesCollection(uid), { includeMetadataChanges: true }, snap => {
+        if (!ready && snap.metadata.fromCache) return;
+        if (ready && !snap.docChanges().length) return;
+        clearTimeout(timeout);
+        ready = true;
+        callback(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, error => {
+        clearTimeout(timeout);
+        onError?.(error);
     });
+    return () => {
+        clearTimeout(timeout);
+        unsubscribe();
+    };
 }
 
 export function onBudgetItemsSnapshot(uid, callback) {

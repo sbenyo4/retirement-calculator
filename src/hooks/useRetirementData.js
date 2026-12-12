@@ -5,20 +5,22 @@ import { createDefaultIncomeSources } from '../utils/pensionCalculator';
 import { useAuth } from '../contexts/AuthContext';
 import {
     getPensionSources,
-    setPensionSources,
-    getProfiles,
-    getUserSettings
+    setPensionSources
 } from '../utils/db';
 
-export function useRetirementData() {
+export function useRetirementData(startupProfile) {
     const { currentUser } = useAuth();
     const uid = currentUser?.uid;
 
     const [inputs, setInputs] = useState(() => normalizeInputs({}));
     const [inputsLoaded, setInputsLoaded] = useState(false);
+    const [pensionInputs, setPensionInputs] = useState(null);
+    const [loadFailure, setLoadFailure] = useState(null);
 
     // Only explicitly saved profiles are eligible for startup.
     useEffect(() => {
+        setLoadFailure(null);
+        setPensionInputs(null);
         setInputs(normalizeInputs({}));
         if (!uid) {
             setInputsLoaded(false);
@@ -33,11 +35,7 @@ export function useRetirementData() {
                 // Initialize empty inputs
                 let baseInputs = normalizeInputs({});
 
-                const [pensionData, settings, profiles] = await Promise.all([
-                    getPensionSources(uid),
-                    getUserSettings(uid),
-                    getProfiles(uid),
-                ]);
+                const pensionData = await getPensionSources(uid);
 
                 if (pensionData) {
                     let pensionSources = [];
@@ -69,18 +67,10 @@ export function useRetirementData() {
                     };
                 }
 
-                const lastProfileId = settings?.lastLoadedProfileId;
-                const saved = lastProfileId && profiles?.find(p => p.id === lastProfileId)?.data;
-                if (saved) {
-                    baseInputs = mergeGlobalPensionFields(normalizeInputs(saved), baseInputs);
-                }
-
-                if (cancelled) return;
-                setInputs(baseInputs);
-                setInputsLoaded(true);
+                if (!cancelled) setPensionInputs(baseInputs);
             } catch (err) {
                 console.error('Error loading retirement data from Firestore:', err);
-                if (!cancelled) setInputsLoaded(true); // unblock alerts even on error
+                if (!cancelled) setLoadFailure('pension');
             }
         }
 
@@ -89,6 +79,20 @@ export function useRetirementData() {
             cancelled = true;
         };
     }, [uid]);
+
+    // Hydrate once from the live list. Later snapshots must never replace local edits.
+    useEffect(() => {
+        if (inputsLoaded || !pensionInputs || startupProfile === undefined) return;
+        try {
+            setInputs(startupProfile?.data
+                ? mergeGlobalPensionFields(normalizeInputs(startupProfile.data), pensionInputs)
+                : pensionInputs);
+            setPensionInputs(null);
+            setInputsLoaded(true);
+        } catch {
+            setLoadFailure('profiles');
+        }
+    }, [inputsLoaded, pensionInputs, startupProfile]);
 
     /**
      * Explicitly save global pension sources and optional interest rate.
@@ -118,6 +122,6 @@ export function useRetirementData() {
     }, []);
 
     return {
-        inputs, setInputs: safeSetInputs, saveGlobalPension, inputsLoaded,
+        inputs, setInputs: safeSetInputs, saveGlobalPension, inputsLoaded, loadFailure,
     };
 }

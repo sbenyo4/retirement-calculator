@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense, startTransition } from 'react';
 import InputForm from './components/InputForm';
+import { DataQuality } from './components/DataQuality';
 // ResultsDashboard is lazy-loaded below with ModelsManager
 import { ProfileManager } from './components/ProfileManager';
 import { getAvailableModels } from './config/ai-models';
@@ -16,6 +17,7 @@ import ErrorBoundary from './components/common/ErrorBoundary';
 import CommandPalette from './components/CommandPalette';
 import { useIdleTimer } from './hooks/useIdleTimer';
 import { useScreenLockTimer } from './hooks/useScreenLockTimer';
+import { isValidAgeSequence } from './utils/ageValidation';
 import { getProjectedAgeDate } from './utils/dateUtils';
 import { mergeGlobalPensionFields } from './utils/pensionFields';
 
@@ -44,9 +46,9 @@ import { useAppSettings } from './hooks/useAppSettings';
 import { useRetirementData } from './hooks/useRetirementData';
 import { useCalculation } from './hooks/useCalculation';
 import { useDeepCompareMemo } from './hooks/useDeepCompare';
-import { projectionContext, savedProjectionInputs } from './utils/projectionInputs';
+import { projectionContext } from './utils/projectionInputs';
 import { normalizeInputs } from './utils/profileUtils';
-import { runProjectionWithGoalSeek } from './utils/calculators/goalSeek';
+import { useProfileComparison } from './hooks/useProfileComparison';
 import { WITHDRAWAL_STRATEGIES } from './constants';
 import { getUserSettings } from './utils/db';
 import { Settings, AlertTriangle, Info, X, MessageCircle, ChevronLeft, ChevronRight, Search } from 'lucide-react';
@@ -88,6 +90,7 @@ function App() {
 
 function AuthenticatedApp() {
   const { currentUser, logout } = useAuth();
+  const [attempt, setAttempt] = useState(0);
   const savedLang = (typeof localStorage !== 'undefined' && localStorage.getItem('rc_language') === 'en') ? 'en' : 'he';
   const t = React.useCallback((key) => translations[savedLang]?.[key] || translations.he[key] || key, [savedLang]);
 
@@ -97,7 +100,7 @@ function AuthenticatedApp() {
 
   return (
     <PinGate uid={currentUser.uid} t={t} onLogout={logout}>
-      <MainApp />
+      <MainApp key={currentUser.uid + ':' + attempt} onRetry={() => setAttempt(n => n + 1)} />
     </PinGate>
   );
 }
@@ -160,7 +163,7 @@ function IdleTimeoutGuard({ timeoutMinutes, onLogout, enabled, screenLocked, lan
   );
 }
 
-function MainApp() {
+function MainApp({ onRetry }) {
   const { currentUser, logout } = useAuth();
   const { theme } = useTheme();
   const [language, setLanguage] = useState(() => {
@@ -180,7 +183,7 @@ function MainApp() {
   , []);
 
   // Use Custom Hooks for Logic
-  const { settings, dispatch: dispatchSettings, SETTINGS_ACTIONS, settingsLoaded } = useAppSettings();
+  const { settings, dispatch: dispatchSettings, SETTINGS_ACTIONS, settingsLoaded, settingsLoadFailed, initialProfileId } = useAppSettings();
   const [screenLocked, setScreenLocked] = useState(false);
   const [startupDelayDone, setStartupDelayDone] = useState(false);
   const [splashRemoved, setSplashRemoved] = useState(false);
@@ -240,18 +243,22 @@ function MainApp() {
     resetIdleTimerRef.current?.();
     resetScreenLockTimer();
   }, [resetScreenLockTimer]);
-  // Custom hooks (must be called unconditionally at top level)
-  // Note: profilesLoaded is available but not currently used
-  const { profiles, saveProfile, updateProfile, renameProfile, deleteProfile, lastLoadedProfileId, markProfileAsLoaded, updateProfileInsights, getHistory, deleteHistoryEntry, updateHistoryEntry, addHistoryEntry, getHistoryLimit, setHistoryLimit, saveError } = useProfiles();
+  const {
+    profiles, profilesLoaded, profilesLoadFailed, retryProfiles, saveProfile, updateProfile,
+    renameProfile, deleteProfile, lastLoadedProfileId, markProfileAsLoaded, updateProfileInsights,
+    getHistory, deleteHistoryEntry, updateHistoryEntry, addHistoryEntry, getHistoryLimit, setHistoryLimit, saveError,
+  } = useProfiles(initialProfileId);
+  // Undefined means the initial reads are pending. Null means no saved profile was selected.
+  const startupProfile = settingsLoaded && profilesLoaded
+    ? profiles.find(profile => profile.id === initialProfileId) ?? null
+    : undefined;
+  const { inputs, setInputs, saveGlobalPension, inputsLoaded, loadFailure } = useRetirementData(startupProfile);
+  const dataReady = settingsLoaded && inputsLoaded && profilesLoaded;
   const [activeProfileId, setActiveProfileId] = useState(lastLoadedProfileId || null);
 
   useEffect(() => {
     setActiveProfileId(lastLoadedProfileId || null);
   }, [lastLoadedProfileId]);
-
-  const {
-    inputs, setInputs, saveGlobalPension, inputsLoaded,
-  } = useRetirementData();
 
   const [capeRatio, setCapeRatio] = useState(33.5);
   const [capeIsLive, setCapeIsLive] = useState(false);
@@ -270,7 +277,9 @@ function MainApp() {
   // Core calculation pipeline (projection, goal-seek, simulation)
   const {
     results,
+    displaySnapshot,
     simulationResults,
+    simulationProgress, stopSimulation, retrySimulation,
     validationError,
     simulationError,
     isCalculating,
@@ -280,7 +289,7 @@ function MainApp() {
   } = useCalculation(
     useMemo(() => ({ ...inputs, ...sharedInputs }), [inputs, sharedInputs]),
     settings,
-    { enabled: settingsLoaded && inputsLoaded }
+    { enabled: dataReady }
   );
 
   useEffect(() => {
@@ -306,8 +315,13 @@ function MainApp() {
 
   // Sync calculation results to sessionStorage so smart alerts can read them
   useEffect(() => {
-    if (!results) return;
     try {
+      if (!results) {
+        setTriggeredSmartAlerts([]);
+        sessionStorage.removeItem('rc-calc-summary');
+        window.dispatchEvent(new Event('rc-calc-updated'));
+        return;
+      }
       const inp = memoizedDebouncedInputs || {};
       const currentAge = parseFloat(inp.currentAge) || null;
       const retirementStartAge = parseFloat(inp.retirementStartAge) || null;
@@ -345,10 +359,10 @@ function MainApp() {
     } catch {}
   }, [results, memoizedDebouncedInputs]);
 
-  const [aiResults, setAiResults] = useState(null);
+  const [aiResponse, setAiResponse] = useState(null);
+  const aiResults = results && aiResponse?.projection === results ? aiResponse.value : null;
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState(null);
-  const [aiInputsChanged, setAiInputsChanged] = useState(true);
   const [selectedProfileIds, setSelectedProfileIds] = useState([]);
 
   // Sensitivity analysis state (for mathematical mode)
@@ -511,10 +525,13 @@ function MainApp() {
     setAiError(null);
   }, [settings.calculationMode]);
 
-  // Mark inputs as changed when they change
+  // An AI response belongs to one projection and provider only.
   useEffect(() => {
-    setAiInputsChanged(true);
-  }, [inputs, settings.aiProvider, settings.aiModel, settings.apiKeyOverride]);
+    setAiResponse(null);
+    setAiError(null);
+    setAiLoading(false);
+    return () => { aiAbortRef.current?.abort(); };
+  }, [results, settings.aiProvider, settings.aiModel, settings.apiKeyOverride]);
 
   // Handle navigation from reminders to items
   useEffect(() => {
@@ -826,45 +843,13 @@ function MainApp() {
   }, [alerts, triggeredSmartAlerts, updateAlertArrows]);
   // ────────────────────────────────────────────────────────────────────────
 
-  // Stable reference for selected profiles' calculation data (avoids recalculation on rename)
-  const selectedProfilesData = useDeepCompareMemo(
-    selectedProfileIds.map(id => {
-      const p = profiles.find(pr => pr.id === id);
-      return p ? { id: p.id, data: p.data } : null;
-    }).filter(Boolean)
+  const profileResults = useProfileComparison(
+    settings.calculationMode === 'compare', selectedProfileIds, profiles, sharedInputs
   );
-
-  // Renames and edits to the active plan do not change saved plan projections.
-  const profileProjectionsById = useMemo(() => {
-    const map = new Map();
-    if (settings.calculationMode !== 'compare') return map;
-    for (const { id, data } of selectedProfilesData) {
-      if (!data) continue;
-      try {
-        const plan = savedProjectionInputs(data, sharedInputs);
-        const { projection } = runProjectionWithGoalSeek(plan);
-        map.set(id, { inputs: plan, results: projection });
-      } catch {
-        map.set(id, { results: null });
-      }
-    }
-    return map;
-  }, [settings.calculationMode, selectedProfilesData, sharedInputs]);
-
-  const profileResults = useMemo(() => {
-    if (settings.calculationMode !== 'compare') return [];
-    return selectedProfileIds.map(id => {
-      const profile = profiles.find(p => p.id === id);
-      return {
-        id,
-        name: profile?.name || id,
-        ...(profileProjectionsById.get(id) ?? { results: null }),
-      };
-    });
-  }, [settings.calculationMode, selectedProfileIds, profiles, profileProjectionsById]);
 
   // Manual AI Calculation Handler
   const handleAiCalculate = useCallback(async () => {
+    if (!results) return;
     // Check rate limit BEFORE calling API
     const limitCheck = checkRateLimit();
     if (!limitCheck.allowed) {
@@ -881,14 +866,14 @@ function MainApp() {
     setAiError(null);
     try {
       const { calculateRetirementWithAI } = await import('./utils/ai-calculator');
+      if (controller.signal.aborted) return;
       const result = await calculateRetirementWithAI(inputs, settings.aiProvider, settings.aiModel, settings.apiKeyOverride, results, t, { signal: controller.signal });
       if (controller.signal.aborted) return;
 
       // Record successful call
       recordCall(settings.aiProvider, settings.aiModel);
 
-      setAiResults(result);
-      setAiInputsChanged(false);
+      setAiResponse({ projection: results, value: result });
     } catch (error) {
       if (error.name === 'AbortError' || controller.signal.aborted) return;
       console.error("AI Error:", error);
@@ -902,27 +887,13 @@ function MainApp() {
     }
   }, [checkRateLimit, formatLimitMessage, inputs, settings.aiProvider, settings.aiModel, settings.apiKeyOverride, results, recordCall, t]);
 
-  useEffect(() => {
-    return () => {
-      aiAbortRef.current?.abort();
-    };
-  }, []);
-
   const toggleLanguage = () => {
     setLanguage(prev => prev === 'en' ? 'he' : 'en');
   };
 
-  const startupCurrentAge = parseFloat(inputs.currentAge);
-  const startupRetirementStartAge = parseFloat(inputs.retirementStartAge);
-  const startupRetirementEndAge = parseFloat(inputs.retirementEndAge);
-  const hasCalculableStartupInputs =
-    Number.isFinite(startupCurrentAge) && startupCurrentAge >= 0 && startupCurrentAge <= 120 &&
-    Number.isFinite(startupRetirementStartAge) && startupRetirementStartAge >= 0 && startupRetirementStartAge <= 120 &&
-    Number.isFinite(startupRetirementEndAge) && startupRetirementEndAge >= 0 && startupRetirementEndAge <= 120 &&
-    startupRetirementStartAge > startupCurrentAge &&
-    startupRetirementEndAge > startupRetirementStartAge;
+  const hasCalculableStartupInputs = isValidAgeSequence(inputs);
   const startupCalculationReady = !hasCalculableStartupInputs || (!isCalculating && (Boolean(results) || Boolean(validationError)));
-  const isAppReady = settingsLoaded && inputsLoaded && startupDelayDone && (hasCompletedInitialLoad || startupCalculationReady);
+  const isAppReady = dataReady && startupDelayDone && (hasCompletedInitialLoad || startupCalculationReady);
 
   // Set hasCompletedInitialLoad to true once the app becomes ready for the first time
   React.useEffect(() => {
@@ -960,8 +931,35 @@ function MainApp() {
     }
   }, [isAppReady, splashRemoved]);
 
+  if (!dataReady) {
+    const failure = loadFailure || (settingsLoadFailed ? 'settings' : profilesLoadFailed ? 'profiles' : null);
+    if (!failure) return <div className="fixed inset-0"><StartupSplash t={t} language={language} theme={theme} /></div>;
+    const reason = {
+      pension: ['טעינת נתוני הפנסיה נכשלה', 'Could not load pension data'],
+      settings: ['טעינת ההגדרות נכשלה', 'Could not load settings'],
+      profiles: ['טעינת הפרופילים נכשלה', 'Could not load profiles'],
+      data: ['טעינת הנתונים נכשלה', 'Could not load your data'],
+    }[failure];
+    return (
+      <main dir={translations[language].dir} className="min-h-screen grid place-items-center p-6 bg-slate-950 text-white">
+        <div role="alert" className="max-w-sm text-center space-y-4">
+          <h1 className="text-xl font-bold">{reason[language === 'he' ? 0 : 1]}</h1>
+          <p>{language === 'he' ? 'כדי למנוע דריסה של נתונים שמורים, המחשבון ייפתח רק לאחר טעינה מלאה.' : 'To protect your saved data, the calculator will open once loading succeeds.'}</p>
+          <button className="rounded-lg px-5 py-2 bg-blue-600 hover:bg-blue-500" onClick={onRetry}>{language === 'he' ? 'ניסיון חוזר' : 'Retry'}</button>
+          <button className="block mx-auto underline" onClick={logout}>{language === 'he' ? 'התנתקות' : 'Sign out'}</button>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <div className={`min-h-screen ${theme === 'light' ? 'bg-slate-100 text-slate-900' : 'bg-gradient-to-br from-gray-900 to-blue-900 text-slate-100'} p-2 md:p-4 pb-[18px]`} dir={translations[language].dir}>
+      {profilesLoadFailed && (
+        <div role="alert" className="text-center rounded-lg bg-amber-100 text-amber-950 p-3">
+          {language === 'he' ? 'סנכרון הפרופילים הופסק. ייתכן שהרשימה אינה עדכנית.' : 'Profile sync stopped. The list may be outdated.'}
+          <button className="ms-3 underline" onClick={retryProfiles}>{language === 'he' ? 'חידוש הסנכרון' : 'Reconnect'}</button>
+        </div>
+      )}
       <div className="max-w-7xl mx-auto">
         <header className="flex flex-col md:flex-row justify-between items-center gap-4">
           <div>
@@ -1050,7 +1048,7 @@ function MainApp() {
                 </button>
               </div>
             ))}
-            {settingsLoaded && triggeredSmartAlerts.map(alert => (
+            {results && triggeredSmartAlerts.map(alert => (
               <div
                 key={`smart-${alert.id}`}
                 className={`shrink-0 flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border font-medium ${
@@ -1096,6 +1094,7 @@ function MainApp() {
               onActiveProfileChange={setActiveProfileId}
               lastLoadedProfileId={lastLoadedProfileId}
             />
+            <DataQuality inputs={inputs} language={language} t={t} />
             <div className={`my-1 border-t flex-shrink-0 ${theme === 'light' ? 'border-slate-200' : 'border-white/10'}`}></div>
             <div className="flex-1 flex flex-col min-h-0">
             <InputForm
@@ -1136,8 +1135,8 @@ function MainApp() {
               aiModelsOverride={settings.aiModelsOverride}
               simulationType={settings.simulationType}
               setSimulationType={(type) => dispatchSettings({ type: SETTINGS_ACTIONS.SET_SIMULATION_TYPE, payload: type })}
-              onAiCalculate={handleAiCalculate}
-              aiInputsChanged={aiInputsChanged}
+              onAiCalculate={results ? handleAiCalculate : undefined}
+              aiInputsChanged={!aiResults}
               aiLoading={aiLoading}
 
               // Sensitivity analysis props
@@ -1171,6 +1170,23 @@ function MainApp() {
                   </div>
                 </div>
               )}
+              {simulationProgress != null && (
+                <div role="status" className="flex items-center justify-center gap-3 py-2 text-sm">
+                  {simulationProgress === 'cancelled' ? (
+                    <>
+                      {language === 'he' ? 'הסימולציה בוטלה' : 'Simulation cancelled'}
+                      <button className="underline" onClick={retrySimulation}>{language === 'he' ? 'הרצה מחדש' : 'Run again'}</button>
+                    </>
+                  ) : (
+                    <>
+                      <span>{language === 'he' ? 'סימולציית מונטה קרלו' : 'Monte Carlo simulation'}</span>
+                      <progress className="w-24" value={simulationProgress} max={100} />
+                      <span dir="ltr">{simulationProgress}%</span>
+                      <button className="underline" onClick={stopSimulation}>{language === 'he' ? 'ביטול' : 'Cancel'}</button>
+                    </>
+                  )}
+                </div>
+              )}
               {simulationError && (
                 <div className={`border rounded-xl p-4 mb-4 ${theme === 'light' ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-yellow-900/50 border-yellow-500 text-white'}`}>
                   <h3 className="text-lg font-bold mb-2 flex items-center justify-between gap-2">
@@ -1185,12 +1201,19 @@ function MainApp() {
                   </div>
                 </div>
               )}
-              {results && settings.calculationMode === 'planning' && (
+              {isCalculating && (
+                <div role="status" className="flex justify-center items-center gap-3 py-12">
+                  <span className="animate-spin rounded-full h-5 w-5 border-2 border-blue-400 border-t-transparent" />
+                  {language === 'he' ? 'מחשב מחדש…' : 'Recalculating…'}
+                </div>
+              )}
+              <React.Activity mode={isCalculating ? 'hidden' : 'visible'}>
+              {displaySnapshot?.projection && settings.calculationMode === 'planning' && (
                 <div className={`border rounded-2xl shadow-xl overflow-hidden lg:flex-1 lg:min-h-0 ${theme === 'light' ? 'bg-white border-slate-200 text-slate-900' : 'bg-white/10 backdrop-blur-md border-white/20'}`} style={{height:'100%'}}>
                   <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-400"></div></div>}>
                     <RetirementChecklist
-                      inputs={memoizedDebouncedInputs}
-                      results={results}
+                      inputs={displaySnapshot.inputs}
+                      results={displaySnapshot.projection}
                       t={t}
                       language={language}
                       aiProvider={settings.aiProvider}
@@ -1200,11 +1223,11 @@ function MainApp() {
                   </Suspense>
                 </div>
               )}
-              {results && settings.calculationMode !== 'planning' && (
+              {displaySnapshot?.projection && settings.calculationMode !== 'planning' && (
                 <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-400"></div></div>}>
                   <ResultsDashboard
-                    results={results}
-                    inputs={memoizedDebouncedInputs}
+                    results={displaySnapshot.projection}
+                    inputs={displaySnapshot.inputs}
                     setInputs={setInputs}
                     t={t}
                     language={language}
@@ -1252,6 +1275,7 @@ function MainApp() {
                   />
                 </Suspense>
               )}
+              </React.Activity>
             </ErrorBoundary>
           </div>
         </div>

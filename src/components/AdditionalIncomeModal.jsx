@@ -4,6 +4,7 @@ import { X, Plus, Trash2, TrendingUp, ToggleLeft, ToggleRight, Zap } from 'lucid
 import { useTheme } from '../contexts/ThemeContext';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useDraggable } from '../hooks/useDraggable';
+import { useDeepCompareMemo } from '../hooks/useDeepCompare';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { getProjectedYear } from '../utils/dateUtils';
 
@@ -83,26 +84,22 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
 
     const canSave = allEntriesValid && hasChanges;
 
-    // Stable fingerprint of inputs excluding additionalYearlyIncome — changes to that field
-    // come from our own real-time sync and don't affect the baseline calculation.
-    const inputsFingerprint = useMemo(() => {
-        if (!isOpen) return '';
-        const { additionalYearlyIncome: _, ...rest } = inputs;
-        return JSON.stringify(rest);
-    }, [isOpen, inputs]);
+    // Ignore our own live updates when computing the baseline.
+    const { additionalYearlyIncome: _income, ...otherInputs } = inputs;
+    const baselineInputs = useDeepCompareMemo(otherInputs);
 
     // Compute isolated impact per entry: run with only that entry vs. baseline (no entries)
     const balanceImpacts = useMemo(() => {
         if (!isOpen || entries.length === 0) return {};
         try {
-            const base = calculateRetirementProjection({ ...inputs, additionalYearlyIncome: [] });
+            const base = calculateRetirementProjection({ ...baselineInputs, additionalYearlyIncome: [] });
             const baseBalance = base.balanceAtEnd ?? 0;
             const impacts = {};
             entries.forEach(entry => {
                 if (!entry.startYear || !(parseFloat(entry.monthlyAmount) > 0)) return;
                 try {
                     const res = calculateRetirementProjection({
-                        ...inputs,
+                        ...baselineInputs,
                         additionalYearlyIncome: [{
                             ...entry,
                             enabled: true,
@@ -116,7 +113,7 @@ export function AdditionalIncomeModal({ isOpen, onClose, inputs, setInputs, t, l
             });
             return impacts;
         } catch { return {}; }
-    }, [isOpen, entries, inputsFingerprint]);
+    }, [isOpen, entries, baselineInputs]);
 
     if (!isOpen) return null;
 

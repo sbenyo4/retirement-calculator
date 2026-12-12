@@ -2,6 +2,12 @@
  * Application constants for the retirement calculator
  */
 
+export const SIMULATION_TYPES = {
+    MONTE_CARLO: 'monte_carlo',
+    CONSERVATIVE: 'conservative',
+    OPTIMISTIC: 'optimistic'
+};
+
 /**
  * Default input values for new profiles/users
  */

@@ -7,7 +7,6 @@ vi.mock('../contexts/AuthContext', () => ({
 }));
 
 vi.mock('../utils/db', () => ({
-    getProfiles: vi.fn(),
     getCurrentSessionData: vi.fn(),
     getProfileDraft: vi.fn(),
     setCurrentSession: vi.fn(),
@@ -15,15 +14,12 @@ vi.mock('../utils/db', () => ({
     saveProfile: vi.fn(),
     getPensionSources: vi.fn(),
     setPensionSources: vi.fn(),
-    getUserSettings: vi.fn(),
 }));
 
 import {
-    getProfiles,
     getCurrentSessionData,
     getProfileDraft,
     getPensionSources,
-    getUserSettings,
     setCurrentSession,
     updateProfile,
     saveProfile,
@@ -43,13 +39,12 @@ describe('useRetirementData', () => {
         ['no selection', null, 4000],
         ['deleted profile', 'missing', 4000],
     ])('ignores old drafts and discards unsaved edits on reopen with %s', async (_, id, expected) => {
-        getUserSettings.mockResolvedValue({ lastLoadedProfileId: id });
-        getProfiles.mockResolvedValue([{ id: 'p1', data: { monthlyNetIncomeDesired: 20000 } }]);
+        const profile = id === 'p1' ? { id, data: { monthlyNetIncomeDesired: 20000 } } : null;
         const inputs = { monthlyNetIncomeDesired: 24000 };
         getCurrentSessionData.mockResolvedValue({ inputs });
         getProfileDraft.mockResolvedValue({ profileId: id, inputs, updatedAt: Date.now() });
 
-        const first = renderHook(() => useRetirementData());
+        const first = renderHook(() => useRetirementData(profile));
         await waitFor(() => expect(first.result.current.inputsLoaded).toBe(true));
         expect(first.result.current.inputs.monthlyNetIncomeDesired).toBe(expected);
         vi.useFakeTimers();
@@ -59,7 +54,7 @@ describe('useRetirementData', () => {
         first.unmount();
         vi.useRealTimers();
 
-        const reopened = renderHook(() => useRetirementData());
+        const reopened = renderHook(() => useRetirementData(profile));
         await waitFor(() => expect(reopened.result.current.inputsLoaded).toBe(true));
         expect(reopened.result.current.inputs.monthlyNetIncomeDesired).toBe(expected);
         expect(getCurrentSessionData).not.toHaveBeenCalled();
@@ -71,8 +66,8 @@ describe('useRetirementData', () => {
     });
 
     it('propagates a failed pension write and allows a manual retry', async () => {
-        getProfiles.mockResolvedValue([]);
-        const { result } = renderHook(() => useRetirementData());
+        const profile = null;
+        const { result } = renderHook(() => useRetirementData(profile));
         await waitFor(() => expect(result.current.inputsLoaded).toBe(true));
         setPensionSources.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined);
         const save = () => result.current.saveGlobalPension([], 4, null, null, { officialRetirementAge: 67 });
@@ -88,10 +83,7 @@ describe('useRetirementData', () => {
         const form161d = { pastExemptSeverance: 100000, commutationAmount: 200000, commutationSource: 'pension' };
         const maslekaSummary = { total: { currentBalance: 500000 } };
 
-        getUserSettings.mockResolvedValue({ lastLoadedProfileId: 'p1' });
-        getProfiles.mockResolvedValue([
-            { id: 'p1', data: { currentAge: 50, retirementStartAge: 65, monthlyNetIncomeDesired: 20000 } }
-        ]);
+        const profile = { id: 'p1', data: { currentAge: 50, retirementStartAge: 65, monthlyNetIncomeDesired: 20000 } };
         getPensionSources.mockResolvedValue({
             sources: [{ id: 's1', type: 'pension', amount: 8000 }],
             interestRate: 4.5,
@@ -101,7 +93,7 @@ describe('useRetirementData', () => {
             maslekaSummary,
         });
 
-        const { result } = renderHook(() => useRetirementData());
+        const { result } = renderHook(() => useRetirementData(profile));
 
         await waitFor(() => {
             expect(result.current.inputsLoaded).toBe(true);

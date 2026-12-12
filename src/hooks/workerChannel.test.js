@@ -24,6 +24,22 @@ afterEach(() => vi.unstubAllGlobals());
 const make = () => createWorkerChannel(() => new FakeWorker());
 
 describe('createWorkerChannel', () => {
+    it('keeps a job pending across progress events and ignores progress after cancellation', () => {
+        const channel = make();
+        const done = vi.fn();
+        const progress = vi.fn();
+        channel.run({ type: 'simulation' }, done, vi.fn(), progress);
+        const worker = FakeWorker.instances[0];
+        const { requestId } = worker.posted[0];
+        worker.reply({ requestId, progress: 10 });
+        expect(progress).toHaveBeenCalledWith(10);
+        expect(done).not.toHaveBeenCalled();
+        channel.cancel();
+        worker.reply({ requestId, progress: 50 });
+        expect(progress).toHaveBeenCalledOnce();
+        expect(worker.terminated).toBe(true);
+    });
+
     it('delivers the result of the job it posted', () => {
         const channel = make();
         const onResult = vi.fn();

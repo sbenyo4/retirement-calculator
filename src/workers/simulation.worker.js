@@ -1,3 +1,4 @@
+import { compareProjections } from '../utils/compareProjections';
 import { calculateSimulation } from '../utils/simulation-calculator';
 import { runProjectionWithGoalSeek } from '../utils/calculators/goalSeek';
 import { runSafeBucketMonteCarlo } from '../utils/safeBucketRecommendation';
@@ -9,12 +10,16 @@ self.onmessage = function (e) {
         let result;
         if (type === 'projection') {
             result = runProjectionWithGoalSeek(inputs, { includeMonthlyBreakEven: true });
+        } else if (type === 'compare') {
+            result = compareProjections(payload);
         } else if (type === 'safeBucketMC') {
             result = runSafeBucketMonteCarlo(payload);
         } else if (type === 'summaryAnalytics') {
             result = computeSummaryAnalytics(payload.inputs, payload.results);
         } else {
-            result = calculateSimulation(inputs, simulationType);
+            result = calculateSimulation(inputs, simulationType, progress => {
+                self.postMessage({ requestId, type, progress });
+            });
         }
         self.postMessage({ requestId, type, result, error: null });
     } catch (error) {

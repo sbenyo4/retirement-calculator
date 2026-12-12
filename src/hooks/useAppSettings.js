@@ -1,5 +1,5 @@
 import { useReducer, useEffect, useRef, useState, useCallback } from 'react';
-import { SIMULATION_TYPES } from '../utils/simulation-calculator';
+import { SIMULATION_TYPES } from '../constants';
 import { useAuth } from '../contexts/AuthContext';
 import { getUserSettings, setUserSettings } from '../utils/db';
 
@@ -159,7 +159,9 @@ export function useAppSettings() {
     const [settings, rawDispatch] = useReducer(settingsReducer, null, getDefaultSettings);
     const hasUserMutatedRef = useRef(false);
     const loadedRef = useRef(false);
+    const [initialProfileId, setInitialProfileId] = useState(null);
     const [settingsLoaded, setSettingsLoaded] = useState(false);
+    const [settingsLoadFailed, setSettingsLoadFailed] = useState(false);
 
     // Track explicit user mutations so the first setting edit is never dropped even if
     // LOAD_FROM_DB hydrated partial/default settings identical to reducer initial state.
@@ -172,6 +174,7 @@ export function useAppSettings() {
 
     // Load settings from Firestore on mount
     useEffect(() => {
+        setSettingsLoadFailed(false);
         if (!uid) {
             loadedRef.current = false;
             hasUserMutatedRef.current = false;
@@ -186,6 +189,7 @@ export function useAppSettings() {
 
         getUserSettings(uid).then(dbSettings => {
             if (cancelled) return;
+            setInitialProfileId(dbSettings?.lastLoadedProfileId ?? null);
             if (dbSettings) {
                 rawDispatch({ type: SETTINGS_ACTIONS.LOAD_FROM_DB, payload: dbSettings });
             } else {
@@ -197,8 +201,7 @@ export function useAppSettings() {
         }).catch(err => {
             if (cancelled) return;
             console.error('Error loading settings from Firestore:', err);
-            loadedRef.current = true;
-            setSettingsLoaded(true);
+            setSettingsLoadFailed(true);
         });
 
         return () => { cancelled = true; };
@@ -255,5 +258,5 @@ export function useAppSettings() {
         uid,
     ]);
 
-    return { settings, dispatch, SETTINGS_ACTIONS, settingsLoaded };
+    return { settings, dispatch, SETTINGS_ACTIONS, settingsLoaded, settingsLoadFailed, initialProfileId };
 }

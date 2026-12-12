@@ -1820,40 +1820,11 @@ Gap vs target and what can be optimized.`;
         <>
         <div className="space-y-3" dir={isHe ? 'rtl' : 'ltr'}>
 
-            {/* ── Retirement mode banner ── */}
-            {false && showRetirementMode && suggestedRetirementAdj && (() => {
-                const totalDelta = (suggestedRetirementAdj.additions || []).reduce((s, a) => s + (a.monthlyAmount || 0), 0)
-                    + (suggestedRetirementAdj.increases || []).reduce((s, inc) => s + (inc.increaseAmount || 0), 0);
-                return (
-                    <div className={`flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-xs font-medium border mb-1 ${isLight ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-amber-500/10 border-amber-500/40 text-amber-300'}`} dir={isHe ? 'rtl' : 'ltr'}>
-                        <span className="flex items-center gap-1.5">
-                            <span>🔮</span>
-                            <span>{isHe ? 'תצוגת תקציב פרישה' : 'Retirement budget view'}</span>
-                        </span>
-                        <span dir="ltr" className="font-bold">
-                            {isHe ? 'תוספת צפויה:' : 'Expected addition:'} +{currency}{Math.round(totalDelta).toLocaleString()}{isHe ? '/חודש' : '/mo'}
-                        </span>
-                    </div>
-                );
-            })()}
-
             {/* ── Summary banner — sticky ── */}
             <div className={`sticky top-0 z-20 rounded-xl p-3 border backdrop-blur-md ${isLight ? 'bg-white border-slate-200' : 'bg-white/10 border-white/20'}`}>
                 {/* Year navigation — integrated into summary header */}
                 <div className={`relative flex items-center pt-1 pb-3 mb-2 border-b ${isLight ? 'border-slate-100' : 'border-white/10'}`} dir="ltr">
                     {/* Left arrow: decrease in LTR, increase in Hebrew — wraps around */}
-                    {false && retirementModeLabel && (
-                        <span
-                            title={isHe ? 'תצוגת תקציב פרישה' : 'Retirement budget view'}
-                            className={`absolute top-[calc(50%-4px)] -translate-y-1/2 min-w-0 max-w-[16rem] truncate text-[10px] px-1.5 rounded-full border leading-none tracking-wide py-0.5 ${isHe ? 'left-12' : 'right-12'} ${showRetirementMode
-                                ? (isLight ? 'bg-amber-50 text-amber-700 border-amber-300' : 'bg-amber-500/10 text-amber-300 border-amber-500/40')
-                                : (isLight ? 'bg-slate-50 text-slate-400 border-slate-200' : 'bg-white/5 text-gray-500 border-white/20')}`}
-                            dir={isHe ? 'rtl' : 'ltr'}
-                        >
-                            <span className="align-middle">🔮</span>
-                            <span className="align-middle ms-1">{retirementModeLabel}</span>
-                        </span>
-                    )}
                     <button
                         onClick={() => setSelectedYear(y => isHe
                             ? (y >= retirementEndYear ? currentYear : y + 1)
@@ -1869,18 +1840,6 @@ Gap vs target and what can be optimized.`;
                             <span className={`text-xl font-bold leading-none tabular-nums ${selectedYear === currentYear ? (isLight ? 'text-slate-700' : 'text-gray-200') : (isLight ? 'text-indigo-700' : 'text-indigo-300')}`}>
                                 {selectedYear}
                             </span>
-                            {false && retirementModeLabel && (
-                                <span
-                                    title={isHe ? 'תצוגת תקציב פרישה' : 'Retirement budget view'}
-                                    className={`text-[10px] px-1.5 rounded-full border leading-none tracking-wide py-0.5 ${showRetirementMode
-                                        ? (isLight ? 'bg-amber-50 text-amber-700 border-amber-300' : 'bg-amber-500/10 text-amber-300 border-amber-500/40')
-                                        : (isLight ? 'bg-slate-50 text-slate-400 border-slate-200' : 'bg-white/5 text-gray-500 border-white/20')}`}
-                                    dir={isHe ? 'rtl' : 'ltr'}
-                                >
-                                    <span className="align-middle">🔮</span>
-                                    <span className="align-middle ms-1">{retirementModeLabel}</span>
-                                </span>
-                            )}
                             {(() => {
                                 const st = copiedStateByYear[selectedYear];
                                 const hasEdits = Object.keys(yearAmounts[selectedYear] || {}).length > 0;

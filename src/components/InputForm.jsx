@@ -3,10 +3,10 @@ import { createPortal } from 'react-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { useDraggable } from '../hooks/useDraggable';
 import { getAvailableProviders, getAvailableModels } from '../config/ai-models';
+import { ageIssues, MAX_AGE } from '../utils/ageValidation';
 import { calculateAgeFromDate, getProjectedYear as getProjectedYearUtil } from '../utils/dateUtils';
 import { generateBalancedVariableRates, computeAverageRate } from '../utils/variableRatesUtils';
-import { SIMULATION_TYPES } from '../utils/simulation-calculator';
-import { WITHDRAWAL_STRATEGIES } from '../constants';
+import { SIMULATION_TYPES, WITHDRAWAL_STRATEGIES } from '../constants';
 import { Calculator, Sparkles, Split, Dices, Cpu, Server, Bot, Eye, Settings, X, Check, Calendar, TrendingUp, TrendingDown, Coins, BarChart3, Landmark, PiggyBank, Wallet, Activity, Layers, ShieldCheck, Gem, Target, ClipboardList, PlusCircle, Clock, SlidersHorizontal, Undo2, History } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
 import { LocalizedDateInput } from './common/LocalizedDateInput';
@@ -182,25 +182,9 @@ export default function InputForm({
         return currencyFormatter.format(value);
     }, [currencyFormatter]);
 
-    // Validation errors
-    const validationErrors = useMemo(() => {
-        const errors = {};
-        const currentAge = parseFloat(inputs.currentAge);
-        const retirementStart = parseFloat(inputs.retirementStartAge);
-        const retirementEnd = parseFloat(inputs.retirementEndAge);
-
-        if (!isNaN(currentAge) && !isNaN(retirementStart) && retirementStart < currentAge) {
-            errors.retirementStartAge = t ? t('validationRetirementStartGreater') : 'Must be greater than or equal to current age';
-        }
-        if (!isNaN(retirementStart) && !isNaN(retirementEnd) && retirementEnd <= retirementStart) {
-            errors.retirementEndAge = t ? t('validationRetirementEndGreater') : 'Must be greater than start age';
-        }
-        if (!isNaN(currentAge) && (currentAge < 0 || currentAge > 120)) {
-            errors.currentAge = t ? t('invalidAge') : 'Invalid age';
-        }
-
-        return errors;
-    }, [inputs.currentAge, inputs.retirementStartAge, inputs.retirementEndAge, t]);
+    const validationErrors = Object.fromEntries(
+        Object.entries(ageIssues(inputs)).map(([field, key]) => [field, t(key)])
+    );
 
     const handleChange = (e) => {
         const { name, value } = e.target;
@@ -210,8 +194,8 @@ export default function InputForm({
             let finalValue = value;
             if ((name === 'currentAge' || name === 'retirementStartAge' || name === 'retirementEndAge') && value !== '') {
                 const numValue = parseFloat(value);
-                if (numValue > 120) {
-                    finalValue = '120';
+                if (numValue > MAX_AGE) {
+                    finalValue = String(MAX_AGE);
                 }
             }
 
@@ -424,7 +408,7 @@ export default function InputForm({
                                         disabled={!aiProvider}
                                         className="flex-1 min-w-0"
                                     />
-                                    <button onClick={onAiCalculate} disabled={aiLoading} className={`p-1 rounded transition-all ${aiInputsChanged ? 'bg-purple-600 text-white' : (isLight ? 'bg-gray-100 text-green-600' : 'bg-white/5 text-green-400')}`} title={t('generate')}>
+                                    <button onClick={onAiCalculate} disabled={aiLoading || !onAiCalculate} className={`p-1 rounded transition-all ${aiInputsChanged ? 'bg-purple-600 text-white' : (isLight ? 'bg-gray-100 text-green-600' : 'bg-white/5 text-green-400')}`} title={t('generate')}>
                                         {aiLoading ? <div className={`w-2 h-2 border-2 ${isLight ? 'border-gray-300 border-t-blue-600' : 'border-white/30 border-t-white'} rounded-full animate-spin`} /> : <Sparkles size={10} />}
                                     </button>
                                 </div>
@@ -553,7 +537,7 @@ export default function InputForm({
                             {/* Compact Calculate Button/Icon */}
                             <button
                                 onClick={onAiCalculate}
-                                disabled={aiLoading}
+                                disabled={aiLoading || !onAiCalculate}
                                 className={`p-1 rounded-lg transition-all flex items-center justify-center self-end ${aiInputsChanged
                                     ? 'bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white shadow-lg'
                                     : (isLight ? 'bg-gray-100 text-green-600 hover:bg-gray-200' : 'bg-white/5 text-green-400 hover:bg-white/10')

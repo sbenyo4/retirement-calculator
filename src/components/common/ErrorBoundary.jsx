@@ -1,6 +1,7 @@
 
 import React, { Component } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { reportFailure } from '../../utils/logger';
 
 // Detects Vite/webpack chunk load failures (stale module hash after dev server restart)
 function isChunkLoadError(error) {
@@ -26,7 +27,7 @@ class ErrorBoundary extends Component {
 
     componentDidCatch(error, errorInfo) {
         this.setState({ error, errorInfo });
-        console.error('ErrorBoundary caught:', error, errorInfo);
+        reportFailure(isChunkLoadError(error) ? 'chunk' : 'render', error);
     }
 
     render() {
@@ -49,11 +50,11 @@ class ErrorBoundary extends Component {
                     <p className={`mb-4 text-sm font-medium leading-relaxed ${isLight ? 'text-red-800' : 'text-red-200/80'}`}>
                         {isChunkError
                             ? (t ? t('chunkLoadError') : 'גרסה חדשה של האפליקציה זמינה — יש לרענן את הדף')
-                            : (this.state.error?.message || (t ? t('unknownError') : 'שגיאה לא ידועה'))
+                            : ((import.meta.env.DEV && this.state.error?.message) || (t ? t('unknownError') : 'שגיאה לא ידועה'))
                         }
                     </p>
 
-                    {!isChunkError && (
+                    {import.meta.env.DEV && !isChunkError && (
                         <div className="relative group mb-6">
                             <div className={`absolute -top-2 -end-2 px-2 py-0.5 text-[10px] rounded border z-10 ${isLight ? 'bg-slate-200 text-slate-600 border-slate-300' : 'bg-gray-800 text-gray-400 border-gray-700'}`}>
                                 Stack Trace

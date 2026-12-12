@@ -4,17 +4,7 @@ import { deepEqual, useDeepCompareMemo } from './useDeepCompare';
 import { useSimulationWorker } from './useSimulationWorker';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
 
-const isValidAgeSequence = (inp) => {
-    const age = parseFloat(inp.currentAge);
-    const retirementStart = parseFloat(inp.retirementStartAge);
-    const retirementEnd = parseFloat(inp.retirementEndAge);
-    return (
-        !isNaN(age) && age >= 0 && age <= 120 &&
-        !isNaN(retirementStart) && retirementStart >= 0 && retirementStart <= 120 &&
-        !isNaN(retirementEnd) && retirementEnd >= 0 && retirementEnd <= 120 &&
-        retirementStart >= age && retirementEnd > retirementStart
-    );
-};
+import { isValidAgeSequence } from '../utils/ageValidation';
 
 /**
  * Encapsulates the core calculation pipeline: debouncing, projection,
@@ -24,20 +14,18 @@ const isValidAgeSequence = (inp) => {
  * Simulation (Monte Carlo / conservative / optimistic) also runs off-thread.
  */
 export function useCalculation(inputs, settings, { enabled = true } = {}) {
-    const [results, setResults] = useState(null);
+    const [completed, setCompleted] = useState(null);
     const [simulation, setSimulation] = useState(null);
-    const [validationError, setValidationError] = useState(null);
     const [simulationError, setSimulationError] = useState(null);
-    const [isCalculating, setIsCalculating] = useState(false);
-    const [goalSeekWithdrawal, setGoalSeekWithdrawal] = useState(null);
-
+    const [progress, setProgress] = useState(null);
+    const [simulationAttempt, setSimulationAttempt] = useState(0);
     // Refs for simulation change detection
     const lastSimulation = useRef(null);
     // Generation counters: incremented on each effect run so stale async results are discarded.
     const projGenerationRef = useRef(0);
     const simGenerationRef = useRef(0);
 
-    const { runSimulation, runProjection } = useSimulationWorker();
+    const { runSimulation, runProjection, cancelSimulation } = useSimulationWorker();
     const { calculationMode, simulationType } = settings;
 
     // Debounce inputs for heavy calculations (300ms delay).
@@ -48,46 +36,36 @@ export function useCalculation(inputs, settings, { enabled = true } = {}) {
     // Use deep comparison memo for efficient change detection (replaces JSON.stringify)
     const memoizedDebouncedInputs = useDeepCompareMemo(debouncedInputs);
     const currentInputs = inputs;
+    const matches = enabled && deepEqual(currentInputs, memoizedDebouncedInputs);
+    const current = matches && completed?.inputs === memoizedDebouncedInputs ? completed : null;
+    const isCalculating = enabled && isValidAgeSequence(inputs) && !current;
     const needsSimulation = calculationMode === 'simulations' || calculationMode === 'compare'
         || currentInputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.DYNAMIC;
-    const simulationResults = enabled && needsSimulation && simulation?.inputs === memoizedDebouncedInputs
-        && simulation?.type === simulationType && deepEqual(currentInputs, memoizedDebouncedInputs)
+    const simulationResults = matches && needsSimulation && simulation?.inputs === memoizedDebouncedInputs
+        && simulation?.type === simulationType
         ? simulation.result : null;
 
     // 1. Core Mathematical Projection (+ goal-seek) — depends ONLY on inputs, not calculationMode/simulationType
     useEffect(() => {
-        if (!enabled) return;
         const generation = ++projGenerationRef.current;
-
-        if (isValidAgeSequence(memoizedDebouncedInputs)) {
-            setValidationError(null);
-            setIsCalculating(true);
-
-            runProjection(
-                memoizedDebouncedInputs,
-                ({ projection, goalSeekWithdrawal: gsw }) => {
-                    if (projGenerationRef.current !== generation) return; // stale — discard
-                    setIsCalculating(false);
-                    setResults(projection);
-                    setGoalSeekWithdrawal(gsw ?? null);
-                },
-                (errorMessage) => {
-                    if (projGenerationRef.current !== generation) return; // stale — discard
-                    console.error('Calculation error:', errorMessage);
-                    setIsCalculating(false);
-                    setValidationError(errorMessage);
-                    setResults(null);
-                    setGoalSeekWithdrawal(null);
-                }
-            );
-        } else {
-            setIsCalculating(false);
-            setValidationError(null);
-            setResults(null);
-            setGoalSeekWithdrawal(null);
+        if (!enabled || !isValidAgeSequence(memoizedDebouncedInputs)) {
+            setCompleted(null);
             setSimulation(null);
             lastSimulation.current = null;
+            return;
         }
+
+        const finish = outcome => {
+            if (projGenerationRef.current === generation) {
+                setCompleted({ inputs: memoizedDebouncedInputs, ...outcome });
+            }
+        };
+        runProjection(
+            memoizedDebouncedInputs,
+            ({ projection, goalSeekWithdrawal }) => finish({ projection, goalSeekWithdrawal }),
+            error => finish({ error })
+        );
+        return () => { projGenerationRef.current += 1; };
     }, [enabled, memoizedDebouncedInputs, runProjection]);
 
     // 2. Simulation (Monte Carlo / Conservative / Optimistic) — runs independently when needed
@@ -95,6 +73,7 @@ export function useCalculation(inputs, settings, { enabled = true } = {}) {
         if (!enabled) return;
         const simGen = ++simGenerationRef.current;
         setSimulationError(null);
+        setProgress(null);
         if (!isValidAgeSequence(memoizedDebouncedInputs)) return;
 
         const isDynamicStrategy = memoizedDebouncedInputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.DYNAMIC;
@@ -104,6 +83,7 @@ export function useCalculation(inputs, settings, { enabled = true } = {}) {
                 lastSimulation.current?.type !== simulationType;
 
             if (shouldUpdate) {
+                let lastUpdate = performance.now();
                 runSimulation(
                     memoizedDebouncedInputs,
                     simulationType,
@@ -111,6 +91,7 @@ export function useCalculation(inputs, settings, { enabled = true } = {}) {
                         if (simGenerationRef.current !== simGen) return; // stale — discard
                         const completed = { inputs: memoizedDebouncedInputs, type: simulationType, result };
                         lastSimulation.current = completed;
+                        setProgress(null);
                         setSimulationError(null);
                         setSimulation(completed);
                     },
@@ -118,23 +99,42 @@ export function useCalculation(inputs, settings, { enabled = true } = {}) {
                         if (simGenerationRef.current !== simGen) return; // stale — discard
                         console.error('Simulation error:', errorMessage);
                         lastSimulation.current = null;
+                        setProgress(null);
                         setSimulation(null);
                         setSimulationError(errorMessage);
+                    },
+                    percent => {
+                        // Don't flash a progress bar on short runs or render on every sample.
+                        if (simGenerationRef.current !== simGen || performance.now() - lastUpdate < 150) return;
+                        lastUpdate = performance.now();
+                        setProgress(percent);
                     }
                 );
             }
         }
-        return () => { simGenerationRef.current += 1; };
-    }, [enabled, memoizedDebouncedInputs, calculationMode, simulationType, runSimulation]);
+        return () => {
+            simGenerationRef.current += 1;
+            cancelSimulation?.();
+        };
+    }, [enabled, memoizedDebouncedInputs, calculationMode, simulationType, runSimulation, cancelSimulation, simulationAttempt]);
 
     return {
-        results,
+        results: current?.projection ?? null,
+        // Keep mounted views paired with their original inputs while hidden.
+        displaySnapshot: current ?? (isCalculating ? completed : null),
         simulationResults,
-        validationError,
-        simulationError,
+        simulationProgress: matches && needsSimulation && !simulationResults ? progress : null,
+        stopSimulation: () => {
+            simGenerationRef.current += 1;
+            cancelSimulation?.();
+            setProgress('cancelled');
+        },
+        retrySimulation: () => setSimulationAttempt(n => n + 1),
+        validationError: current?.error ?? null,
+        simulationError: matches && needsSimulation ? simulationError : null,
         isCalculating,
         dismissSimulationError: () => setSimulationError(null),
-        goalSeekWithdrawal,
+        goalSeekWithdrawal: current?.goalSeekWithdrawal ?? null,
         memoizedDebouncedInputs
     };
 }

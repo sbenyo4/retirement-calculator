@@ -97,6 +97,42 @@ describe('useCalculation', () => {
     });
 
     describe('stale-result guard', () => {
+        it('hides the old projection and withdrawal during debounce and until the worker completes', () => {
+            vi.useFakeTimers();
+            const { result, rerender } = renderHook(inputs => useCalculation(inputs, mathSettings),
+                { initialProps: validInputs });
+            act(() => mockRunProjection.mock.calls[0][1]({ projection: fakeProjection, goalSeekWithdrawal: 4500 }));
+            expect(result.current.isCalculating).toBe(false);
+            rerender({ ...validInputs, currentSavings: 200000 });
+            expect(result.current.results).toBeNull();
+            expect(result.current.goalSeekWithdrawal).toBeNull();
+            expect(result.current.isCalculating).toBe(true);
+            act(() => vi.advanceTimersByTime(350));
+            expect(result.current.results).toBeNull();
+            expect(result.current.isCalculating).toBe(true);
+            expect(result.current.displaySnapshot.inputs).toBe(validInputs);
+            act(() => mockRunProjection.mock.calls[1][1]({ projection: { balanceAtEnd: 42000 } }));
+            expect(result.current.results.balanceAtEnd).toBe(42000);
+            expect(result.current.isCalculating).toBe(false);
+        });
+
+        it('hides a late failure during debounce and ignores callbacks after disabling', () => {
+            vi.useFakeTimers();
+            const { result, rerender } = renderHook(({ inputs, enabled }) => useCalculation(inputs, mathSettings, { enabled }),
+                { initialProps: { inputs: validInputs, enabled: true } });
+            const changed = { ...validInputs, currentSavings: 90000 };
+            rerender({ inputs: changed, enabled: true });
+            act(() => mockRunProjection.mock.calls[0][2]('stale error'));
+            expect(result.current.validationError).toBeNull();
+            act(() => vi.advanceTimersByTime(350));
+            rerender({ inputs: changed, enabled: false });
+            act(() => mockRunProjection.mock.calls[1][1]({ projection: fakeProjection }));
+            expect(result.current.results).toBeNull();
+            expect(result.current.isCalculating).toBe(false);
+            rerender({ inputs: changed, enabled: true });
+            expect(result.current.results).toBeNull();
+        });
+
         it('discards a projection result that arrived after inputs changed', () => {
             vi.useFakeTimers();
 
@@ -162,6 +198,27 @@ describe('useCalculation', () => {
     });
 
     describe('simulation', () => {
+        it('stops an expensive run and allows retry without accepting a late result', () => {
+            const cancelSimulation = vi.fn();
+            vi.mocked(useSimulationWorker).mockReturnValue({
+                runProjection: mockRunProjection, runSimulation: mockRunSimulation, cancelSimulation,
+            });
+            const clock = vi.spyOn(performance, 'now').mockReturnValue(1);
+            const { result } = renderHook(() => useCalculation(validInputs, simSettings));
+            clock.mockReturnValue(501);
+            act(() => mockRunSimulation.mock.calls[0][4](30));
+            expect(result.current.simulationProgress).toBe(30);
+            act(() => result.current.stopSimulation());
+            expect(cancelSimulation).toHaveBeenCalled();
+            expect(result.current.simulationProgress).toBe('cancelled');
+            act(() => result.current.retrySimulation());
+            act(() => mockRunSimulation.mock.calls[0][2]({ balanceAtEnd: 1 }));
+            expect(result.current.simulationResults).toBeNull();
+            act(() => mockRunSimulation.mock.calls[1][2]({ balanceAtEnd: 2 }));
+            expect(result.current.simulationResults.balanceAtEnd).toBe(2);
+            expect(result.current.simulationProgress).toBeNull();
+        });
+
         it('hides the previous simulation during debounce and after the new simulation fails', () => {
             vi.useFakeTimers();
             mockRunSimulation

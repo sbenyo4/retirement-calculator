@@ -18,49 +18,40 @@ import { normalizeInputs, diffProfileData } from '../utils/profileUtils';
 // User can raise/disable this (null = unlimited) via settings.profileHistoryLimit.
 const DEFAULT_PROFILE_HISTORY_LIMIT = 100;
 
-export function useProfiles() {
+export function useProfiles(initialProfileId) {
     const { currentUser } = useAuth();
     const [profiles, setProfiles] = useState([]);
     const profilesRef = useRef(profiles);
     profilesRef.current = profiles;
-    const [lastLoadedProfileId, setLastLoadedProfileId] = useState(null);
+    const [selectedId, setLastLoadedProfileId] = useState(undefined);
+    const lastLoadedProfileId = selectedId === undefined
+        ? (profiles.find(profile => profile.id === initialProfileId && profile.data)?.id ?? null)
+        : selectedId;
     const [profilesLoaded, setProfilesLoaded] = useState(false);
+    const [profilesLoadFailed, setProfilesLoadFailed] = useState(false);
+    const [subscriptionAttempt, setSubscriptionAttempt] = useState(0);
     const [saveError, setSaveError] = useState(null);
 
     const uid = currentUser?.uid;
 
-    // Subscribe to profiles in real-time
     useEffect(() => {
-        if (!uid) {
-            setProfiles([]);
-            setProfilesLoaded(true);
-            return;
-        }
-
+        if (!uid) return;
         let cancelled = false;
-        setProfilesLoaded(false);
-
-        // Load last loaded profile ID from settings
-        getUserSettings(uid).then(settings => {
-            if (cancelled) return;
-            setLastLoadedProfileId(settings?.lastLoadedProfileId || null);
-        }).catch(err => {
-            if (cancelled) return;
-            console.error('Error loading lastLoadedProfileId:', err);
-        });
-
-        // Real-time listener for profiles
+        setProfilesLoadFailed(false);
         const unsubscribe = onProfilesSnapshot(uid, (profilesList) => {
             if (cancelled) return;
+            setProfilesLoadFailed(false);
             setProfiles(profilesList);
             setProfilesLoaded(true);
+        }, () => {
+            if (!cancelled) setProfilesLoadFailed(true);
         });
 
         return () => {
             cancelled = true;
             unsubscribe();
         };
-    }, [uid]);
+    }, [uid, subscriptionAttempt]);
 
     // Resolve the retention cap: a positive number caps versions, null = unlimited.
     const resolveHistoryLimit = useCallback(async () => {
@@ -242,7 +233,8 @@ export function useProfiles() {
     return {
         profiles, saveProfile, updateProfile, renameProfile, deleteProfile,
         lastLoadedProfileId, markProfileAsLoaded, updateProfileInsights,
-        profilesLoaded, saveError, clearSaveError,
+        profilesLoaded, profilesLoadFailed, retryProfiles: () => setSubscriptionAttempt(n => n + 1),
+        saveError, clearSaveError,
         getHistory, deleteHistoryEntry, updateHistoryEntry, addHistoryEntry, getHistoryLimit, setHistoryLimit,
     };
 }

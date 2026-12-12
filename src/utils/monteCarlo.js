@@ -29,12 +29,15 @@ export const RETURN_CAP_PCT = 75;
 /** Mulberry32 seeded PRNG — returns floats in [0, 1). */
 export function createSeededRandom(seed = MONTE_CARLO_SEED) {
     let a = seed >>> 0;
-    return () => {
+    const random = () => {
         a = (a + 0x6D2B79F5) | 0;
         let t = Math.imul(a ^ (a >>> 15), 1 | a);
         t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
+    // A checkpoint before each path lets us replay the median without retaining every history.
+    random.checkpoint = () => a;
+    return random;
 }
 
 /** Standard normal sample (Box-Muller). */
@@ -98,9 +101,9 @@ function getSimulationYears(inputs, startYear, startMonth) {
  * (life events, buckets, tax, pension sources, active crash scenario).
  * `inputs` should already be prepared with `prepareMonteCarloInputs`.
  *
- * @returns {{ baseResult: object, results: object[] }}
+ * Returns compact path summaries and a replay function for retrieving a full projection.
  */
-export function runMonteCarloPaths(inputs, { iterations = MONTE_CARLO_ITERATIONS, seed = MONTE_CARLO_SEED } = {}) {
+export function runMonteCarloPaths(inputs, { iterations = MONTE_CARLO_ITERATIONS, seed = MONTE_CARLO_SEED, onProgress } = {}) {
     // Validates inputs (throws on invalid) and provides deterministic NI context fields
     const baseResult = calculateRetirementProjection(inputs);
 
@@ -119,15 +122,15 @@ export function runMonteCarloPaths(inputs, { iterations = MONTE_CARLO_ITERATIONS
     const fastOpts = { skipValidation: true, skipNI: true };
     const results = [];
 
-    for (let i = 0; i < iterations; i++) {
+    const projectPath = (random) => {
         const variableRates = {};
         const safeVariableRates = {};
         const surplusVariableRates = {};
         for (const year of years) {
-            const zMarket = sampleStandardNormal(rand);
+            const zMarket = sampleStandardNormal(random);
             variableRates[year] = sampleAnnualReturn(meanReturn, volatility, zMarket);
             if (useBuckets) {
-                const zSafe = sampleStandardNormal(rand);
+                const zSafe = sampleStandardNormal(random);
                 safeVariableRates[year] = sampleAnnualReturn(safeMean, safeVolatility, zSafe);
                 surplusVariableRates[year] = sampleAnnualReturn(surplusMean, surplusVolatility, zMarket);
             }
@@ -139,10 +142,20 @@ export function runMonteCarloPaths(inputs, { iterations = MONTE_CARLO_ITERATIONS
             variableRates,
             ...(useBuckets ? { safeVariableRates, surplusVariableRates } : {}),
         };
-        results.push(calculateRetirementProjection(simInputs, null, fastOpts));
+        return calculateRetirementProjection(simInputs, null, fastOpts);
+    };
+
+    const interval = Math.max(1, Math.ceil(iterations / 10));
+    for (let i = 0; i < iterations; i++) {
+        const checkpoint = rand.checkpoint();
+        const { balanceAtEnd, ranOutAtAge, hasRetirementFundingShortfall, retirementIncomeCoverage } = projectPath(rand);
+        results.push({ checkpoint, balanceAtEnd, ranOutAtAge, hasRetirementFundingShortfall, retirementIncomeCoverage });
+        if (onProgress && (i + 1) % interval === 0 && i + 1 < iterations) {
+            onProgress(Math.floor((i + 1) * 100 / iterations));
+        }
     }
 
-    return { baseResult, results };
+    return { baseResult, results, replay: path => projectPath(createSeededRandom(path.checkpoint)) };
 }
 
 const percentileOfSorted = (sorted, p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];

@@ -1,13 +1,11 @@
 import { useRef, useCallback, useEffect } from 'react';
-import { calculateSimulation } from '../utils/simulation-calculator';
-import { runProjectionWithGoalSeek } from '../utils/calculators/goalSeek';
 import { createSimulationWorker, createWorkerChannel } from './workerChannel';
 
 /**
  * Manages Web Workers for projection and simulation calculations.
  * Projection and simulation run on SEPARATE workers so a long Monte Carlo never delays
  * the main projection, and a new request cancels a stale in-flight job of the same kind.
- * Falls back to synchronous execution when Worker is unavailable (tests, CSP).
+ * Load the main-thread fallback only if Workers are unavailable.
  */
 export function useSimulationWorker() {
     const projectionChannelRef = useRef(null);
@@ -39,7 +37,9 @@ export function useSimulationWorker() {
         return calcInputs;
     };
 
-    const runSimulation = useCallback((inputs, simulationType, onResult, onError) => {
+    const cancelSimulation = useCallback(() => simulationChannelRef.current?.cancel(), []);
+
+    const runSimulation = useCallback(async (inputs, simulationType, onResult, onError, onProgress) => {
         const calcInputs = stripNonCalcFields(inputs);
         const cacheKey = simulationType + '|' + JSON.stringify(calcInputs);
         const channel = getSimulationChannel();
@@ -55,27 +55,29 @@ export function useSimulationWorker() {
             onResult(result);
         };
 
-        const posted = channel.run({ type: 'simulation', inputs: calcInputs, simulationType }, handleResult, onError);
+        const posted = channel.run({ type: 'simulation', inputs: calcInputs, simulationType }, handleResult, onError, onProgress);
         if (posted) return;
 
         try {
+            const { calculateSimulation } = await import('../utils/simulation-calculator');
             handleResult(calculateSimulation(calcInputs, simulationType));
         } catch (err) {
             onError(err?.message || 'Simulation failed');
         }
     }, [getSimulationChannel]);
 
-    const runProjection = useCallback((inputs, onResult, onError) => {
+    const runProjection = useCallback(async (inputs, onResult, onError) => {
         const calcInputs = stripNonCalcFields(inputs);
         const posted = getProjectionChannel().run({ type: 'projection', inputs: calcInputs }, onResult, onError);
         if (posted) return;
 
         try {
+            const { runProjectionWithGoalSeek } = await import('../utils/calculators/goalSeek');
             onResult(runProjectionWithGoalSeek(calcInputs, { includeMonthlyBreakEven: true }));
         } catch (err) {
             onError(err?.message || 'Projection failed');
         }
     }, [getProjectionChannel]);
 
-    return { runSimulation, runProjection };
+    return { runSimulation, runProjection, cancelSimulation };
 }

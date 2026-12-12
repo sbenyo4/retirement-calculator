@@ -1,3 +1,4 @@
+import { ageIssues } from '../ageValidation.js';
 import { translations } from '../translations.js';
 
 /**
@@ -10,9 +11,6 @@ export function validateInputs(inputs, t = null) {
     const errors = [];
 
     // Only parse the specific numeric fields we need for validation
-    const currentAge = parseFloat(inputs.currentAge);
-    const retirementStartAge = parseFloat(inputs.retirementStartAge);
-    const retirementEndAge = parseFloat(inputs.retirementEndAge);
     const currentSavings = parseFloat(inputs.currentSavings);
     const monthlyContribution = parseFloat(inputs.monthlyContribution);
     const monthlyNetIncomeDesired = parseFloat(inputs.monthlyNetIncomeDesired);
@@ -25,23 +23,8 @@ export function validateInputs(inputs, t = null) {
     const dict = translations[lang] || translations['en'];
     const getText = (key, fallback) => t ? t(key) : (dict[key] || fallback);
 
-    // Age validations
-    if (isNaN(currentAge) || currentAge < 0 || currentAge > 120) {
-        errors.push(getText('validationCurrentAgeBetween', 'Current age must be between 0 and 120'));
-    }
-    if (isNaN(retirementStartAge) || retirementStartAge < 0 || retirementStartAge > 120) {
-        errors.push(getText('validationRetirementStartAgeBetween', 'Retirement start age must be between 0 and 120'));
-    }
-    if (isNaN(retirementEndAge) || retirementEndAge < 0 || retirementEndAge > 120) {
-        errors.push(getText('validationRetirementEndAgeBetween', 'Retirement end age must be between 0 and 120'));
-    }
-
-    // Age sequence validations
-    if (!isNaN(currentAge) && !isNaN(retirementStartAge) && retirementStartAge < currentAge) {
-        errors.push(getText('validationRetirementStartGreater', 'Retirement start age must be greater than or equal to current age'));
-    }
-    if (!isNaN(retirementStartAge) && !isNaN(retirementEndAge) && retirementEndAge <= retirementStartAge) {
-        errors.push(getText('validationRetirementEndGreater', 'Retirement end age must be greater than retirement start age'));
+    for (const key of Object.values(ageIssues(inputs))) {
+        errors.push(getText(key, translations.en[key]));
     }
 
     // Financial validations

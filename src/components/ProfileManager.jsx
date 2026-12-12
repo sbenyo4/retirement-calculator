@@ -3,7 +3,6 @@ import { useTheme } from '../contexts/ThemeContext';
 import { Save, Trash2, Upload, RotateCcw, Pencil, Check, X, History } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
 import { ConfirmDialog } from './common/ConfirmDialog';
-import { DEFAULT_INPUTS } from '../constants';
 import { deepEqual } from '../hooks/useDeepCompare';
 import { normalizeInputs } from '../utils/profileUtils';
 import { mergeGlobalPensionFields, stripGlobalPensionFields } from '../utils/pensionFields';
@@ -50,11 +49,6 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         saveFailed: language === 'he' ? '\u05e9\u05de\u05d9\u05e8\u05ea \u05d4\u05e4\u05e8\u05d5\u05e4\u05d9\u05dc \u05e0\u05db\u05e9\u05dc\u05d4' : 'Profile save failed',
         updateFailed: language === 'he' ? '\u05e2\u05d3\u05db\u05d5\u05df \u05d4\u05e4\u05e8\u05d5\u05e4\u05d9\u05dc \u05e0\u05db\u05e9\u05dc' : 'Profile update failed'
     };
-
-    // Track the last known database state of the currently selected profile.
-    // This allows us to safely pull in background database updates (like latency-resolving Firebased syncs)
-    // IF the user hasn't made any manual unsaved changes to the form. 
-    const [lastKnownDbSnapshot, setLastKnownDbSnapshot] = useState(null);
 
     // Normalize currentInputs to ensure types match (Strings -> Numbers) before comparison
     const normalizedCurrent = useMemo(
@@ -137,33 +131,6 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         return rest;
     }, []);
     
-    const hasNormalizedCurrent = Boolean(normalizedCurrent);
-
-    // Track background updates from Firebase without overwriting the active form.
-    // Loading a profile is an explicit user action; passive snapshots must not
-    // roll back unsaved UI state during profile updates.
-    useEffect(() => {
-        if (!selectedProfileId || !profiles || !hasNormalizedCurrent) return;
-
-        const dbProfile = profiles.find(p => p.id === selectedProfileId);
-        if (!dbProfile || !dbProfile.data) return;
-
-        const currentDbData = normalizeInputs(dbProfile.data);
-        
-        // If we just loaded a new profile, set the initial baseline
-        if (!lastKnownDbSnapshot || lastKnownDbSnapshot.id !== selectedProfileId) {
-            setLastKnownDbSnapshot({ id: selectedProfileId, data: currentDbData });
-            return;
-        }
-
-        // Did the background database change from what we last knew it was?
-        const isDbUpdated = !deepEqual(stripComputedFields(currentDbData), stripComputedFields(lastKnownDbSnapshot.data));
-        
-        if (isDbUpdated) {
-            setLastKnownDbSnapshot({ id: selectedProfileId, data: currentDbData });
-        }
-    }, [profiles, selectedProfileId, hasNormalizedCurrent, lastKnownDbSnapshot, stripComputedFields]);
-
     // Global pension data is saved only by the pension editor.
     const buildProfileDataToSave = () => normalizeInputs(stripGlobalPensionFields(currentInputs));
 

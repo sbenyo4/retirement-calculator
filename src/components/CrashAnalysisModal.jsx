@@ -101,11 +101,11 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
 
     // ── Helpers ────────────────────────────────────────────────────────────
     const curr = he ? '₪' : '$';
-    const fmt = (v) => {
+    const fmt = useCallback((v) => {
         if (Math.abs(v) >= 1_000_000) return `${v < 0 ? '-' : ''}${curr}${(Math.abs(v) / 1_000_000).toFixed(2)}M`;
         if (Math.abs(v) >= 1_000) return `${v < 0 ? '-' : ''}${curr}${(Math.abs(v) / 1_000).toFixed(0)}K`;
         return `${v < 0 ? '-' : ''}${curr}${Math.round(Math.abs(v)).toLocaleString()}`;
-    };
+    }, [curr]);
     const fmtDiff = (pct) => `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
 
     const sweepTimerRef = useRef(null);
@@ -520,7 +520,7 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
                 y: { ticks: { color: textColor, font: { size: 10 }, callback: (v) => fmt(v) }, grid: { color: gridColor } }
             }
         };
-    }, [isLight, he]);
+    }, [isLight, fmt]);
 
     const sweepOptions = useMemo(() => makeChartOptions((idx, datasetIndex = 0) => {
         const isAffectedBar = sweepResults?.hasAlt && localAffectsSafe && datasetIndex === 1;
@@ -539,7 +539,7 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
                 `${he ? 'הפרש' : 'Diff'}: ${sign}${fmt(r.diff)} (${sign}${r.pctDiff.toFixed(1)}%)`
             ]
         };
-    }, handleSweepChartClick, Boolean(sweepResults?.hasAlt && localAffectsSafe)), [makeChartOptions, activeSweep, sweepResults, localAffectsSafe, he, handleSweepChartClick]);
+    }, handleSweepChartClick, Boolean(sweepResults?.hasAlt && localAffectsSafe)), [makeChartOptions, fmt, activeSweep, sweepResults, localAffectsSafe, he, handleSweepChartClick]);
 
     const compareOptions = useMemo(() => makeChartOptions((idx) => {
         const row = compareRows[idx];
@@ -555,7 +555,7 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
                 `${he ? 'הפרש' : 'Diff'}: ${sign}${fmt(res.diff)} (${sign}${res.pctDiff.toFixed(1)}%)`
             ]
         };
-    }, null), [makeChartOptions, compareRows, compareResults, retirementStartYear, he]);
+    }, null), [makeChartOptions, fmt, compareRows, compareResults, retirementStartYear, he]);
 
     // ── Sweep stats ────────────────────────────────────────────────────────
     const sweepStats = useMemo(() => {

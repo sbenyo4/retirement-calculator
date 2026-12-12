@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
     createSeededRandom,
+    runMonteCarloPaths,
+    prepareMonteCarloInputs,
+    summarizeMonteCarloResults,
     estimateVolatility,
     sampleAnnualReturn,
     sampleStandardNormal,
@@ -17,6 +20,23 @@ const plan = {
 };
 
 describe('shared Monte Carlo engine', () => {
+    it.each([true, false])('replays full paths from compact checkpoints with buckets %s', enableBuckets => {
+        const inputs = prepareMonteCarloInputs({ ...plan, enableBuckets, bucketSafeRate: 2, bucketSurplusRate: 7 });
+        const progress = [];
+        const { baseResult, results, replay } = runMonteCarloPaths(inputs, {
+            iterations: 20, seed: 21, onProgress: n => progress.push(n),
+        });
+        expect(progress).toEqual([10, 20, 30, 40, 50, 60, 70, 80, 90]);
+        const full = results.map(replay);
+        for (const [i, path] of results.entries()) {
+            expect(path).not.toHaveProperty('history');
+            expect(full[i].history.length).toBeGreaterThan(0);
+            expect(path.balanceAtEnd).toBe(full[i].balanceAtEnd);
+            expect(path.ranOutAtAge).toBe(full[i].ranOutAtAge);
+        }
+        expect(summarizeMonteCarloResults(results, baseResult)).toEqual(summarizeMonteCarloResults(full, baseResult));
+    });
+
     it('estimateVolatility is continuous and increasing, with calibration points', () => {
         expect(estimateVolatility(2)).toBeCloseTo(3);
         expect(estimateVolatility(4)).toBeCloseTo(8);

@@ -1,3 +1,5 @@
+import { reportFailure } from '../utils/logger';
+
 /**
  * A single-job channel over a dedicated Web Worker.
  *
@@ -34,12 +36,17 @@ export function createWorkerChannel(createWorker) {
         worker.onmessage = (e) => {
             const { requestId, result, error } = e.data || {};
             if (!pending || pending.id !== requestId) return; // stale / cancelled
+            if (typeof e.data.progress === 'number') {
+                pending.onProgress?.(e.data.progress);
+                return;
+            }
             const job = pending;
             pending = null;
             if (error) job.onError(error);
             else job.onResult(result);
         };
         worker.onerror = (e) => {
+            reportFailure('worker', e);
             failures += 1;
             const job = pending;
             pending = null;
@@ -54,7 +61,7 @@ export function createWorkerChannel(createWorker) {
         isAvailable() {
             return typeof Worker !== 'undefined' && failures < 2;
         },
-        run(message, onResult, onError) {
+        run(message, onResult, onError, onProgress) {
             if (typeof Worker === 'undefined' || failures >= 2) return false;
             if (pending) {
                 // Cancel the stale job instead of queueing behind it
@@ -63,7 +70,7 @@ export function createWorkerChannel(createWorker) {
             }
             if (!worker && !spawn()) return false;
             const id = ++seq;
-            pending = { id, onResult, onError };
+            pending = { id, onResult, onError, onProgress };
             try {
                 worker.postMessage({ ...message, requestId: id });
             } catch (err) {

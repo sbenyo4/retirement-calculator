@@ -4,10 +4,11 @@ import { useThemeClasses } from '../hooks/useThemeClasses';
 import { useDraggable } from '../hooks/useDraggable';
 import { EVENT_TYPES } from '../constants';
 import { Calendar, Plus, Edit2, Trash2, ToggleLeft, ToggleRight, TrendingUp, TrendingDown, DollarSign, BarChart3, ChevronUp, ChevronDown, Copy, Bell } from 'lucide-react';
-import AddEventModal from './AddEventModal';
-import LifeEventsTimelineModal from './LifeEventsTimelineModal';
 import { syncComponentReminders } from '../hooks/useReminders';
 import { isLifeEventPast } from '../utils/calculators/helpers';
+
+const AddEventModal = React.lazy(() => import('./AddEventModal'));
+const LifeEventsTimelineModal = React.lazy(() => import('./LifeEventsTimelineModal'));
 
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTHS_SHORT_HE = ['ינו', 'פבר', 'מרץ', 'אפר', 'מאי', 'יונ', 'יול', 'אוג', 'ספט', 'אוק', 'נוב', 'דצמ'];
@@ -33,7 +34,8 @@ export default function LifeEventsManager({
 }) {
     const classes = useThemeClasses();
     const [showAddModal, setShowAddModal] = useState(false);
-    const [showTimelineModal, setShowTimelineModal] = useState(false);
+    // Load once on first open, then preserve timeline filters between visits.
+    const [showTimelineModal, setShowTimelineModal] = useState(null);
     const [editingEvent, setEditingEvent] = useState(null);
     const [copyingEvent, setCopyingEvent] = useState(null);
     const { dragStyle: copyDragStyle, overlayStyle: copyOverlayStyle, onDragMouseDown: onCopyDragMouseDown } = useDraggable(Boolean(copyingEvent), { constrainToViewport: true, viewportMargin: 16, onEscape: () => { setCopyingEvent(null); setCopySelectedIds([]); setCopyAction('copy'); } });
@@ -446,8 +448,8 @@ export default function LifeEventsManager({
                 </div>
             </div>
 
-            {/* Timeline Modal */}
-            <LifeEventsTimelineModal
+            <React.Suspense fallback={<div role="status" className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-blue-400 border-t-transparent" />}>
+            {showTimelineModal !== null && <LifeEventsTimelineModal
                 isOpen={showTimelineModal}
                 onClose={() => setShowTimelineModal(false)}
                 events={events}
@@ -470,7 +472,7 @@ export default function LifeEventsManager({
                 setInputs={setInputs}
                 onDeleteEvent={handleDeleteEvent}
                 setCopyingEvent={setCopyingEvent}
-            />
+            />}
 
             {/* Add/Edit Modal - only render here when timeline is closed */}
             {
@@ -495,6 +497,7 @@ export default function LifeEventsManager({
                 )
             }
 
+            </React.Suspense>
             {/* Copy/Delete Event Modal */}
             {copyingEvent && (() => {
                 const allProfiles = (profiles || []).filter(p => !['tmp','guest','debug'].includes(p.id) && p.id !== currentProfileId);
