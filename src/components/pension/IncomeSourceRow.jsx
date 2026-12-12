@@ -135,30 +135,62 @@ export function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultRe
                     </>
                 )}
             </div>
-            {onSyncFromMasleka && source.type !== 'nationalInsurance' && (
-                <button
-                    type="button"
-                    onClick={() => onSyncFromMasleka(source)}
-                    className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium tabular-nums transition-colors ${isMaslekaUpdated
-                        ? (isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/25 text-emerald-300')
-                        : (isLight ? 'bg-cyan-50 text-cyan-700 border border-cyan-200 hover:bg-cyan-100' : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/25 hover:bg-cyan-500/25')
-                        }`}
-                    title={matchedMaslekaItem
-                        ? (language === 'he'
-                            ? `מסלקה (${matchedMaslekaItem.nameHe}): ${formatCurrency(matchedMaslekaItem.currentBalance)} — לחץ לעדכון`
-                            : `Masleka (${matchedMaslekaItem.nameEn}): ${formatCurrency(matchedMaslekaItem.currentBalance)} — click to update`)
-                        : (language === 'he' ? 'עדכן מקור זה מנתוני המסלקה' : 'Update this source from Masleka')}
-                >
-                    {isMaslekaUpdated ? <Check size={11} /> : <ArrowDownToLine size={11} />}
-                    <span>
-                        {isMaslekaUpdated
-                            ? (language === 'he' ? 'עודכן' : 'Updated')
+            {onSyncFromMasleka && source.type !== 'nationalInsurance' && (() => {
+                const isSyncedWithMasleka = (() => {
+                    if (!matchedMaslekaItem || !source.currentAsset) return false;
+                    const curBal = Math.round(parseFloat(source.currentAsset.balance) || 0);
+                    const maslekaBal = Math.round(matchedMaslekaItem.currentBalance || 0);
+                    if (Math.abs(curBal - maslekaBal) > 1) return false;
+
+                    const isPension = source.type === 'pension';
+                    if (isPension && matchedMaslekaItem.projectedNoContribAnnuity > 0) {
+                        const expectedCoeff = Math.round(matchedMaslekaItem.projectedNoContribBalance / matchedMaslekaItem.projectedNoContribAnnuity);
+                        const curCoeff = Math.round(parseFloat(source.currentAsset.coefficient) || 0);
+                        if (curCoeff !== expectedCoeff) return false;
+                    }
+
+                    if (matchedMaslekaItem.impliedNoDepositRate != null) {
+                        const expectedRate = Math.round(matchedMaslekaItem.impliedNoDepositRate * 10) / 10;
+                        const curRate = parseFloat(source.currentAsset.returnRate);
+                        if (!Number.isFinite(curRate) || Math.abs(curRate - expectedRate) >= 0.05) return false;
+                    }
+
+                    return true;
+                })();
+                const isDisabled = isSyncedWithMasleka && !isMaslekaUpdated;
+
+                return (
+                    <button
+                        type="button"
+                        disabled={isDisabled}
+                        onClick={() => onSyncFromMasleka(source)}
+                        className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium tabular-nums transition-colors ${isMaslekaUpdated
+                            ? (isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/25 text-emerald-300')
+                            : isDisabled
+                                ? (isLight ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-70' : 'bg-white/5 text-gray-500 border border-white/10 cursor-not-allowed opacity-70')
+                                : (isLight ? 'bg-cyan-50 text-cyan-700 border border-cyan-200 hover:bg-cyan-100' : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/25 hover:bg-cyan-500/25')
+                            }`}
+                        title={isDisabled
+                            ? (language === 'he'
+                                ? `תואם לנתוני המסלקה (${matchedMaslekaItem.nameHe}) — אין הבדל לעדכן`
+                                : `Matches Masleka (${matchedMaslekaItem.nameEn}) — already up to date`)
                             : matchedMaslekaItem
-                                ? `${language === 'he' ? 'מסלקה' : 'Masleka'}: ${formatCurrency(matchedMaslekaItem.currentBalance)}`
-                                : (language === 'he' ? 'מסלקה' : 'Masleka')}
-                    </span>
-                </button>
-            )}
+                                ? (language === 'he'
+                                    ? `מסלקה (${matchedMaslekaItem.nameHe}): ${formatCurrency(matchedMaslekaItem.currentBalance)} — לחץ לעדכון`
+                                    : `Masleka (${matchedMaslekaItem.nameEn}): ${formatCurrency(matchedMaslekaItem.currentBalance)} — click to update`)
+                                : (language === 'he' ? 'עדכן מקור זה מנתוני המסלקה' : 'Update this source from Masleka')}
+                    >
+                        {isMaslekaUpdated || isDisabled ? <Check size={11} /> : <ArrowDownToLine size={11} />}
+                        <span>
+                            {isMaslekaUpdated
+                                ? (language === 'he' ? 'עודכן' : 'Updated')
+                                : matchedMaslekaItem
+                                    ? `${language === 'he' ? 'מסלקה' : 'Masleka'}: ${formatCurrency(matchedMaslekaItem.currentBalance)}`
+                                    : (language === 'he' ? 'מסלקה' : 'Masleka')}
+                        </span>
+                    </button>
+                );
+            })()}
             <div className={`shrink-0 text-sm font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 {formatCurrency(source.amount)}
                 <span className="text-[10px] font-normal ms-1 opacity-60">

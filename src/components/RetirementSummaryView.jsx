@@ -854,7 +854,7 @@ export default function RetirementSummaryView({
             familyStatus,
             form161d: f161,
         };
-        const capitalReturnRate = parseFloat(inputs?.pensionCapitalReturnRate ?? inputs?.annualReturnRate) || 4;
+        const capitalReturnRate = parseFloat(inputs?.pensionCapitalReturnRate ?? inputs?.pensionInterestRate ?? inputs?.annualReturnRate) || 4;
         const summaryObj = calculateRetirementIncomeSummary({
             capitalIncludesProjectedLumpSums: Boolean(inputs?.includePensionInProjection),
             currentAge: parseFloat(inputs?.currentAge),
@@ -897,7 +897,7 @@ export default function RetirementSummaryView({
             commutationAmount: f161?.enabled ? Math.round(f161.commutationAmount || 0) : 0,
             form161dEnabled: Boolean(f161?.enabled),
         };
-    }, [inputs?.pensionIncomeSources, inputs?.pensionForm161d, inputs?.pensionCapitalReturnRate, inputs?.annualReturnRate, retStartAge, retEndAge, officialAge, endBalance, desiredMonthly, fiscalParameters, familyStatus, pensionInterestRate, inputs?.includePensionInProjection, inputs?.currentAge]);
+    }, [inputs?.pensionIncomeSources, inputs?.pensionForm161d, inputs?.pensionCapitalReturnRate, inputs?.pensionInterestRate, inputs?.annualReturnRate, retStartAge, retEndAge, officialAge, endBalance, desiredMonthly, fiscalParameters, familyStatus, pensionInterestRate, inputs?.includePensionInProjection, inputs?.currentAge]);
 
     // Crash resilience summary (4 historical crashes) — computed in the worker
     const crashSummary = summaryAnalytics.crashSummary || EMPTY_CRASH_SUMMARY;

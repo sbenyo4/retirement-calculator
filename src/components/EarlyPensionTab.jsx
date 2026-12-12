@@ -1,0 +1,871 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { Bar, Chart as ReactChart } from 'react-chartjs-2';
+import {
+    Chart as ChartJS,
+    CategoryScale,
+    LinearScale,
+    BarElement,
+    PointElement,
+    LineElement,
+    Filler,
+    Tooltip,
+    Legend,
+} from 'chart.js';
+import { Landmark, Sparkles, Info, TrendingUp, X, ChevronDown, ChevronUp } from 'lucide-react';
+import { ValueViewToggle } from './common/ValueViewToggle';
+import { useDisplayPref } from '../utils/displayPrefs';
+import { canShowPurchasingPower } from '../utils/valueView';
+import {
+    getEligibleEarlyPensionSources,
+    runEarlyPensionAnalysis,
+} from '../utils/earlyPensionAnalysis';
+
+ChartJS.register(CategoryScale, LinearScale, BarElement, PointElement, LineElement, Filler, Tooltip, Legend);
+
+const TARGET_AGES = [85, 90, 95];
+const SOURCE_FRACTION_OPTIONS = [
+    { val: 0, labelHe: 'לא', labelEn: 'Off' },
+    { val: 0.25, labelHe: '25%', labelEn: '25%' },
+    { val: 0.5, labelHe: '50%', labelEn: '50%' },
+    { val: 0.75, labelHe: '75%', labelEn: '75%' },
+    { val: 1, labelHe: '100%', labelEn: '100%' },
+];
+
+function fmtShort(val, isHe) {
+    const n = Number(val) || 0;
+    const abs = Math.abs(n);
+    const sign = n < 0 ? '-' : '';
+    const sym = isHe ? '₪' : '$';
+    if (abs >= 1_000_000) return `${sign}${sym}${(abs / 1_000_000).toFixed(2)}M`;
+    if (abs >= 10_000) return `${sign}${sym}${Math.round(abs / 1_000)}K`;
+    return `${sign}${sym}${Math.round(abs).toLocaleString()}`;
+}
+
+function fmtSignedShort(val, isHe) {
+    const n = Math.round(Number(val) || 0);
+    if (n === 0) return '0';
+    return `${n > 0 ? '+' : ''}${fmtShort(n, isHe)}`;
+}
+
+export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency }) {
+    const eligibleSources = useMemo(() => getEligibleEarlyPensionSources(inputs), [inputs]);
+    const [sourceFractions, setSourceFractions] = useState(() => (
+        Object.fromEntries(eligibleSources.map((s) => [s.id, 1]))
+    ));
+    const [matchSpending, setMatchSpending] = useState(false);
+    const [targetWealthAge, setTargetWealthAge] = useState(90);
+    const [chartMetric, setChartMetric] = useState('netWorth'); // 'netWorth' | 'income'
+    const [highlightedAge, setHighlightedAge] = useState(null);
+    const [showAllPathYears, setShowAllPathYears] = useState(false);
+    const pathSectionRef = useRef(null);
+    const [valueView] = useDisplayPref('valueView');
+    const purchasingPowerView = valueView === 'today' && canShowPurchasingPower(inputs);
+
+    const openPathForAge = (age) => {
+        setHighlightedAge((prev) => {
+            const next = prev === age ? null : age;
+            if (next != null) {
+                requestAnimationFrame(() => {
+                    pathSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                });
+            }
+            return next;
+        });
+    };
+
+    const effectiveFractions = useMemo(() => {
+        const map = {};
+        let anyPositive = false;
+        for (const s of eligibleSources) {
+            const v = sourceFractions[s.id];
+            const clean = Number.isFinite(v) ? v : 1;
+            map[s.id] = clean;
+            if (clean > 0) anyPositive = true;
+        }
+        if (!anyPositive) {
+            for (const s of eligibleSources) map[s.id] = 1;
+        }
+        return map;
+    }, [eligibleSources, sourceFractions]);
+
+    const setSourceFraction = (id, nextVal) => {
+        setMatchSpending(false);
+        setSourceFractions((prev) => {
+            const updated = { ...effectiveFractions, ...prev, [id]: nextVal };
+            const anyPositive = eligibleSources.some((s) => (updated[s.id] ?? 0) > 0);
+            if (!anyPositive) return prev; // Keep at least one source active
+            return updated;
+        });
+    };
+
+    const analysis = useMemo(
+        () => runEarlyPensionAnalysis(inputs, {
+            sourceFractions: effectiveFractions,
+            targetWealthAge,
+            purchasingPower: purchasingPowerView,
+            claimMode: matchSpending ? 'target' : 'custom',
+        }),
+        [inputs, effectiveFractions, targetWealthAge, purchasingPowerView, matchSpending]
+    );
+
+    const cardBg = isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10';
+    const muted = isLight ? 'text-slate-500' : 'text-slate-400';
+    const strong = isLight ? 'text-slate-900' : 'text-white';
+
+    const chartData = useMemo(() => {
+        if (!analysis?.rows?.length) return null;
+        const rows = analysis.rows;
+        const bestAge = chartMetric === 'netWorth'
+            ? analysis.bestByNetWorth?.claimAge
+            : analysis.bestByIncome?.claimAge;
+
+        return {
+            labels: rows.map((r) => String(r.claimAge)),
+            datasets: [
+                {
+                    label: chartMetric === 'netWorth'
+                        ? (isHe ? `עושר כולל בגיל ${targetWealthAge} (הוצאות זהות)` : `Total Net Worth at Age ${targetWealthAge} (Identical Spending)`)
+                        : (isHe ? `הכנסה חודשית כוללת מגיל ${analysis.officialAge} (קצבה + ${analysis.postOfficialRatePct}%)` : `Total Monthly Income at ${analysis.officialAge}+ (Pension + ${analysis.postOfficialRatePct}%)`),
+                    data: rows.map((r) => (chartMetric === 'netWorth' ? r.netWorthAtTarget : r.totalMonthlyIncomeAtSteady)),
+                    backgroundColor: rows.map((r) => {
+                        if (r.claimAge === bestAge) return 'rgba(16, 185, 129, 0.85)';
+                        if (r.isOfficialAge) return 'rgba(245, 158, 11, 0.85)';
+                        if (r.claimAge === highlightedAge) return 'rgba(99, 102, 241, 0.9)';
+                        return 'rgba(99, 102, 241, 0.55)';
+                    }),
+                    borderRadius: 5,
+                },
+            ],
+        };
+    }, [analysis, chartMetric, targetWealthAge, highlightedAge, isHe]);
+
+    const chartOptions = useMemo(() => ({
+        responsive: true,
+        maintainAspectRatio: false,
+        onClick: (_evt, elements) => {
+            if (!elements?.length || !analysis?.rows) return;
+            const row = analysis.rows[elements[0].index];
+            if (row) setHighlightedAge(row.claimAge);
+        },
+        plugins: {
+            legend: { display: false },
+            tooltip: {
+                backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                titleColor: '#f8fafc',
+                bodyColor: '#e2e8f0',
+                padding: 10,
+                callbacks: {
+                    title: (items) => {
+                        const age = items?.[0]?.label;
+                        return isHe ? `התחלת פנסיה בגיל ${age}` : `Claim Pension at Age ${age}`;
+                    },
+                    label: (ctx) => {
+                        const v = ctx.parsed.y;
+                        return chartMetric === 'netWorth'
+                            ? `${isHe ? `עושר בגיל ${targetWealthAge}: ` : `Wealth at ${targetWealthAge}: `}${fmtShort(v, isHe)}`
+                            : `${isHe ? 'הכנסה חודשית: ' : 'Monthly income: '}${formatCurrency(v)}`;
+                    },
+                },
+            },
+        },
+        scales: {
+            x: {
+                grid: { display: false },
+                ticks: { color: isLight ? '#475569' : '#cbd5e1', font: { size: 11, weight: '600' } },
+            },
+            y: {
+                grid: { color: isLight ? 'rgba(148,163,184,0.2)' : 'rgba(255,255,255,0.07)' },
+                ticks: {
+                    color: isLight ? '#475569' : '#94a3b8',
+                    font: { size: 10 },
+                    callback: (v) => fmtShort(v, isHe),
+                },
+            },
+        },
+    }), [analysis, chartMetric, targetWealthAge, isLight, isHe, formatCurrency]);
+
+    const bestW = analysis?.bestByNetWorth || null;
+    const base = analysis?.baselineRow || null;
+
+    // Selected path row (shown when the user clicks any row or the "Show Optimal Path" button)
+    const selectedPathRow = highlightedAge != null
+        ? (analysis?.rows?.find((r) => r.claimAge === highlightedAge) || null)
+        : null;
+
+    const baselinePathByAge = useMemo(() => {
+        const m = new Map();
+        for (const p of (base?.yearlyPath || [])) m.set(p.age, p);
+        return m;
+    }, [base]);
+
+    const selectedPathPoints = useMemo(() => {
+        if (!selectedPathRow?.yearlyPath?.length) return [];
+        return selectedPathRow.yearlyPath.filter((p) => p.age >= selectedPathRow.claimAge);
+    }, [selectedPathRow]);
+
+    const selectedPathChartData = useMemo(() => {
+        if (!selectedPathRow || selectedPathPoints.length === 0 || !analysis) return null;
+        const labels = selectedPathPoints.map((p) => String(p.age));
+        const datasets = [
+            {
+                type: 'line',
+                label: isHe ? `תיק השקעות (התחלה ב־${selectedPathRow.claimAge})` : `Portfolio (Claim at ${selectedPathRow.claimAge})`,
+                data: selectedPathPoints.map((p) => p.portfolio),
+                yAxisID: 'yPortfolio',
+                borderColor: '#10b981',
+                backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                borderWidth: 2.5,
+                pointRadius: 0,
+                pointHoverRadius: 4,
+                fill: true,
+                tension: 0.25,
+                order: 1,
+            },
+            {
+                type: 'bar',
+                label: isHe ? 'קצבה חודשית נטו' : 'Net Monthly Pension',
+                data: selectedPathPoints.map((p) => p.netPensionMonthly),
+                yAxisID: 'yPension',
+                backgroundColor: selectedPathPoints.map((p) => (
+                    p.age < analysis.officialAge ? 'rgba(245, 158, 11, 0.45)' : 'rgba(56, 189, 248, 0.45)'
+                )),
+                borderColor: selectedPathPoints.map((p) => (
+                    p.age < analysis.officialAge ? 'rgba(245, 158, 11, 0.8)' : 'rgba(56, 189, 248, 0.8)'
+                )),
+                borderWidth: 1,
+                borderRadius: 2,
+                order: 3,
+            },
+        ];
+
+        if (!selectedPathRow.isOfficialAge && baselinePathByAge.size > 0) {
+            datasets.push({
+                type: 'line',
+                label: isHe ? `תיק בהמתנה ל־${analysis.officialAge} (בסיס)` : `Portfolio Waiting to ${analysis.officialAge} (Base)`,
+                data: selectedPathPoints.map((p) => baselinePathByAge.get(p.age)?.portfolio ?? null),
+                yAxisID: 'yPortfolio',
+                borderColor: '#f59e0b',
+                borderWidth: 1.8,
+                borderDash: [5, 4],
+                pointRadius: 0,
+                pointHoverRadius: 3,
+                fill: false,
+                tension: 0.25,
+                order: 2,
+            });
+        }
+
+        return { labels, datasets };
+    }, [selectedPathRow, selectedPathPoints, baselinePathByAge, analysis, isHe]);
+
+    const selectedPathChartOptions = useMemo(() => ({
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+            legend: {
+                display: true,
+                position: 'top',
+                labels: {
+                    color: isLight ? '#334155' : '#cbd5e1',
+                    font: { size: 11 },
+                    boxWidth: 12,
+                    padding: 10,
+                },
+            },
+            tooltip: {
+                backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                titleColor: '#f8fafc',
+                bodyColor: '#e2e8f0',
+                padding: 10,
+                callbacks: {
+                    title: (items) => (isHe ? `גיל ${items?.[0]?.label}` : `Age ${items?.[0]?.label}`),
+                    label: (ctx) => {
+                        const v = ctx.parsed.y;
+                        if (v == null) return null;
+                        if (ctx.dataset.yAxisID === 'yPension') {
+                            return `${ctx.dataset.label}: ${formatCurrency(v)}/${isHe ? 'ח׳' : 'mo'}`;
+                        }
+                        return `${ctx.dataset.label}: ${fmtShort(v, isHe)}`;
+                    },
+                },
+            },
+        },
+        scales: {
+            x: {
+                grid: { display: false },
+                ticks: { color: isLight ? '#475569' : '#94a3b8', font: { size: 10 }, maxRotation: 0, autoSkip: true },
+            },
+            yPortfolio: {
+                type: 'linear',
+                position: isHe ? 'right' : 'left',
+                grid: { color: isLight ? 'rgba(148,163,184,0.2)' : 'rgba(255,255,255,0.07)' },
+                ticks: {
+                    color: isLight ? '#047857' : '#34d399',
+                    font: { size: 10 },
+                    callback: (v) => fmtShort(v, isHe),
+                },
+            },
+            yPension: {
+                type: 'linear',
+                position: isHe ? 'left' : 'right',
+                grid: { drawOnChartArea: false },
+                ticks: {
+                    color: isLight ? '#0369a1' : '#38bdf8',
+                    font: { size: 10 },
+                    callback: (v) => fmtShort(v, isHe),
+                },
+            },
+        },
+    }), [isLight, isHe, formatCurrency]);
+
+    const displayedPathRows = useMemo(() => {
+        if (!selectedPathPoints.length) return [];
+        if (showAllPathYears) return selectedPathPoints;
+        const milestones = new Set([selectedPathRow?.claimAge, 65, analysis?.officialAge, 70, 75, 80, 85, 90, 95, 100]);
+        return selectedPathPoints.filter((p) => milestones.has(p.age) || p.lumpSum > 0);
+    }, [selectedPathPoints, showAllPathYears, selectedPathRow, analysis]);
+
+    if (!analysis?.hasEligibleSources || analysis.rows.length === 0) {
+        return (
+            <div className={`rounded-xl border p-6 text-center ${cardBg}`}>
+                <Landmark size={24} className="mx-auto mb-2 text-amber-400" />
+                <p className={`text-sm font-semibold ${strong}`}>
+                    {isHe ? 'לא נמצאו מקורות פנסיה או ביטוח מנהלים פעילים לבדיקה' : 'No active pension or managers insurance sources found'}
+                </p>
+                <p className={`mt-1 text-xs ${muted}`}>
+                    {isHe
+                        ? 'הוסף מקורות קצבה במסך הפנסיה כדי להשוות מתי משתלם להתחיל למשוך קצבה.'
+                        : 'Add annuity sources in the Pension screen to compare claiming ages.'}
+                </p>
+            </div>
+        );
+    }
+
+    const earlyRows = analysis.rows.filter((r) => r.claimAge < analysis.officialAge);
+    const bestEarly = earlyRows.length > 0
+        ? earlyRows.reduce((b, r) => (r.netWorthAtTarget > b.netWorthAtTarget ? r : b), earlyRows[0])
+        : null;
+
+    const insightText = (() => {
+        if (!bestW || !base) return null;
+        if (bestW.claimAge < base.claimAge) {
+            return isHe
+                ? `עד גיל ${targetWealthAge}, הקדמת הקצבה לגיל ${bestW.claimAge} מנצחת ב־${fmtSignedShort(bestW.netWorthDeltaAtTarget, true)} — היא שומרת עוד ${fmtSignedShort(bestW.portfolioDeltaAtOfficial, true)} בתיק ההשקעות בגיל ${base.claimAge}, במחיר ירידה קבועה של ${formatCurrency(Math.abs(bestW.pensionDeltaAtSteady))}/ח׳ בקצבה.${bestW.breakEvenAgeVsOfficial ? ` גיל האיזון מול המתנה ל־${base.claimAge} הוא ${bestW.breakEvenAgeVsOfficial}.` : ` ההקדמה נשארת עדיפה גם בגיל 100.`}`
+                : `Through age ${targetWealthAge}, claiming early at ${bestW.claimAge} leads by ${fmtSignedShort(bestW.netWorthDeltaAtTarget, false)} — keeping ${fmtSignedShort(bestW.portfolioDeltaAtOfficial, false)} more invested at ${base.claimAge}, at the cost of ${formatCurrency(Math.abs(bestW.pensionDeltaAtSteady))}/mo lower permanent pension.${bestW.breakEvenAgeVsOfficial ? ` Break-even vs waiting to ${base.claimAge} is age ${bestW.breakEvenAgeVsOfficial}.` : ''}`;
+        }
+        if (bestW.claimAge === base.claimAge) {
+            return isHe
+                ? `המתנה לגיל הפרישה הרשמי (${base.claimAge}) עדיפה על הקדמה עד גיל ${targetWealthAge}.${bestEarly ? ` הקדמה לגיל ${bestEarly.claimAge} אמנם משאירה עוד ${fmtSignedShort(bestEarly.portfolioDeltaAtOfficial, true)} בתיק בגיל ${base.claimAge}, אבל הפגיעה בקצבה (${fmtSignedShort(bestEarly.pensionDeltaAtSteady, true)}/ח׳) והמס לפני 161ד עולים על החיסכון${bestEarly.breakEvenAgeVsOfficial ? ` כבר מגיל ${bestEarly.breakEvenAgeVsOfficial}` : ''}.` : ''}`
+                : `Waiting until official retirement age (${base.claimAge}) outperforms early claiming through age ${targetWealthAge}.`;
+        }
+        return isHe
+            ? `דחיית הקצבה לגיל ${bestW.claimAge} מנצחת עד גיל ${targetWealthAge} בפער של ${fmtSignedShort(bestW.netWorthDeltaAtTarget, true)} בזכות מקדם קצבה משופר (${bestW.appliedCoefficient} מול ${base.appliedCoefficient}) ותוספת קצבה קבועה של ${fmtSignedShort(bestW.pensionDeltaAtSteady, true)}/ח׳.`
+            : `Deferring pension to age ${bestW.claimAge} wins through age ${targetWealthAge} by ${fmtSignedShort(bestW.netWorthDeltaAtTarget, false)} thanks to a better annuity factor (${bestW.appliedCoefficient} vs ${base.appliedCoefficient}) and ${fmtSignedShort(bestW.pensionDeltaAtSteady, false)}/mo higher permanent pension.`;
+    })();
+
+    const pillBtn = (active) =>
+        `px-2.5 py-1 rounded-lg text-xs font-medium transition-colors border ${
+            active
+                ? (isLight ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-indigo-500 text-white border-indigo-400')
+                : (isLight ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100' : 'bg-white/5 text-slate-300 border-white/15 hover:bg-white/10')
+        }`;
+
+    // Preview row for per-source live amounts in the top control strip (highlighted row or first early age)
+    const previewRow = (highlightedAge != null
+        ? analysis.rows.find((r) => r.claimAge === highlightedAge)
+        : null) || analysis.rows[0];
+    const previewBySourceId = new Map((previewRow?.perSource || []).map((p) => [p.id, p]));
+
+    return (
+        <div className="flex flex-col gap-3">
+            {/* Per-Source Independent Early Claiming Controls */}
+            <div className={`rounded-xl border p-3 flex flex-col gap-2 ${cardBg}`}>
+                <div className="flex flex-col gap-1.5">
+                    {eligibleSources.map((src) => {
+                        const curFrac = effectiveFractions[src.id] ?? 0;
+                        const ps = previewBySourceId.get(src.id);
+                        return (
+                            <div
+                                key={src.id}
+                                className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border ${
+                                    curFrac > 0
+                                        ? (isLight ? 'bg-white border-emerald-200' : 'bg-black/20 border-emerald-500/25')
+                                        : (isLight ? 'bg-slate-100/70 border-slate-200 opacity-75' : 'bg-white/[0.02] border-white/10 opacity-75')
+                                }`}
+                            >
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <span className={`text-xs font-semibold ${strong}`}>{src.name}</span>
+                                    <span className={`text-[11px] ${muted}`}>
+                                        (<bdi dir="ltr">{isHe ? `גיל ${src.baseStartAge}` : `age ${src.baseStartAge}`}{src.baseCoefficient ? ` · ${isHe ? 'מקדם' : 'c.'} ${src.baseCoefficient}` : ''}</bdi>)
+                                    </span>
+                                </div>
+
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <div className="flex items-center gap-1">
+                                        {SOURCE_FRACTION_OPTIONS.map((opt) => {
+                                            const active = !matchSpending && Math.abs(curFrac - opt.val) < 0.01;
+                                            return (
+                                                <button
+                                                    key={opt.val}
+                                                    type="button"
+                                                    onClick={() => setSourceFraction(src.id, opt.val)}
+                                                    className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors ${
+                                                        active
+                                                            ? (opt.val === 0
+                                                                ? (isLight ? 'bg-slate-600 text-white border-slate-600' : 'bg-slate-600 text-white border-slate-500')
+                                                                : (isLight ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-emerald-500 text-white border-emerald-400'))
+                                                            : (isLight ? 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100' : 'bg-white/5 text-slate-300 border-white/15 hover:bg-white/10')
+                                                    }`}
+                                                >
+                                                    {isHe ? opt.labelHe : opt.labelEn}
+                                                </button>
+                                            );
+                                        })}
+                                        {matchSpending && ps && (
+                                            <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                                                ps.earlyFractionPct > 0
+                                                    ? (isLight ? 'bg-indigo-100 text-indigo-700 border-indigo-300' : 'bg-indigo-500/25 text-indigo-200 border-indigo-400/40')
+                                                    : (isLight ? 'bg-slate-100 text-slate-500 border-slate-200' : 'bg-white/5 text-slate-400 border-white/10')
+                                            }`}>
+                                                {ps.earlyFractionPct > 0
+                                                    ? (isHe ? `אוטומטי: ${ps.earlyFractionPct}%` : `Auto: ${ps.earlyFractionPct}%`)
+                                                    : (isHe ? 'אוטומטי: 0% (נדחה)' : 'Auto: 0% (deferred)')}
+                                            </span>
+                                        )}
+                                    </div>
+                                    <span className={`text-xs font-semibold tabular-nums min-w-[96px] text-end ${
+                                        ps?.earlyGrossMonthly > 0
+                                            ? (isLight ? 'text-emerald-700' : 'text-emerald-300')
+                                            : muted
+                                    }`}>
+                                        {ps?.earlyGrossMonthly > 0
+                                            ? (isHe
+                                                ? `${formatCurrency(ps.earlyGrossMonthly)}/ח׳ (ב־${previewRow.claimAge})`
+                                                : `${formatCurrency(ps.earlyGrossMonthly)}/mo (at ${previewRow.claimAge})`)
+                                            : (isHe ? `נשאר לגיל ${src.baseStartAge}` : `Stays at ${src.baseStartAge}`)}
+                                    </span>
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+
+                {/* Secondary Controls Row: Match Spending + ValueView + Target Age + Chart Metric */}
+                <div className={`flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                            type="button"
+                            onClick={() => setMatchSpending((v) => !v)}
+                            className={pillBtn(matchSpending)}
+                            title={isHe
+                                ? 'מקטין אוטומטית את המקורות הפעילים כך שסה״כ הקצבה המוקדמת תכסה בדיוק את יעד ההוצאה החודשית, ואת השאר משאיר לצבור עד 67'
+                                : 'Automatically scales active sources to match target monthly spending, leaving the rest compounding to 67'}
+                        >
+                            {isHe ? 'התאם אוטומטית ליעד ההוצאה' : 'Auto-Match Spending'}
+                        </button>
+                        <ValueViewToggle inputs={inputs} language={isHe ? 'he' : 'en'} />
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-1">
+                            <span className={`text-xs ${muted}`}>{isHe ? 'גיל יעד:' : 'Target age:'}</span>
+                            {TARGET_AGES.map((age) => (
+                                <button
+                                    key={age}
+                                    type="button"
+                                    onClick={() => setTargetWealthAge(age)}
+                                    className={pillBtn(targetWealthAge === age)}
+                                >
+                                    {age}
+                                </button>
+                            ))}
+                        </div>
+                        <div className="flex items-center gap-1">
+                            <button type="button" onClick={() => setChartMetric('netWorth')} className={pillBtn(chartMetric === 'netWorth')}>
+                                {isHe ? `עושר בגיל ${targetWealthAge}` : `Wealth at ${targetWealthAge}`}
+                            </button>
+                            <button type="button" onClick={() => setChartMetric('income')} className={pillBtn(chartMetric === 'income')}>
+                                {isHe ? `הכנסה חודשית (${analysis.officialAge}+)` : `Monthly Income (${analysis.officialAge}+)`}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {/* Bottom-line insight + quick button to inspect optimal path */}
+            {insightText && (
+                <div className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2.5 flex-wrap text-xs leading-relaxed ${
+                    isLight ? 'bg-indigo-50/80 border-indigo-200 text-slate-800' : 'bg-indigo-500/10 border-indigo-400/25 text-indigo-100'
+                }`}>
+                    <div className="flex items-start gap-2.5 flex-1 min-w-[240px]">
+                        <Sparkles size={15} className="text-indigo-400 shrink-0 mt-0.5" />
+                        <span>{insightText}</span>
+                    </div>
+                    {bestW && (
+                        <button
+                            type="button"
+                            onClick={() => openPathForAge(bestW.claimAge)}
+                            className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors"
+                        >
+                            <TrendingUp size={13} />
+                            {isHe ? `הצג מסלול מיטבי (גיל ${bestW.claimAge})` : `View Optimal Path (Age ${bestW.claimAge})`}
+                        </button>
+                    )}
+                </div>
+            )}
+
+            {/* Chart */}
+            {chartData && (
+                <div className={`rounded-xl border p-3 ${cardBg}`}>
+                    <div className="h-44">
+                        <Bar data={chartData} options={chartOptions} />
+                    </div>
+                    <div className={`mt-1.5 flex items-center justify-between flex-wrap gap-2 text-[11px] ${muted}`}>
+                        <div className="flex items-center gap-3">
+                            <span className="inline-flex items-center gap-1">
+                                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
+                                {isHe ? 'הגיל המיטבי' : 'Optimal Age'}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                                <span className="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block" />
+                                {isHe ? `גיל פרישה רשמי (${analysis.officialAge})` : `Official Age (${analysis.officialAge})`}
+                            </span>
+                        </div>
+                        <span>
+                            {purchasingPowerView
+                                ? (isHe ? 'במונחי כוח קנייה של היום (ריאלי)' : 'In today’s purchasing power (real)')
+                                : (isHe ? 'בסכומים נומינליים (שקלים בחשבון)' : 'In nominal account values')}
+                        </span>
+                    </div>
+                </div>
+            )}
+
+            {/* Comparison Table */}
+            <div className={`rounded-xl border overflow-hidden ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+                <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                        <thead className={isLight ? 'bg-slate-100 text-slate-600' : 'bg-white/5 text-slate-300'}>
+                            <tr>
+                                <th className="py-2 px-2 text-start font-semibold">{isHe ? 'גיל התחלה' : 'Claim Age'}</th>
+                                {eligibleSources.map((src) => (
+                                    <th key={src.id} className="py-2 px-2 text-end font-semibold whitespace-nowrap">
+                                        {src.name}
+                                        <span className={`block text-[10px] font-normal ${muted}`}>
+                                            {isHe ? 'ברוטו / מקדם' : 'Gross / Coeff'}
+                                        </span>
+                                    </th>
+                                ))}
+                                <th className="py-2 px-2 text-end font-semibold">
+                                    {isHe ? `סה״כ קצבה נטו (${analysis.officialAge}+)` : `Total Net Pension (${analysis.officialAge}+)`}
+                                    <span className={`block text-[10px] font-normal ${muted}`}>
+                                        {isHe ? 'ובהתחלה לפני 161ד' : '& initial pre-161d'}
+                                    </span>
+                                </th>
+                                <th className="py-2 px-2 text-end font-semibold">
+                                    {isHe ? `תיק השקעות ב־${analysis.horizonEvalAge}` : `Portfolio at ${analysis.horizonEvalAge}`}
+                                    <span className={`block text-[10px] font-normal ${muted}`}>
+                                        {isHe ? `צמיחה ${analysis.postOfficialRatePct}% מ־${analysis.bridgeStopAge}` : `${analysis.postOfficialRatePct}% growth from ${analysis.bridgeStopAge}`}
+                                    </span>
+                                </th>
+                                <th className="py-2 px-2 text-end font-semibold">{isHe ? `הכנסה כוללת (${analysis.postOfficialRatePct}%+קצבה)` : `Total Income (${analysis.postOfficialRatePct}%+Pen)`}</th>
+                                <th className="py-2 px-2 text-end font-semibold">{isHe ? `עושר בגיל ${targetWealthAge}` : `Wealth at ${targetWealthAge}`}</th>
+                                <th className="py-2 px-2 text-center font-semibold">{isHe ? `איזון מול ${analysis.officialAge}` : `Break-even vs ${analysis.officialAge}`}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {analysis.rows.map((r) => {
+                                const isBest = r.claimAge === bestW?.claimAge;
+                                const isSelected = r.claimAge === highlightedAge;
+                                const totalCols = 6 + eligibleSources.length;
+                                return (
+                                    <React.Fragment key={r.claimAge}>
+                                    <tr
+                                        onClick={() => openPathForAge(r.claimAge)}
+                                        className={`border-t cursor-pointer transition-colors ${
+                                            isSelected
+                                                ? (isLight ? 'bg-indigo-100/80 border-indigo-200' : 'bg-indigo-500/20 border-indigo-400/30')
+                                                : r.isOfficialAge
+                                                    ? (isLight ? 'bg-amber-50/80 border-amber-200' : 'bg-amber-500/10 border-amber-400/20')
+                                                    : isBest
+                                                        ? (isLight ? 'bg-emerald-50/70 border-emerald-200' : 'bg-emerald-500/10 border-emerald-400/20')
+                                                        : (isLight ? 'border-slate-100 hover:bg-slate-50' : 'border-white/5 hover:bg-white/5')
+                                        }`}
+                                    >
+                                        <td className={`py-2 px-2 font-bold whitespace-nowrap ${strong}`}>
+                                            <span className="inline-flex items-center gap-1">
+                                                {isSelected
+                                                    ? <ChevronUp size={13} className="text-indigo-400 shrink-0" />
+                                                    : <ChevronDown size={13} className={`${muted} shrink-0`} />}
+                                                <bdi dir="ltr">{r.claimAge}</bdi>
+                                            </span>
+                                            {r.isOfficialAge && (
+                                                <span className="ms-1.5 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 text-[10px] font-semibold">
+                                                    {isHe ? 'רשמי' : 'Official'}
+                                                </span>
+                                            )}
+                                            {isBest && (
+                                                <span className="ms-1.5 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 text-[10px] font-semibold">
+                                                    {isHe ? 'מיטבי' : 'Best'}
+                                                </span>
+                                            )}
+                                            {r.isBeforeOfficial && r.appliedFractionPct < 100 && (
+                                                <div className={`text-[10px] font-normal ${muted}`}>
+                                                    {isHe ? `${r.appliedFractionPct}% מוקדם` : `${r.appliedFractionPct}% early`}
+                                                </div>
+                                            )}
+                                        </td>
+                                        {(r.perSource || []).map((ps) => (
+                                            <td
+                                                key={ps.id}
+                                                className={`py-2 px-2 text-end tabular-nums whitespace-nowrap ${ps.isShifted ? strong : muted}`}
+                                                title={ps.projectedBalance > 0 && ps.appliedCoefficient
+                                                    ? (isHe
+                                                        ? `${ps.name} (גיל ${ps.startAge}): יתרה ${fmtShort(ps.projectedBalance, true)} ÷ מקדם ${ps.appliedCoefficient} = ${formatCurrency(ps.grossMonthly)}/ח׳ ברוטו`
+                                                        : `${ps.name} (age ${ps.startAge}): ${fmtShort(ps.projectedBalance, false)} ÷ ${ps.appliedCoefficient} = ${formatCurrency(ps.grossMonthly)}/mo gross`)
+                                                    : undefined}
+                                            >
+                                                <div className="font-semibold">
+                                                    <bdi dir="ltr">{formatCurrency(ps.grossMonthly)}</bdi>
+                                                    {ps.isPartial && ps.earlyGrossMonthly > 0 && (
+                                                        <span className="ms-1 text-[10px] font-medium text-emerald-400">
+                                                            (<bdi dir="ltr">{formatCurrency(ps.earlyGrossMonthly)}</bdi> · {ps.earlyFractionPct}%)
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className={`text-[10px] ${muted}`}>
+                                                    {ps.appliedCoefficient != null && (
+                                                        <span>{isHe ? `מקדם ${ps.appliedCoefficient}` : `c. ${ps.appliedCoefficient}`}</span>
+                                                    )}
+                                                    {!ps.isShifted && (
+                                                        <span> · {isHe ? `מגיל ${ps.startAge}` : `at ${ps.startAge}`}</span>
+                                                    )}
+                                                </div>
+                                            </td>
+                                        ))}
+                                        <td className={`py-2 px-2 text-end tabular-nums whitespace-nowrap ${strong}`}>
+                                            <div className="font-bold">
+                                                <bdi dir="ltr">{formatCurrency(r.netPensionAtSteady)}</bdi>
+                                                {!r.isOfficialAge && (
+                                                    <span className={`ms-1 text-[10px] font-medium ${r.pensionDeltaAtSteady >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                        (<bdi dir="ltr">{fmtSignedShort(r.pensionDeltaAtSteady, isHe)}</bdi>)
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {r.isBeforeOfficial && (
+                                                <div className="text-[10px] text-amber-400">
+                                                    {isHe
+                                                        ? `בגיל ${r.claimAge}: ${formatCurrency(r.netPensionAtClaim)} (מס ${r.taxPctAtClaim}%)`
+                                                        : `At ${r.claimAge}: ${formatCurrency(r.netPensionAtClaim)} (${r.taxPctAtClaim}% tax)`}
+                                                </div>
+                                            )}
+                                        </td>
+                                        <td className={`py-2 px-2 text-end tabular-nums whitespace-nowrap ${strong}`}>
+                                            <div><bdi dir="ltr">{fmtShort(r.portfolioAtHorizon, isHe)}</bdi></div>
+                                            {!r.isOfficialAge && r.portfolioDeltaAtHorizon !== 0 && (
+                                                <div className={`text-[10px] ${r.portfolioDeltaAtHorizon >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                    <bdi dir="ltr">{fmtSignedShort(r.portfolioDeltaAtHorizon, isHe)}</bdi>
+                                                </div>
+                                            )}
+                                        </td>
+                                        <td className="py-2 px-2 text-end tabular-nums whitespace-nowrap font-semibold text-indigo-400">
+                                            <bdi dir="ltr">{formatCurrency(r.totalMonthlyIncomeAtSteady)}</bdi>
+                                        </td>
+                                        <td className={`py-2 px-2 text-end tabular-nums whitespace-nowrap font-bold ${strong}`}>
+                                            <div><bdi dir="ltr">{fmtShort(r.netWorthAtTarget, isHe)}</bdi></div>
+                                            {!r.isOfficialAge && (
+                                                <div className={`text-[10px] font-medium ${r.netWorthDeltaAtTarget >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                    <bdi dir="ltr">{fmtSignedShort(r.netWorthDeltaAtTarget, isHe)}</bdi>
+                                                </div>
+                                            )}
+                                        </td>
+                                        <td className={`py-2 px-2 text-center whitespace-nowrap text-[11px] ${muted}`}>
+                                            {r.isOfficialAge
+                                                ? (isHe ? 'בסיס' : 'Baseline')
+                                                : r.isBeforeOfficial
+                                                    ? (r.breakEvenAgeVsOfficial === analysis.officialAge
+                                                        ? <span className="text-rose-400">{isHe ? `${analysis.officialAge} עדיף מיד` : `${analysis.officialAge} wins now`}</span>
+                                                        : r.breakEvenAgeVsOfficial
+                                                            ? <span className="text-amber-400">{isHe ? `עד גיל ${r.breakEvenAgeVsOfficial}` : `Up to ${r.breakEvenAgeVsOfficial}`}</span>
+                                                            : <span className="text-emerald-400">{isHe ? 'עדיף גם ב־100' : 'Wins to 100'}</span>)
+                                                    : (r.breakEvenAgeVsOfficial
+                                                        ? <span className="text-sky-400">{isHe ? `מגיל ${r.breakEvenAgeVsOfficial}` : `From ${r.breakEvenAgeVsOfficial}`}</span>
+                                                        : <span>{isHe ? 'מעל 100' : '> 100'}</span>)}
+                                        </td>
+                                    </tr>
+                                    {isSelected && selectedPathRow && selectedPathChartData && (
+                                        <tr className={`border-t ${isLight ? 'border-indigo-200 bg-slate-50/90' : 'border-indigo-400/25 bg-slate-900/60'}`}>
+                                            <td colSpan={totalCols} className="p-3">
+                                                <div
+                                                    ref={pathSectionRef}
+                                                    className={`rounded-xl border p-3 flex flex-col gap-3 ${
+                                                        isLight ? 'bg-emerald-50/50 border-emerald-200' : 'bg-emerald-500/[0.06] border-emerald-400/25'
+                                                    }`}
+                                                >
+                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                            <TrendingUp size={16} className="text-emerald-400" />
+                                                            <h4 className={`text-sm font-bold ${strong}`}>
+                                                                {isHe
+                                                                    ? `מסלול מפורט לאורך השנים: התחלת קצבה בגיל ${selectedPathRow.claimAge} (${selectedPathRow.claimAge} ← 100)`
+                                                                    : `Detailed Lifetime Path: Claiming at Age ${selectedPathRow.claimAge} (${selectedPathRow.claimAge} → 100)`}
+                                                            </h4>
+                                                            {selectedPathRow.claimAge === bestW?.claimAge && (
+                                                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 text-[10px] font-semibold">
+                                                                    {isHe ? 'מיטבי' : 'Optimal'}
+                                                                </span>
+                                                            )}
+                                                            {selectedPathRow.isOfficialAge && (
+                                                                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 text-[10px] font-semibold">
+                                                                    {isHe ? 'בסיס (רשמי)' : 'Baseline (Official)'}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                                            {bestW && selectedPathRow.claimAge !== bestW.claimAge && (
+                                                                <button type="button" onClick={() => setHighlightedAge(bestW.claimAge)} className={pillBtn(false)}>
+                                                                    {isHe ? `מיטבי (${bestW.claimAge})` : `Optimal (${bestW.claimAge})`}
+                                                                </button>
+                                                            )}
+                                                            {!selectedPathRow.isOfficialAge && (
+                                                                <button type="button" onClick={() => setHighlightedAge(analysis.officialAge)} className={pillBtn(false)}>
+                                                                    {isHe ? `בסיס (${analysis.officialAge})` : `Base (${analysis.officialAge})`}
+                                                                </button>
+                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setShowAllPathYears((v) => !v)}
+                                                                className={pillBtn(showAllPathYears)}
+                                                            >
+                                                                {showAllPathYears
+                                                                    ? (isHe ? 'אבני דרך בלבד' : 'Milestones Only')
+                                                                    : (isHe ? 'כל השנים' : 'All Years')}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setHighlightedAge(null)}
+                                                                aria-label={isHe ? 'סגור מסלול' : 'Close path'}
+                                                                className={`p-1 rounded-lg transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-white/10 text-slate-400'}`}
+                                                            >
+                                                                <X size={15} />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Dual-axis chart: Portfolio Balance (Line) + Net Monthly Pension (Bars) */}
+                                                    <div className={`rounded-lg border p-2.5 ${cardBg}`}>
+                                                        <div className="h-56">
+                                                            <ReactChart type="bar" data={selectedPathChartData} options={selectedPathChartOptions} />
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Milestone / Year-by-year table */}
+                                                    <div className={`rounded-lg border overflow-hidden ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+                                                        <div className="max-h-56 overflow-y-auto custom-scrollbar">
+                                                            <table className="w-full text-xs">
+                                                                <thead className={`sticky top-0 z-10 ${isLight ? 'bg-slate-100 text-slate-600' : 'bg-slate-800/95 text-slate-300'}`}>
+                                                                    <tr>
+                                                                        <th className="py-1.5 px-2 text-start font-semibold">{isHe ? 'גיל' : 'Age'}</th>
+                                                                        <th className="py-1.5 px-2 text-end font-semibold">{isHe ? 'תיק השקעות' : 'Portfolio'}</th>
+                                                                        {!selectedPathRow.isOfficialAge && (
+                                                                            <th className="py-1.5 px-2 text-end font-semibold">{isHe ? `פער מול ${analysis.officialAge}` : `Vs ${analysis.officialAge}`}</th>
+                                                                        )}
+                                                                        <th className="py-1.5 px-2 text-end font-semibold">{isHe ? 'קצבה נטו/ח׳' : 'Net Pension/mo'}</th>
+                                                                        <th className="py-1.5 px-2 text-end font-semibold">{isHe ? 'הוצאה/ח׳' : 'Expense/mo'}</th>
+                                                                        <th className="py-1.5 px-2 text-end font-semibold">{isHe ? 'עודף מושקע / משיכה' : 'Surplus / Draw'}</th>
+                                                                        <th className="py-1.5 px-2 text-start font-semibold">{isHe ? 'אירוע' : 'Event'}</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody>
+                                                                    {displayedPathRows.map((p) => {
+                                                                        const baseAtAge = baselinePathByAge.get(p.age)?.portfolio;
+                                                                        const deltaVsBase = baseAtAge != null ? p.portfolio - baseAtAge : null;
+                                                                        const events = [];
+                                                                        if (p.age === selectedPathRow.claimAge) events.push(isHe ? 'תחילת קצבה' : 'Claim start');
+                                                                        if (p.age === analysis.officialAge) events.push(isHe ? '161ד + ביטוח לאומי' : '161d + NI');
+                                                                        if (p.lumpSum > 0) events.push(isHe ? `הון הוני +${fmtShort(p.lumpSum, true)}` : `Lump +${fmtShort(p.lumpSum, false)}`);
+                                                                        return (
+                                                                            <tr
+                                                                                key={p.age}
+                                                                                className={`border-t ${
+                                                                                    p.age === analysis.officialAge
+                                                                                        ? (isLight ? 'bg-amber-50/70 border-amber-200' : 'bg-amber-500/10 border-amber-400/20')
+                                                                                        : (isLight ? 'border-slate-100' : 'border-white/5')
+                                                                                }`}
+                                                                            >
+                                                                                <td className={`py-1.5 px-2 font-bold tabular-nums ${strong}`}>{p.age}</td>
+                                                                                <td className={`py-1.5 px-2 text-end font-semibold tabular-nums ${strong}`}>
+                                                                                    <bdi dir="ltr">{fmtShort(p.portfolio, isHe)}</bdi>
+                                                                                </td>
+                                                                                {!selectedPathRow.isOfficialAge && (
+                                                                                    <td className={`py-1.5 px-2 text-end tabular-nums text-[11px] font-medium ${
+                                                                                        deltaVsBase == null ? muted : deltaVsBase >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                                                                    }`}>
+                                                                                        {deltaVsBase != null ? <bdi dir="ltr">{fmtSignedShort(deltaVsBase, isHe)}</bdi> : '—'}
+                                                                                    </td>
+                                                                                )}
+                                                                                <td className="py-1.5 px-2 text-end tabular-nums font-medium text-sky-400">
+                                                                                    <bdi dir="ltr">{formatCurrency(p.netPensionMonthly)}</bdi>
+                                                                                </td>
+                                                                                <td className={`py-1.5 px-2 text-end tabular-nums ${muted}`}>
+                                                                                    <bdi dir="ltr">{formatCurrency(p.livingExpenseMonthly)}</bdi>
+                                                                                </td>
+                                                                                <td className={`py-1.5 px-2 text-end tabular-nums text-[11px] font-medium ${
+                                                                                    p.surplusReinvestedMonthly > 0
+                                                                                        ? 'text-emerald-400'
+                                                                                        : p.portfolioDrawMonthly > 0
+                                                                                            ? 'text-amber-400'
+                                                                                            : muted
+                                                                                }`}>
+                                                                                    {p.surplusReinvestedMonthly > 0
+                                                                                        ? <bdi dir="ltr">+{formatCurrency(p.surplusReinvestedMonthly)}</bdi>
+                                                                                        : p.portfolioDrawMonthly > 0
+                                                                                            ? <bdi dir="ltr">-{formatCurrency(p.portfolioDrawMonthly)}</bdi>
+                                                                                            : '0'}
+                                                                                </td>
+                                                                                <td className={`py-1.5 px-2 text-[11px] ${muted}`}>
+                                                                                    {events.length > 0 ? events.join(' · ') : '—'}
+                                                                                </td>
+                                                                            </tr>
+                                                                        );
+                                                                    })}
+                                                                </tbody>
+                                                            </table>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    )}
+                                    </React.Fragment>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            {/* Assumptions footnote */}
+            <div className={`flex items-start gap-1.5 text-[11px] ${muted}`}>
+                <Info size={13} className="shrink-0 mt-0.5" />
+                <span>
+                    {isHe
+                        ? `הסימולציה כוללת: התאמת מקדם קצבה אקטוארית וצבירה לכל גיל, מיסוי מלא ללא פטור 161ד וללא ביטוח לאומי לפני גיל ${analysis.officialAge}, כניסת 161ד וביטוח לאומי בגיל ${analysis.officialAge}, הפחתת משיכות מתיק ההשקעות, והשוואת עושר כולל תחת הוצאות מחיה זהות עד גיל 100 (עודף קצבה מושקע בתיק).`
+                        : `Includes actuarial annuity coefficient & compounding per claim age, full income tax without 161d or NI before age ${analysis.officialAge}, 161d & NI from ${analysis.officialAge}, exact portfolio withdrawal reduction, and identical living expenses through age 100 (pension surplus reinvested).`}
+                    {analysis.lumpSumsIncluded?.length > 0 && (
+                        <>
+                            {' '}
+                            <strong className={strong}>
+                                {isHe ? 'סכומים הוניים מהפנסיה שנכללים בתיק:' : 'Pension lump sums included in portfolio:'}
+                            </strong>{' '}
+                            {analysis.lumpSumsIncluded
+                                .map((l) => `${l.label} (${fmtShort(l.amountDisplay, isHe)} ${isHe ? `בגיל ${l.age}` : `at ${l.age}`})`)
+                                .join(', ')}
+                            .
+                        </>
+                    )}
+                </span>
+            </div>
+        </div>
+    );
+}

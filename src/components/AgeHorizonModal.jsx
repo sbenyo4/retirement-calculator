@@ -14,15 +14,17 @@ import {
     resolveContributionYears,
 } from '../utils/pensionCalculator';
 import { formatCurrency as formatCurrencyUtil } from '../utils/formatters';
+import EarlyPensionTab from './EarlyPensionTab';
 
 const HORIZON_MAX_AGE = 100;
 const WITHDRAW_PRESETS = [0, 1, 2, 3, 4];
 
-export default function AgeHorizonModal({ inputs, onClose, t, language }) {
+export default function AgeHorizonModal({ inputs, onClose, t, language, initialTab = 'horizon' }) {
     const { theme } = useTheme();
     const isLight = theme === 'light';
     const isHe = language === 'he';
     const formatCurrency = useCallback((val) => formatCurrencyUtil(Math.round(val || 0), language), [language]);
+    const [activeTab, setActiveTab] = useState(initialTab);
 
     useBodyScrollLock(true);
     const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(true, {
@@ -459,7 +461,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language }) {
                 style={dragStyle}
                 dir={isHe ? 'rtl' : 'ltr'}
                 onClick={(e) => e.stopPropagation()}
-                className={`relative w-full max-w-4xl max-h-[90vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden ${isLight
+                className={`relative w-full ${activeTab === 'earlyPension' ? 'max-w-6xl' : 'max-w-4xl'} max-h-[90vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden ${isLight
                     ? 'bg-white ring-1 ring-slate-200 text-slate-900'
                     : 'bg-slate-900 ring-1 ring-white/15 text-white'}`}
             >
@@ -486,18 +488,55 @@ export default function AgeHorizonModal({ inputs, onClose, t, language }) {
                         </div>
                     </div>
 
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.stopPropagation()}
-                        onClick={onClose}
-                        className={`p-1.5 rounded-lg transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-white/10 text-gray-400'}`}
-                    >
-                        <X size={18} />
-                    </button>
+                    <div className="flex items-center gap-2">
+                        {hasPensionSources && (
+                            <div
+                                onMouseDown={(e) => e.stopPropagation()}
+                                className={`flex items-center p-0.5 rounded-xl border text-xs ${isLight ? 'bg-slate-200/70 border-slate-300' : 'bg-black/30 border-white/15'}`}
+                            >
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveTab('horizon')}
+                                    className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${activeTab === 'horizon'
+                                        ? (isLight ? 'bg-white text-slate-900 shadow-sm' : 'bg-white/15 text-white')
+                                        : (isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-white')}`}
+                                >
+                                    {isHe ? `מסלול עד ${maxAge}` : `Path to ${maxAge}`}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveTab('earlyPension')}
+                                    className={`px-2.5 py-1 rounded-lg font-medium transition-colors flex items-center gap-1 ${activeTab === 'earlyPension'
+                                        ? (isLight ? 'bg-white text-indigo-700 shadow-sm' : 'bg-indigo-500/30 text-indigo-200')
+                                        : (isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-white')}`}
+                                >
+                                    <Landmark size={13} />
+                                    {isHe ? 'הקדמת פנסיה (60–70)' : 'Early Pension (60–70)'}
+                                </button>
+                            </div>
+                        )}
+                        <button
+                            type="button"
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onClick={onClose}
+                            className={`p-1.5 rounded-lg transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-white/10 text-gray-400'}`}
+                        >
+                            <X size={18} />
+                        </button>
+                    </div>
                 </div>
 
                 {/* Body */}
                 <div className="flex-1 overflow-y-auto custom-scrollbar scrollbar-right p-4 sm:p-5 pb-6 space-y-3.5">
+                    {activeTab === 'earlyPension' ? (
+                        <EarlyPensionTab
+                            inputs={inputs}
+                            isLight={isLight}
+                            isHe={isHe}
+                            formatCurrency={formatCurrency}
+                        />
+                    ) : (
+                    <>
                     {/* Top Row: Survival Banner + Post-Bridge Annual % Withdrawal Control */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                         <div className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold ${ranOutAtAge === null
@@ -799,6 +838,8 @@ export default function AgeHorizonModal({ inputs, onClose, t, language }) {
                             </table>
                         </div>
                     </div>
+                    </>
+                    )}
                 </div>
             </div>
         </div>,

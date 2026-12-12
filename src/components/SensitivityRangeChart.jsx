@@ -39,6 +39,7 @@ const PARAMETER_TYPES = {
     SURPLUS_RATE: 'surplusRate',
     INCOME: 'income',
     RETIREMENT_AGE: 'retirementAge',
+    RETIREMENT_END_AGE: 'retirementEndAge',
     INFLATION: 'inflation',
     TARGET_END_BALANCE: 'targetEndBalance'
 };
@@ -95,6 +96,15 @@ const PARAMETER_CONFIG = {
         step: 1,
         defaultRange: [50, 67],
         inputKey: 'retirementStartAge',
+        format: (v) => `${v}`,
+        unit: ''
+    },
+    [PARAMETER_TYPES.RETIREMENT_END_AGE]: {
+        min: 50,
+        max: 100,
+        step: 1,
+        defaultRange: [60, 70],
+        inputKey: 'retirementEndAge',
         format: (v) => `${v}`,
         unit: ''
     },
@@ -262,6 +272,12 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
             // For target end balance, use fixed range from 0 to 8M
             setRangeMin(0);
             setRangeMax(8000000);
+        } else if (newType === PARAMETER_TYPES.RETIREMENT_END_AGE) {
+            const retStart = Math.ceil((parseFloat(inputs.retirementStartAge) || 55) + 1);
+            const lo = Math.max(newConfig.min, retStart, Math.min(60, Math.round(newCurrentValue) - 5));
+            const hi = Math.min(newConfig.max, Math.max(lo + 5, 70, Math.round(newCurrentValue) + 5));
+            setRangeMin(lo);
+            setRangeMax(hi);
         } else {
             setRangeMin(Math.max(newConfig.min, newCurrentValue - 5));
             setRangeMax(Math.min(newConfig.max, newCurrentValue + 5));
@@ -315,8 +331,11 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
 
             // For retirement age, ensure it's valid
             if (parameterType === PARAMETER_TYPES.RETIREMENT_AGE) {
-                const currentAge = parseFloat(inputs.currentAge);
-                if (value <= currentAge) continue;
+                const curAgeVal = parseFloat(inputs.currentAge);
+                if (value <= curAgeVal || value >= retirementEndAge) continue;
+            }
+            if (parameterType === PARAMETER_TYPES.RETIREMENT_END_AGE) {
+                if (value <= retirementStartAge) continue;
             }
 
             try {
@@ -621,34 +640,26 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
         }
     }), [language, parameterType, rangeResults, t, theme]);
 
+    const endAgeLabel = t('retirementEndAge') || (language === 'he' ? 'גיל סיום פרישה' : 'Retirement End Age');
     const parameterOptions = inputs.enableBuckets ? [
         { value: PARAMETER_TYPES.ACCUMULATION_RATE, label: t('accumulationRate') || 'Accumulation Rate' },
         { value: PARAMETER_TYPES.SAFE_RATE, label: t('safeRate') || 'Safe Rate' },
         { value: PARAMETER_TYPES.SURPLUS_RATE, label: t('surplusRate') || 'Surplus Rate' },
         { value: PARAMETER_TYPES.INCOME, label: t('monthlyIncome') || 'Monthly Income' },
         { value: PARAMETER_TYPES.RETIREMENT_AGE, label: t('retirementAge') || 'Retirement Age' },
+        { value: PARAMETER_TYPES.RETIREMENT_END_AGE, label: endAgeLabel },
         { value: PARAMETER_TYPES.INFLATION, label: t('inflationRate') || 'Inflation Rate' },
         { value: PARAMETER_TYPES.TARGET_END_BALANCE, label: t('targetEndBalance') || 'Target End Balance' }
     ] : [
         { value: PARAMETER_TYPES.INTEREST, label: t('interestRate') || 'Interest Rate' },
         { value: PARAMETER_TYPES.INCOME, label: t('monthlyIncome') || 'Monthly Income' },
         { value: PARAMETER_TYPES.RETIREMENT_AGE, label: t('retirementAge') || 'Retirement Age' },
+        { value: PARAMETER_TYPES.RETIREMENT_END_AGE, label: endAgeLabel },
         { value: PARAMETER_TYPES.INFLATION, label: t('inflationRate') || 'Inflation Rate' },
         { value: PARAMETER_TYPES.TARGET_END_BALANCE, label: t('targetEndBalance') || 'Target End Balance' }
     ];
 
-    const currentParamLabel = [...(inputs.enableBuckets ? [
-        { value: PARAMETER_TYPES.ACCUMULATION_RATE, label: t('accumulationRate') || 'Accumulation Rate' },
-        { value: PARAMETER_TYPES.SAFE_RATE, label: t('safeRate') || 'Safe Rate' },
-        { value: PARAMETER_TYPES.SURPLUS_RATE, label: t('surplusRate') || 'Surplus Rate' },
-    ] : [
-        { value: PARAMETER_TYPES.INTEREST, label: t('interestRate') || 'Interest Rate' },
-    ]), ...[
-        { value: PARAMETER_TYPES.INCOME, label: t('monthlyIncome') || 'Monthly Income' },
-        { value: PARAMETER_TYPES.RETIREMENT_AGE, label: t('retirementAge') || 'Retirement Age' },
-        { value: PARAMETER_TYPES.INFLATION, label: t('inflationRate') || 'Inflation Rate' },
-        { value: PARAMETER_TYPES.TARGET_END_BALANCE, label: t('targetEndBalance') || 'Target End Balance' },
-    ]].find(o => o.value === parameterType)?.label || parameterType;
+    const currentParamLabel = parameterOptions.find(o => o.value === parameterType)?.label || parameterType;
 
     // Current param's cached insight
     const currentInsight = aiInsights[parameterType] ?? null;
@@ -716,7 +727,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
             const cur = results.find(r => r.isCurrent);
             const best = results.reduce((a, b) => b.balanceAtEnd > a.balanceAtEnd ? b : a, results[0]);
             const worst = results.reduce((a, b) => b.balanceAtEnd < a.balanceAtEnd ? b : a, results[0]);
-            const paramLabels = { [PARAMETER_TYPES.INTEREST]: t('interestRate') || 'Interest Rate', [PARAMETER_TYPES.ACCUMULATION_RATE]: t('accumulationRate') || 'Accum. Rate', [PARAMETER_TYPES.SAFE_RATE]: t('safeRate') || 'Safe Rate', [PARAMETER_TYPES.SURPLUS_RATE]: t('surplusRate') || 'Surplus Rate', [PARAMETER_TYPES.INCOME]: t('monthlyIncome') || 'Monthly Income', [PARAMETER_TYPES.RETIREMENT_AGE]: t('retirementAge') || 'Retirement Age', [PARAMETER_TYPES.INFLATION]: t('inflationRate') || 'Inflation Rate' };
+            const paramLabels = { [PARAMETER_TYPES.INTEREST]: t('interestRate') || 'Interest Rate', [PARAMETER_TYPES.ACCUMULATION_RATE]: t('accumulationRate') || 'Accum. Rate', [PARAMETER_TYPES.SAFE_RATE]: t('safeRate') || 'Safe Rate', [PARAMETER_TYPES.SURPLUS_RATE]: t('surplusRate') || 'Surplus Rate', [PARAMETER_TYPES.INCOME]: t('monthlyIncome') || 'Monthly Income', [PARAMETER_TYPES.RETIREMENT_AGE]: t('retirementAge') || 'Retirement Age', [PARAMETER_TYPES.RETIREMENT_END_AGE]: endAgeLabel, [PARAMETER_TYPES.INFLATION]: t('inflationRate') || 'Inflation Rate' };
             return { label: paramLabels[pt] || pt, currentValue: cfg.format(curVal, language), currentBalance: cur?.balanceAtEnd ?? 0, breakEven, safeCount: positive.length, totalCount: results.length, bestBalance: best.balanceAtEnd, worstBalance: worst.balanceAtEnd };
         }).filter(Boolean);
         const cacheKey = JSON.stringify({ allParamData, aiProvider, aiModel });
@@ -737,7 +748,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
         } finally {
             setIsLoadingGlobal(false);
         }
-    }, [aiProvider, aiModel, apiKeyOverride, inputs, language, t, isLoadingGlobal, globalInsight]);
+    }, [aiProvider, aiModel, apiKeyOverride, inputs, language, t, endAgeLabel, isLoadingGlobal, globalInsight]);
 
     if (!isOpen) return null;
 
