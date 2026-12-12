@@ -1,7 +1,7 @@
 import { useTheme } from '../../contexts/ThemeContext';
 import { Info } from 'lucide-react';
 
-export function SummaryCard({ label, value, subtext, color, extraContent, onInfoClick }) {
+export function SummaryCard({ label, value, subtext, color, extraContent, onInfoClick, assumptions }) {
     const { theme } = useTheme();
     const isLight = theme === 'light';
 
@@ -15,7 +15,8 @@ export function SummaryCard({ label, value, subtext, color, extraContent, onInfo
                     <Info size={13} />
                 </button>
             )}
-            <p className={`${isLight ? 'text-slate-500' : 'text-gray-400'} text-xs md:text-sm truncate`}>{label}</p>
+            {assumptions && <div className="absolute top-2 end-2">{assumptions}</div>}
+            <p className={`${isLight ? 'text-slate-500' : 'text-gray-400'} ${assumptions ? 'pe-5' : ''} text-xs md:text-sm truncate`}>{label}</p>
             <p className={`text-lg md:text-2xl font-bold ${color} my-0.5 md:my-1 truncate`}>{value}</p>
             <p className={`${isLight ? 'text-slate-400' : 'text-gray-500'} text-[10px] md:text-xs truncate`}>{subtext}</p>
             {extraContent}

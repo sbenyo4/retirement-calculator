@@ -9,6 +9,7 @@ import { generateBalancedVariableRates, computeAverageRate } from '../utils/vari
 import { SIMULATION_TYPES, WITHDRAWAL_STRATEGIES } from '../constants';
 import { Calculator, Sparkles, Split, Dices, Cpu, Server, Bot, Eye, Settings, X, Check, Calendar, TrendingUp, TrendingDown, Coins, BarChart3, Landmark, PiggyBank, Wallet, Activity, Layers, ShieldCheck, Gem, Target, ClipboardList, PlusCircle, Clock, SlidersHorizontal, Undo2, History } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
+import { DataQuality } from './DataQuality';
 import { LocalizedDateInput } from './common/LocalizedDateInput';
 import LifeEventsManager from './LifeEventsManager';
 const VariableRatesModal = React.lazy(() => import('./VariableRatesModal'));
@@ -47,6 +48,8 @@ export default function InputForm({
     profiles,
     updateProfile,
     currentProfileId,
+    monthlyBudget,
+    fiscalUpdatedAt,
     aiModelsOverride,
     activeView,
     setActiveView,
@@ -338,9 +341,16 @@ export default function InputForm({
         <div className="flex flex-col flex-1 min-h-0">
             {/* Calculation Mode Selector */}
             <div className="mb-1 space-y-2">
-                <div className="flex items-center gap-2 mb-1">
+                <div className="relative flex items-center gap-2 mb-1">
                     <Cpu className={`h-4 w-4 ${isLight ? 'text-purple-600' : 'text-purple-400'}`} />
                     <h2 className={`text-sm font-semibold ${headerLabelClass}`}>{t('calculationMode')}</h2>
+                    <DataQuality key={currentProfileId} inputs={inputs} language={language} t={t} light={isLight}
+                        monthlyBudget={monthlyBudget} fiscalUpdatedAt={fiscalUpdatedAt} goalSeekWithdrawal={goalSeekWithdrawal}
+                        onField={field => {
+                            setActiveView('parameters');
+                            if (field === 'taxExemptSavings') setShowTaxExemptRow(true);
+                            requestAnimationFrame(() => document.querySelector(`input[name="${field}"]`)?.focus());
+                        }} />
                 </div>
 
                 <div className={`grid grid-cols-5 gap-1 p-1 rounded-xl border ${isLight ? 'bg-slate-200/70 border-slate-200/80' : 'bg-black/25 border-white/10'}`}>
@@ -803,6 +813,7 @@ export default function InputForm({
                                     type="number"
                                     min={0}
                                     max={parseFloat(inputs.currentSavings) || undefined}
+                                    name="taxExemptSavings"
                                     value={inputs.taxExemptSavings || ''}
                                     placeholder="0"
                                     onChange={(e) => {

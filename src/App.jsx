@@ -1,7 +1,6 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense, startTransition } from 'react';
 import InputForm from './components/InputForm';
-import { DataQuality } from './components/DataQuality';
 // ResultsDashboard is lazy-loaded below with ModelsManager
 import { ProfileManager } from './components/ProfileManager';
 import { getAvailableModels } from './config/ai-models';
@@ -244,7 +243,7 @@ function MainApp({ onRetry }) {
     resetScreenLockTimer();
   }, [resetScreenLockTimer]);
   const {
-    profiles, profilesLoaded, profilesLoadFailed, retryProfiles, saveProfile, updateProfile,
+    profiles, profilesLoaded, profilesLoadFailed, retryProfiles, saveProfile, updateProfile, saveSingleChange,
     renameProfile, deleteProfile, lastLoadedProfileId, markProfileAsLoaded, updateProfileInsights,
     getHistory, deleteHistoryEntry, updateHistoryEntry, addHistoryEntry, getHistoryLimit, setHistoryLimit, saveError,
   } = useProfiles(initialProfileId);
@@ -255,6 +254,7 @@ function MainApp({ onRetry }) {
   const { inputs, setInputs, saveGlobalPension, inputsLoaded, loadFailure } = useRetirementData(startupProfile);
   const dataReady = settingsLoaded && inputsLoaded && profilesLoaded;
   const [activeProfileId, setActiveProfileId] = useState(lastLoadedProfileId || null);
+  const [monthlyBudget, setMonthlyBudget] = useState(null);
 
   useEffect(() => {
     setActiveProfileId(lastLoadedProfileId || null);
@@ -444,7 +444,7 @@ function MainApp({ onRetry }) {
       }
 
       // Results-side modals — need ResultsDashboard mounted
-      if (['open:pension', 'open:amortization', 'open:accumulationBreakdown', 'open:levers',
+      if (['open:pension', 'open:fiscal', 'open:amortization', 'open:accumulationBreakdown', 'open:levers',
            'open:taxEfficiency', 'open:strategyComparison', 'open:ageHorizon', 'open:inflationCheck',
            'open:sensitivityRange', 'open:heatmap',
            'open:budgetAI', 'open:budgetStats', 'open:budgetFixedVar', 'open:budgetLocations'].includes(id)) {
@@ -1081,6 +1081,9 @@ function MainApp({ onRetry }) {
 
           <div className={`${isSummaryFullWidth && settings.calculationMode !== 'planning' ? 'hidden' : 'lg:col-span-4 flex flex-col'} border rounded-2xl pt-4 px-4 pb-2.5 shadow-xl relative z-20 overflow-hidden min-h-[700px] ${theme === 'light' ? 'bg-white border-slate-200 text-slate-900' : 'bg-white/10 backdrop-blur-md border-white/20'}`} onFocus={preloadResultsDashboard} onPointerEnter={preloadResultsDashboard}>
             <ProfileManager
+              previewContext={sharedInputs}
+              onSaveSingleChange={saveSingleChange}
+              onApplyChange={(field, value) => setInputs(prev => ({ ...prev, [field]: value }))}
               currentInputs={inputs}
               onLoad={handleLoad}
               t={t}
@@ -1094,10 +1097,11 @@ function MainApp({ onRetry }) {
               onActiveProfileChange={setActiveProfileId}
               lastLoadedProfileId={lastLoadedProfileId}
             />
-            <DataQuality inputs={inputs} language={language} t={t} />
             <div className={`my-1 border-t flex-shrink-0 ${theme === 'light' ? 'border-slate-200' : 'border-white/10'}`}></div>
             <div className="flex-1 flex flex-col min-h-0">
             <InputForm
+              monthlyBudget={monthlyBudget}
+              fiscalUpdatedAt={settings.fiscalParametersUpdatedAt}
               inputs={inputs}
               setInputs={setInputs}
               t={t}
@@ -1318,7 +1322,7 @@ function MainApp({ onRetry }) {
         profiles={profiles}
         updateProfile={updateProfile}
       />
-      <BudgetRemindersSync uid={currentUser.uid} />
+      <BudgetRemindersSync uid={currentUser.uid} onMonthlyBudget={setMonthlyBudget} />
 
       {/* Reminder Alert — shown once per session per due reminder */}
       {!screenLocked && splashRemoved && <ReminderAlert language={language} isLight={theme === 'light'} sessionKey={currentUser.uid} />}

@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { onBudgetItemsSnapshot } from '../utils/db';
 import { syncComponentReminders } from '../hooks/useReminders';
+import { isBudgetItemPaused, toMonthly } from '../utils/budgetMonthly';
 
-export function BudgetRemindersSync({ uid }) {
+export function BudgetRemindersSync({ uid, onMonthlyBudget }) {
     const bootstrappedRef = useRef(false);
 
     useEffect(() => {
@@ -14,6 +15,8 @@ export function BudgetRemindersSync({ uid }) {
         const unsubscribe = onBudgetItemsSnapshot(uid, async (budgetSnap) => {
             try {
                 const items = Array.isArray(budgetSnap?.items) ? budgetSnap.items : [];
+                onMonthlyBudget?.(items.reduce((total, item) =>
+                    !item || isBudgetItemPaused(item) ? total : total + toMonthly(item), 0));
                 const budgetReminders = items
                     .filter(i => i?.enabled !== false && i?.reminder?.date)
                     .map(i => ({
@@ -39,7 +42,7 @@ export function BudgetRemindersSync({ uid }) {
         });
 
         return () => unsubscribe?.();
-    }, [uid]);
+    }, [uid, onMonthlyBudget]);
 
     return null;
 }

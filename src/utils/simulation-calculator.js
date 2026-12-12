@@ -20,6 +20,14 @@ export function calculateSimulation(inputs, type, onProgress) {
     // Resolve on the original assumptions once. Each path tests that same spending
     // plan, so adverse returns can cause a shortfall rather than lower its target.
     const baseInputs = prepareMonteCarloInputs(inputs);
+    const assumptions = plan => ({
+        type,
+        annualReturnRate: plan.annualReturnRate,
+        bucketSafeRate: plan.bucketSafeRate,
+        bucketSurplusRate: plan.bucketSurplusRate,
+        resolvedTarget: baseInputs.targetEndBalance === '' && parseFloat(inputs.targetEndBalance) >= 0
+            ? baseInputs.monthlyNetIncomeDesired : null,
+    });
 
     if (type === SIMULATION_TYPES.CONSERVATIVE) {
         const delta = -2;
@@ -41,6 +49,7 @@ export function calculateSimulation(inputs, type, onProgress) {
             }
         }
         const result = calculateRetirementProjection(conservativeInputs);
+        result.simulationAssumptions = assumptions(conservativeInputs);
         result.source = 'simulation';
         return result;
     }
@@ -62,6 +71,7 @@ export function calculateSimulation(inputs, type, onProgress) {
             }
         }
         const result = calculateRetirementProjection(optimisticInputs);
+        result.simulationAssumptions = assumptions(optimisticInputs);
         result.source = 'simulation';
         return result;
     }
@@ -69,7 +79,7 @@ export function calculateSimulation(inputs, type, onProgress) {
     if (type === SIMULATION_TYPES.MONTE_CARLO) {
         const iterations = MONTE_CARLO_ITERATIONS;
         // Shared engine (utils/monteCarlo.js) — same sampling as the summary success rate
-        const { baseResult, results, replay } = runMonteCarloPaths(baseInputs, { iterations, onProgress });
+        const { baseResult, results, replay, balanceFan } = runMonteCarloPaths(baseInputs, { iterations, onProgress, collectFan: true });
         const stats = summarizeMonteCarloResults(results, baseResult);
 
         // Sort results by ending balance (breaking 0-balance ties by survival age) to pick the median path
@@ -89,6 +99,7 @@ export function calculateSimulation(inputs, type, onProgress) {
             incomeAtNIStart: baseResult.incomeAtNIStart,
             niThreshold: baseResult.niThreshold,
             pvOfDeficit: Math.max(0, median.pvOfDeficit ?? baseResult.pvOfDeficit),
+            balanceFan,
             simulationRange: {
                 p25Balance: stats.p25Balance,
                 p75Balance: stats.p75Balance,
@@ -98,6 +109,7 @@ export function calculateSimulation(inputs, type, onProgress) {
             simulationFundingRatePct: stats.successRatePct,
             simulationIncomeTargetCoverageRatePct: stats.incomeTargetCoverageRatePct,
             isMonteCarlo: true,
+            simulationAssumptions: { ...assumptions(baseInputs), iterations },
             source: 'simulation'
         };
     }

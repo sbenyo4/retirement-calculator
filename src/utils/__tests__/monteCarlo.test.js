@@ -20,6 +20,25 @@ const plan = {
 };
 
 describe('shared Monte Carlo engine', () => {
+    it('aligns annual balances despite extra depletion records and a partial final year', () => {
+        const inputs = prepareMonteCarloInputs({
+            ...plan, currentAge: 60.5, retirementStartAge: 60.5, retirementEndAge: 63,
+            currentSavings: 255000
+        });
+        const { balanceFan, results, replay } = runMonteCarloPaths(inputs, { iterations: 20, collectFan: true });
+        const paths = results.map(replay);
+        expect(balanceFan.map(row => row.age)).toEqual([60.5, 61.5, 62.5, 63]);
+        expect(balanceFan[0].depletedPct).toBe(0);
+        expect(balanceFan.at(-1).depletedPct).toBeGreaterThan(0);
+        for (const row of balanceFan) {
+            const values = paths.map(path => row.age === 60.5 ? path.balanceAtRetirement :
+                path.history.find(h => h.age === row.age).balance).sort((a, b) => a - b);
+            for (const p of [10, 25, 50, 75, 90]) expect(row['p' + p]).toBe(values[p / 5]);
+            expect(row.depletedPct).toBe(paths.filter(path =>
+                path.history.some(h => h.age <= row.age && h.balance === 0)).length * 5);
+        }
+    });
+
     it.each([true, false])('replays full paths from compact checkpoints with buckets %s', enableBuckets => {
         const inputs = prepareMonteCarloInputs({ ...plan, enableBuckets, bucketSafeRate: 2, bucketSurplusRate: 7 });
         const progress = [];

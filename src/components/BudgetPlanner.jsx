@@ -19,6 +19,7 @@ import { budgetBreakEvenInflation, getRetirementMonthsByYear, summarizeBudgetDat
 import { applyResolvedWithdrawalTarget } from '../utils/calculators/goalSeek.js';
 import { useDisplayPref } from '../utils/displayPrefs';
 import { useBudgetTargetPct } from '../utils/budgetTargetSetting';
+import { getNowYM, trackActive, toMonthly, isBudgetItemPaused } from '../utils/budgetMonthly';
 
 const SAVE_DEBOUNCE_MS = 1000;
 
@@ -64,7 +65,6 @@ const DEFAULT_ITEMS = [
 ];
 
 
-const getNowYM = () => { const d = new Date(); return d.getFullYear() * 12 + d.getMonth(); };
 
 // ─── Retirement-adjustment helpers ───────────────────────────────────────────
 const RET_JSON_START = '---RETIREMENT_JSON_START---';
@@ -114,20 +114,6 @@ function backupAge(savedAt, isHe) {
     return isHe ? `לפני ${Math.floor(h / 24)} ימים` : `${Math.floor(h / 24)}d ago`;
 }
 
-const trackActive = (track) => {
-    if (!track.endDate) return true;
-    const [y, m] = track.endDate.split('-').map(Number);
-    return y * 12 + (m - 1) >= getNowYM();
-};
-
-const toMonthly = (item) => {
-    if (item.type === 'loan') {
-        return (item.tracks || []).filter(trackActive).reduce((s, tr) => s + (tr.amount || 0), 0);
-    }
-    return item.frequency === 'annual' ? (item.amount || 0) / 12 : (item.amount || 0);
-};
-
-const isBudgetItemPaused = (item) => item?.status === 'paused' || item?.enabled === false;
 
 function normalizeBudgetItem(item) {
     if (!item) return item;

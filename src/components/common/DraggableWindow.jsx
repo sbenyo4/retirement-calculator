@@ -26,6 +26,7 @@ export function DraggableWindow({ title, subtitle, icon: Icon, iconClass, isLigh
             <div
                 data-draggable-modal
                 role="dialog"
+                aria-label={typeof title === 'string' ? title : undefined}
                 aria-modal="true"
                 style={dragStyle}
                 dir={dir}

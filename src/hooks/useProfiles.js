@@ -3,6 +3,7 @@ import { useAuth } from '../contexts/AuthContext';
 import {
     saveProfile as dbSaveProfile,
     updateProfile as dbUpdateProfile,
+    savePreviewField,
     deleteProfileDoc,
     onProfilesSnapshot,
     getUserSettings,
@@ -110,6 +111,13 @@ export function useProfiles(initialProfileId) {
             setProfiles(prev => prev.filter(p => p.id !== newProfile.id));
             return null;
         }
+    }, [uid, recordHistory]);
+
+    const saveSingleChange = useCallback(async (profile, field, value) => {
+        if (!uid) throw new Error('No active user');
+        await savePreviewField(uid, profile, field, value);
+        const data = { ...profile.data, [field]: value };
+        recordHistory(profile.id, profile.data, data, 'update');
     }, [uid, recordHistory]);
 
     const updateProfile = useCallback(async (id, data) => {
@@ -231,7 +239,7 @@ export function useProfiles(initialProfileId) {
     }, [uid]);
 
     return {
-        profiles, saveProfile, updateProfile, renameProfile, deleteProfile,
+        profiles, saveProfile, updateProfile, saveSingleChange, renameProfile, deleteProfile,
         lastLoadedProfileId, markProfileAsLoaded, updateProfileInsights,
         profilesLoaded, profilesLoadFailed, retryProfiles: () => setSubscriptionAttempt(n => n + 1),
         saveError, clearSaveError,

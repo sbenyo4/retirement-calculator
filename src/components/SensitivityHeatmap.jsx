@@ -3,8 +3,10 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useDraggable } from '../hooks/useDraggable';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { applyChartScenarioInput } from '../utils/chartScenarioInputs';
-import { X, ExternalLink, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, RotateCcw, BarChart3, ShieldCheck, Gem, Flame } from 'lucide-react';
+import { X, ExternalLink, BarChart3, ShieldCheck, Gem, Flame } from 'lucide-react';
+import { HeatmapFrame } from './HeatmapFrame';
 import { createPortal } from 'react-dom';
+import { RetirementOdds } from './RetirementOdds';
 
 export function SensitivityHeatmapButton({ onClick, t }) {
     const { theme } = useTheme();
@@ -42,8 +44,9 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
         { id: 'age_income', label: isRTL ? 'גיל פרישה × הוצאה' : 'Retire Age × Spending' },
         { id: 'inflation_rate', label: isRTL ? 'אינפלציה × תשואה' : 'Inflation × Return' },
         { id: 'age_rate', label: isRTL ? 'גיל פרישה × תשואה' : 'Retire Age × Return' },
+        { id: 'odds', label: isRTL ? 'סיכויי הצלחה' : 'Success rates' },
     ];
-    const hasRateAxis = heatmapMode !== 'age_income';
+    const hasRateAxis = heatmapMode !== 'age_income' && heatmapMode !== 'odds';
     const hasAgeAxis = heatmapMode === 'age_income' || heatmapMode === 'age_rate';
 
     // Reset active rate type if buckets are disabled
@@ -100,7 +103,7 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
                             )}
                         </h2>
                         <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-                            {t('heatmapDesc')}
+                            {heatmapMode === 'odds' ? (isRTL ? 'גיל פרישה מול הוצאה חודשית נטו · מונטה קרלו' : 'Retirement age vs. net monthly spending · Monte Carlo') : t('heatmapDesc')}
                         </p>
                     </div>
                     <button onClick={onClose} className={`p-1.5 rounded-full transition-colors ${isLight ? 'hover:bg-slate-100' : 'hover:bg-white/10'}`}>
@@ -161,6 +164,9 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
                     )}
                 </div>
 
+                {heatmapMode === 'odds' ? (
+                    <RetirementOdds key={JSON.stringify(inputs)} inputs={inputs} he={isRTL} light={isLight} />
+                ) : <>
                 {/* Scenarios Controls (Sliders) */}
                 <div className={`px-4 py-3 border-b shrink-0 flex flex-col md:flex-row gap-4 md:items-center relative z-10 ${isLight ? 'bg-slate-100/50 border-slate-200' : 'bg-slate-800/50 border-white/5'}`}>
                     <div className="flex items-center gap-2">
@@ -249,6 +255,7 @@ export function SensitivityHeatmapModal({ isOpen, onClose, inputs, t, language, 
                             isLight={isLight}
                         />
                     </div>
+                </>}
                 </div>
             </div>,
             document.body
@@ -413,237 +420,132 @@ const SensitivityHeatmapGrid = React.memo(function SensitivityHeatmapGrid({input
         ));
 
     return (
-        <div className="flex flex-col items-center w-full h-full">
-            {/* 1. Top Controls for Y-Axis - Unified Bar */}
-            <div className="flex items-center justify-between w-full mb-2 px-1">
-                <span className={`text-xs font-medium ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-                    {yAxis.label}
-                </span>
-                <div className="flex items-center gap-1 bg-white/5 rounded-lg border border-white/10 p-0.5">
-                    <button
-                        type="button"
-                        onClick={() => setYOffsetState(p => p - 1)}
-                        className={`flex items-center gap-1 px-1.5 py-1 rounded-md transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-600' : 'hover:bg-white/10 text-gray-300'}`}
-                        title={yAxis.lowerLabel}
-                    >
-                        <ChevronDown size={14} />
-                        <span className="hidden md:inline text-[10px] md:text-xs font-medium">{yAxis.lowerLabel}</span>
-                    </button>
-                    <div className={`w-px h-3 ${isLight ? 'bg-slate-200' : 'bg-white/10'}`}></div>
-                    <button
-                        type="button"
-                        onClick={() => setYOffsetState(p => p + 1)}
-                        className={`flex items-center gap-1 px-1.5 py-1 rounded-md transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-600' : 'hover:bg-white/10 text-gray-300'}`}
-                        title={yAxis.higherLabel}
-                    >
-                        <span className="hidden md:inline text-[10px] md:text-xs font-medium">{yAxis.higherLabel}</span>
-                        <ChevronUp size={14} />
-                    </button>
-                </div>
-            </div>
-
-            {/* 2. Split Layout Container (Fixed Left Col + Right Grid) */}
-            <div className={`flex flex-row w-full overflow-hidden border rounded-xl ${isLight ? 'border-slate-200 bg-white' : 'border-white/10 bg-slate-900/50'}`}>
-
-                {/* Left Column: Fixed Y-Axis Headers */}
-                <div className={`flex flex-col shrink-0 z-20 border-e ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-900 border-white/10'}`}>
-                    {/* Corner Spacer */}
-                    <div className="h-8 flex items-center justify-center border-b border-transparent">
-                        {isModified && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setXOffsetState(0);
-                                    setYOffsetState(0);
-                                    if (onReset) onReset();
-                                }}
-                                className={`p-1 rounded-full transition-colors ${isLight ? 'text-blue-500 hover:bg-blue-50' : 'text-blue-400 hover:bg-white/10'}`}
-                                title={t('reset')}
-                            >
-                                <RotateCcw size={12} />
-                            </button>
-                        )}
-                    </div>
-
-                    {/* Y-Axis Labels Loop */}
-                    {gridData.yValues.map((yVal, i) => (
-                        <div key={`y-head-${i}`} className="h-9 md:h-12 flex items-center justify-center px-1 border-b border-transparent">
-                            <span
-                                dir={yAxis.isLtr ? 'ltr' : undefined}
-                                className={`whitespace-nowrap text-[9px] md:text-xs font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${Math.abs(yVal - currentYVal) <= yAxis.tolerance ? (isLight ? 'bg-blue-100 text-blue-800' : 'bg-blue-900/50 text-blue-100') : (isLight ? 'text-slate-500' : 'text-gray-400')}`}
-                            >
-                                {yAxis.format(yVal)}
-                            </span>
-                        </div>
-                    ))}
-                </div>
-
-                {/* Right Area: Grid (No Scroll - Forced Fit) */}
-                <div className="flex-1 min-w-0">
-                    <div className="grid w-full" style={{ gridTemplateColumns: `repeat(${xSteps}, minmax(0, 1fr))` }}>
-                        {/* X-Axis Headers Row */}
-                        {gridData.xValues.map((xVal, i) => {
-                            const isSelected = Math.abs(xVal - currentXVal) <= xAxis.tolerance;
+        <HeatmapFrame isLight={isLight} isRTL={isRTL} xAxis={xAxis} yAxis={yAxis}
+            currentXVal={currentXVal} currentYVal={currentYVal} gridData={gridData}
+            onMoveX={delta => setXOffsetState(p => p + delta)}
+            onMoveY={delta => setYOffsetState(p => p + delta)}
+            isModified={isModified} resetTitle={t('reset')}
+            onReset={() => { setXOffsetState(0); setYOffsetState(0); onReset?.(); }}>
+            {/* Grid Cells (Flat Rendering) */}
+            {gridData.grid.map((row, rowIndex) => (
+                <React.Fragment key={`row-frag-${rowIndex}`}>
+                    {row.map((cell, colIndex) => {
+                        if (!cell.result) {
                             return (
-                                <div key={`x-head-${i}`} className={`h-8 flex items-center justify-center border-b ${isLight ? 'border-slate-200' : 'border-white/5'}`}>
-                                    <span
-                                        dir={xAxis.isLtr ? 'ltr' : undefined}
-                                        className={`px-1 py-0.5 rounded text-[9px] md:text-xs tabular-nums ${isSelected ? (isLight ? 'bg-blue-100 text-blue-800 font-bold' : 'bg-blue-900/50 text-blue-100 font-bold') : (isLight ? 'text-slate-600 font-medium' : 'text-gray-400 font-medium')}`}
-                                    >
-                                        {xAxis.format(xVal)}
-                                    </span>
+                                <div
+                                    key={`cell-${rowIndex}-${colIndex}`}
+                                    className={`h-9 md:h-12 flex items-center justify-center text-xs border ${isLight ? 'bg-slate-100 text-slate-400 border-slate-200/60' : 'bg-slate-900/60 text-slate-600 border-white/5'}`}
+                                >
+                                    —
                                 </div>
                             );
-                        })}
+                        }
 
-                        {/* Grid Cells (Flat Rendering) */}
-                        {gridData.grid.map((row, rowIndex) => (
-                            <React.Fragment key={`row-frag-${rowIndex}`}>
-                                {row.map((cell, colIndex) => {
-                                    if (!cell.result) {
-                                        return (
-                                            <div
-                                                key={`cell-${rowIndex}-${colIndex}`}
-                                                className={`h-9 md:h-12 flex items-center justify-center text-xs border ${isLight ? 'bg-slate-100 text-slate-400 border-slate-200/60' : 'bg-slate-900/60 text-slate-600 border-white/5'}`}
-                                            >
-                                                —
-                                            </div>
-                                        );
-                                    }
+                        const { balanceAtEnd, surplus, balanceAtRetirement, requiredCapitalForPerpetuity } = cell.result;
+                        const isPositive = !cell.result.ranOutAtAge && balanceAtEnd > 0;
+                        const isPerpetuity = isPositive && balanceAtRetirement >= requiredCapitalForPerpetuity;
 
-                                    const { balanceAtEnd, surplus, balanceAtRetirement, requiredCapitalForPerpetuity } = cell.result;
-                                    const isPositive = !cell.result.ranOutAtAge && balanceAtEnd > 0;
-                                    const isPerpetuity = isPositive && balanceAtRetirement >= requiredCapitalForPerpetuity;
+                        // Color Logic
+                        let bgClass = '';
+                        if (isPositive) {
+                            if (isPerpetuity) {
+                                bgClass = isLight ? 'bg-teal-400' : 'bg-teal-500';
+                            } else {
+                                if (balanceAtEnd > 2000000) bgClass = isLight ? 'bg-emerald-400' : 'bg-emerald-500';
+                                else if (balanceAtEnd > 500000) bgClass = isLight ? 'bg-emerald-300' : 'bg-emerald-700';
+                                else bgClass = isLight ? 'bg-emerald-100' : 'bg-emerald-900';
+                            }
+                        } else {
+                            const deficit = Math.abs(surplus);
+                            if (deficit > 2000000) bgClass = isLight ? 'bg-red-500' : 'bg-red-950/90';
+                            else if (deficit > 500000) bgClass = isLight ? 'bg-red-400' : 'bg-red-900/80';
+                            else bgClass = isLight ? 'bg-red-300' : 'bg-red-800/60';
+                        }
 
-                                    // Color Logic
-                                    let bgClass = '';
-                                    if (isPositive) {
-                                        if (isPerpetuity) {
-                                            bgClass = isLight ? 'bg-teal-400' : 'bg-teal-500';
-                                        } else {
-                                            if (balanceAtEnd > 2000000) bgClass = isLight ? 'bg-emerald-400' : 'bg-emerald-500';
-                                            else if (balanceAtEnd > 500000) bgClass = isLight ? 'bg-emerald-300' : 'bg-emerald-700';
-                                            else bgClass = isLight ? 'bg-emerald-100' : 'bg-emerald-900';
-                                        }
-                                    } else {
-                                        const deficit = Math.abs(surplus);
-                                        if (deficit > 2000000) bgClass = isLight ? 'bg-red-500' : 'bg-red-950/90';
-                                        else if (deficit > 500000) bgClass = isLight ? 'bg-red-400' : 'bg-red-900/80';
-                                        else bgClass = isLight ? 'bg-red-300' : 'bg-red-800/60';
-                                    }
+                        const isCurrentInput = Math.abs(cell.x - currentXVal) <= xAxis.tolerance &&
+                            Math.abs(cell.y - currentYVal) <= yAxis.tolerance;
 
-                                    const isCurrentInput = Math.abs(cell.x - currentXVal) <= xAxis.tolerance &&
-                                        Math.abs(cell.y - currentYVal) <= yAxis.tolerance;
+                        const borderClass = isCurrentInput
+                            ? 'ring-2 ring-blue-500 z-10'
+                            : 'border border-white/5 hover:border-white/20';
 
-                                    const borderClass = isCurrentInput
-                                        ? 'ring-2 ring-blue-500 z-10'
-                                        : 'border border-white/5 hover:border-white/20';
+                        // Smart Tooltip Positioning
+                        let tooltipXPosition = 'left-1/2 -translate-x-1/2';
+                        const isFirstCol = colIndex === 0;
+                        const isLastCol = colIndex === xSteps - 1;
 
-                                    // Smart Tooltip Positioning
-                                    let tooltipXPosition = 'left-1/2 -translate-x-1/2';
-                                    const isFirstCol = colIndex === 0;
-                                    const isLastCol = colIndex === xSteps - 1;
+                        if (isFirstCol) {
+                            tooltipXPosition = isRTL ? 'right-0 translate-x-0' : 'left-0 translate-x-0';
+                        } else if (isLastCol) {
+                            tooltipXPosition = isRTL ? 'left-0 translate-x-0' : 'right-0 translate-x-0';
+                        }
 
-                                    if (isFirstCol) {
-                                        tooltipXPosition = isRTL ? 'right-0 translate-x-0' : 'left-0 translate-x-0';
-                                    } else if (isLastCol) {
-                                        tooltipXPosition = isRTL ? 'left-0 translate-x-0' : 'right-0 translate-x-0';
-                                    }
+                        const tooltipYPosition = rowIndex === 0 ? 'top-full mt-1' : 'bottom-full mb-1';
+                        const tooltipPositionClass = `${tooltipYPosition} ${tooltipXPosition}`;
+                        const isLightPaleCell = isLight && (bgClass === 'bg-emerald-100' || bgClass === 'bg-emerald-300' || bgClass === 'bg-red-300');
 
-                                    const tooltipYPosition = rowIndex === 0 ? 'top-full mt-1' : 'bottom-full mb-1';
-                                    const tooltipPositionClass = `${tooltipYPosition} ${tooltipXPosition}`;
-                                    const isLightPaleCell = isLight && (bgClass === 'bg-emerald-100' || bgClass === 'bg-emerald-300' || bgClass === 'bg-red-300');
+                        return (
+                            <div
+                                key={`cell-${rowIndex}-${colIndex}`}
+                                className={`
+                                relative h-9 md:h-12 flex flex-col items-center justify-center p-0.5
+                                transition-all hover:brightness-110 cursor-help group hover:z-[60]
+                                ${bgClass} ${borderClass}
+                                ${isLight ? (isCurrentInput || isLightPaleCell ? 'text-slate-900' : 'text-white') : (isCurrentInput ? 'text-white' : 'text-white/60')}
+                            `}
+                            >
+                                <span
+                                    className={`${isCurrentInput ? 'text-[10px] md:text-sm font-bold' : 'text-[9px] md:text-[11px] font-bold'} transition-all text-center leading-tight w-full tabular-nums`}
+                                    style={{ color: (isLight && isCurrentInput) ? '#2d4a66' : undefined }}
+                                >
+                                    {formatCurrency(balanceAtEnd)}
+                                </span>
+                                {cell.result.ranOutAtAge && (
+                                    <span className={`text-[8px] md:text-[9px] px-1 md:px-1.5 rounded-full font-bold mt-0.5 shadow-sm whitespace-nowrap ${isLight ? 'bg-white/90 text-red-700' : 'bg-black/50 text-red-400 border border-red-500/20'}`}>
+                                        {t('age')} {cell.result.ranOutAtAge.toFixed(0)}
+                                    </span>
+                                )}
 
-                                    return (
-                                        <div
-                                            key={`cell-${rowIndex}-${colIndex}`}
-                                            className={`
-                                            relative h-9 md:h-12 flex flex-col items-center justify-center p-0.5
-                                            transition-all hover:brightness-110 cursor-help group hover:z-[60]
-                                            ${bgClass} ${borderClass}
-                                            ${isLight ? (isCurrentInput || isLightPaleCell ? 'text-slate-900' : 'text-white') : (isCurrentInput ? 'text-white' : 'text-white/60')}
-                                        `}
-                                        >
-                                            <span
-                                                className={`${isCurrentInput ? 'text-[10px] md:text-sm font-bold' : 'text-[9px] md:text-[11px] font-bold'} transition-all text-center leading-tight w-full tabular-nums`}
-                                                style={{ color: (isLight && isCurrentInput) ? '#2d4a66' : undefined }}
-                                            >
-                                                {formatCurrency(balanceAtEnd)}
+                                {/* Tooltip */}
+                                <div
+                                    className={`absolute opacity-0 group-hover:opacity-100 ${tooltipPositionClass} min-w-[140px] w-max max-w-[200px] rounded-lg p-2 pointer-events-none z-[100] transition-opacity text-start text-xs border ${isLight ? 'bg-white text-slate-800 border-slate-200 shadow-xl' : 'bg-slate-800 text-gray-100 border-white/10 shadow-2xl'}`}
+                                    dir={isRTL ? 'rtl' : 'ltr'}
+                                >
+                                    <div className={`grid grid-cols-2 gap-x-2 gap-y-0.5 mb-1.5 border-b pb-1.5 ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
+                                        <span className={`${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{xAxis.label}:</span>
+                                        <span className="font-bold ltr:text-right rtl:text-left tabular-nums" dir={xAxis.isLtr ? 'ltr' : undefined}>{xAxis.exactFormat(cell.x)}</span>
+
+                                        <span className={`${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{yAxis.label}:</span>
+                                        <span className="font-bold ltr:text-right rtl:text-left tabular-nums" dir={yAxis.isLtr ? 'ltr' : undefined}>{yAxis.exactFormat(cell.y)}</span>
+
+                                        <span className={`${isLight ? 'text-slate-500' : 'text-gray-400'} self-start mt-1`}>{t('balanceAtRetirement')}:</span>
+                                        <div className="flex flex-col items-end leading-tight mt-1">
+                                            <span className={`font-bold tabular-nums ${isLight ? 'text-slate-700' : 'text-gray-200'}`}>
+                                                {formatExactCurrency(balanceAtRetirement)}
                                             </span>
-                                            {cell.result.ranOutAtAge && (
-                                                <span className={`text-[8px] md:text-[9px] px-1 md:px-1.5 rounded-full font-bold mt-0.5 shadow-sm whitespace-nowrap ${isLight ? 'bg-white/90 text-red-700' : 'bg-black/50 text-red-400 border border-red-500/20'}`}>
-                                                    {t('age')} {cell.result.ranOutAtAge.toFixed(0)}
-                                                </span>
-                                            )}
-
-                                            {/* Tooltip */}
-                                            <div
-                                                className={`absolute opacity-0 group-hover:opacity-100 ${tooltipPositionClass} min-w-[140px] w-max max-w-[200px] rounded-lg p-2 pointer-events-none z-[100] transition-opacity text-start text-xs border ${isLight ? 'bg-white text-slate-800 border-slate-200 shadow-xl' : 'bg-slate-800 text-gray-100 border-white/10 shadow-2xl'}`}
-                                                dir={isRTL ? 'rtl' : 'ltr'}
-                                            >
-                                                <div className={`grid grid-cols-2 gap-x-2 gap-y-0.5 mb-1.5 border-b pb-1.5 ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
-                                                    <span className={`${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{xAxis.label}:</span>
-                                                    <span className="font-bold ltr:text-right rtl:text-left tabular-nums" dir={xAxis.isLtr ? 'ltr' : undefined}>{xAxis.exactFormat(cell.x)}</span>
-
-                                                    <span className={`${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{yAxis.label}:</span>
-                                                    <span className="font-bold ltr:text-right rtl:text-left tabular-nums" dir={yAxis.isLtr ? 'ltr' : undefined}>{yAxis.exactFormat(cell.y)}</span>
-
-                                                    <span className={`${isLight ? 'text-slate-500' : 'text-gray-400'} self-start mt-1`}>{t('balanceAtRetirement')}:</span>
-                                                    <div className="flex flex-col items-end leading-tight mt-1">
-                                                        <span className={`font-bold tabular-nums ${isLight ? 'text-slate-700' : 'text-gray-200'}`}>
-                                                            {formatExactCurrency(balanceAtRetirement)}
-                                                        </span>
-                                                    </div>
-
-                                                    <span className={`${isLight ? 'text-slate-500' : 'text-gray-400'} self-start mt-0.5`}>{t('difference')}:</span>
-                                                    <span className={`font-bold mt-0.5 ltr:text-right rtl:text-left tabular-nums ${balanceAtEnd - balanceAtRetirement >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
-                                                        {balanceAtEnd - balanceAtRetirement >= 0 ? '+' : ''}{formatCurrency(balanceAtEnd - balanceAtRetirement)}
-                                                    </span>
-                                                </div>
-
-                                                <div className="mb-0.5 mt-1.5 flex justify-between items-center gap-2">
-                                                    <span className={`${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('balanceAtEndShort')}:</span>
-                                                    <span className={`font-bold tabular-nums ${isPositive ? (isLight ? 'text-emerald-600' : 'text-emerald-400') : (isLight ? 'text-red-600' : 'text-red-400')}`}>{formatExactCurrency(balanceAtEnd)}</span>
-                                                </div>
-                                                {cell.result.ranOutAtAge && (
-                                                    <div className={`font-medium mt-1 border-t pt-1 ${isLight ? 'text-red-600 border-slate-100' : 'text-red-300 border-white/10'}`}>
-                                                        {t('warningRunOut')} {cell.result.ranOutAtAge.toFixed(2)}
-                                                    </div>
-                                                )}
-                                            </div>
                                         </div>
-                                    );
-                                })}
-                            </React.Fragment>
-                        ))}
-                    </div>
-                </div>
-            </div>
 
-            {/* 3. X-Axis Controls */}
-            <div className="flex items-center justify-center gap-4 mt-2">
-                <button
-                    type="button"
-                    onClick={() => setXOffsetState(p => p - 1)}
-                    className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-600' : 'hover:bg-white/10 text-gray-300'}`}
-                    title={xAxis.lowerLabel}
-                >
-                    {isRTL ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
-                    <span className="hidden md:inline text-[10px] md:text-xs font-medium">{xAxis.lowerLabel}</span>
-                </button>
-                <span className={`text-[10px] md:text-xs font-medium ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
-                    {xAxis.label}
-                </span>
-                <button
-                    type="button"
-                    onClick={() => setXOffsetState(p => p + 1)}
-                    className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-600' : 'hover:bg-white/10 text-gray-300'}`}
-                    title={xAxis.higherLabel}
-                >
-                    <span className="hidden md:inline text-[10px] md:text-xs font-medium">{xAxis.higherLabel}</span>
-                    {isRTL ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
-                </button>
-            </div>
-        </div>
+                                        <span className={`${isLight ? 'text-slate-500' : 'text-gray-400'} self-start mt-0.5`}>{t('difference')}:</span>
+                                        <span className={`font-bold mt-0.5 ltr:text-right rtl:text-left tabular-nums ${balanceAtEnd - balanceAtRetirement >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
+                                            {balanceAtEnd - balanceAtRetirement >= 0 ? '+' : ''}{formatCurrency(balanceAtEnd - balanceAtRetirement)}
+                                        </span>
+                                    </div>
+
+                                    <div className="mb-0.5 mt-1.5 flex justify-between items-center gap-2">
+                                        <span className={`${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('balanceAtEndShort')}:</span>
+                                        <span className={`font-bold tabular-nums ${isPositive ? (isLight ? 'text-emerald-600' : 'text-emerald-400') : (isLight ? 'text-red-600' : 'text-red-400')}`}>{formatExactCurrency(balanceAtEnd)}</span>
+                                    </div>
+                                    {cell.result.ranOutAtAge && (
+                                        <div className={`font-medium mt-1 border-t pt-1 ${isLight ? 'text-red-600 border-slate-100' : 'text-red-300 border-white/10'}`}>
+                                            {t('warningRunOut')} {cell.result.ranOutAtAge.toFixed(2)}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </React.Fragment>
+            ))}
+        </HeatmapFrame>
     );
 });

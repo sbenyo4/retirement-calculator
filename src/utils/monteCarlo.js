@@ -15,7 +15,7 @@
  */
 import { calculateRetirementProjection } from './calculator';
 import { coversRetirementIncomeTarget, getCalendarYearForMonth, isPlanFunded } from './calculators/helpers';
-import { getMonthsBetweenAges } from './dateUtils';
+import { ageToWholeMonths, getMonthsBetweenAges } from './dateUtils';
 import { applyResolvedWithdrawalTarget, findMonthlyWithdrawalForTargetEndBalance } from './calculators/goalSeek.js';
 
 export const MONTE_CARLO_SEED = 20260401;
@@ -96,6 +96,46 @@ function getSimulationYears(inputs, startYear, startMonth) {
     return years;
 }
 
+// Retain only numeric snapshots, never the paths. An extra mid-year zero
+// records depletion but must not shift the annual percentile samples.
+function createBalanceFan(inputs, iterations) {
+    const start = ageToWholeMonths(inputs.retirementStartAge);
+    const duration = getMonthsBetweenAges(inputs.retirementStartAge, inputs.retirementEndAge);
+    const rows = Array.from({ length: Math.ceil(duration / 12) + 1 }, (_, i) => ({
+        month: Math.min(i * 12, duration), balances: new Float64Array(iterations), depleted: 0
+    }));
+    return {
+        add({ history, _accumResult, balanceAtRetirement }, index) {
+            let depleted = balanceAtRetirement <= 0;
+            rows[0].balances[index] = balanceAtRetirement;
+            if (depleted) rows[0].depleted++;
+            let next = 1;
+            for (let j = _accumResult.history.length; j < history.length; j++) {
+                const { month, balance } = history[j];
+                depleted ||= balance <= 0;
+                if (month - _accumResult.lastMonthIndex !== rows[next].month) continue;
+                rows[next].balances[index] = balance;
+                if (depleted) rows[next].depleted++;
+                next++;
+            }
+        },
+        summarize() {
+            return rows.map(({ month, balances, depleted }) => {
+                balances.sort();
+                return {
+                    age: (start + month) / 12,
+                    p10: percentileOfSorted(balances, 0.1),
+                    p25: percentileOfSorted(balances, 0.25),
+                    p50: percentileOfSorted(balances, 0.5),
+                    p75: percentileOfSorted(balances, 0.75),
+                    p90: percentileOfSorted(balances, 0.9),
+                    depletedPct: 100 * depleted / iterations
+                };
+            });
+        }
+    };
+}
+
 /**
  * Runs `iterations` randomized projections through the real calculation pipeline
  * (life events, buckets, tax, pension sources, active crash scenario).
@@ -103,7 +143,7 @@ function getSimulationYears(inputs, startYear, startMonth) {
  *
  * Returns compact path summaries and a replay function for retrieving a full projection.
  */
-export function runMonteCarloPaths(inputs, { iterations = MONTE_CARLO_ITERATIONS, seed = MONTE_CARLO_SEED, onProgress } = {}) {
+export function runMonteCarloPaths(inputs, { iterations = MONTE_CARLO_ITERATIONS, seed = MONTE_CARLO_SEED, onProgress, collectFan = false } = {}) {
     // Validates inputs (throws on invalid) and provides deterministic NI context fields
     const baseResult = calculateRetirementProjection(inputs);
 
@@ -121,6 +161,7 @@ export function runMonteCarloPaths(inputs, { iterations = MONTE_CARLO_ITERATIONS
     const rand = createSeededRandom(seed);
     const fastOpts = { skipValidation: true, skipNI: true };
     const results = [];
+    const fan = collectFan ? createBalanceFan(inputs, iterations) : null;
 
     const projectPath = (random) => {
         const variableRates = {};
@@ -148,14 +189,16 @@ export function runMonteCarloPaths(inputs, { iterations = MONTE_CARLO_ITERATIONS
     const interval = Math.max(1, Math.ceil(iterations / 10));
     for (let i = 0; i < iterations; i++) {
         const checkpoint = rand.checkpoint();
-        const { balanceAtEnd, ranOutAtAge, hasRetirementFundingShortfall, retirementIncomeCoverage } = projectPath(rand);
+        const path = projectPath(rand);
+        fan?.add(path, i);
+        const { balanceAtEnd, ranOutAtAge, hasRetirementFundingShortfall, retirementIncomeCoverage } = path;
         results.push({ checkpoint, balanceAtEnd, ranOutAtAge, hasRetirementFundingShortfall, retirementIncomeCoverage });
         if (onProgress && (i + 1) % interval === 0 && i + 1 < iterations) {
             onProgress(Math.floor((i + 1) * 100 / iterations));
         }
     }
 
-    return { baseResult, results, replay: path => projectPath(createSeededRandom(path.checkpoint)) };
+    return { baseResult, results, balanceFan: fan?.summarize(), replay: path => projectPath(createSeededRandom(path.checkpoint)) };
 }
 
 const percentileOfSorted = (sorted, p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];

@@ -4,6 +4,7 @@
  */
 import { db } from '../firebase';
 import { reportFailure } from './logger';
+import { deepEqual } from '../hooks/useDeepCompare';
 import {
     doc,
     getDoc,
@@ -220,6 +221,18 @@ export async function saveProfile(uid, profile) {
         await setDoc(ref, { ...data, updatedAt: now, dataUpdatedAt: now });
         return getProfile(uid, profile.id);
     }, 'saveProfile');
+}
+
+// A preview is valid only for the saved data it was computed against.
+export async function savePreviewField(uid, profile, field, value) {
+    if (!/^[a-zA-Z]+$/.test(field) || !Number.isFinite(value)) throw new Error('Invalid field');
+    const ref = profileRef(uid, profile.id);
+    return dbCall(() => runTransaction(db, async transaction => {
+        const snap = await transaction.get(ref);
+        if (!snap.exists() || !deepEqual(snap.data().data, profile.data)) throw new Error('Profile changed');
+        const now = Date.now();
+        transaction.update(ref, { [`data.${field}`]: value, aiInsights: null, updatedAt: now, dataUpdatedAt: now });
+    }), 'savePreviewField');
 }
 
 export async function updateProfile(uid, profileId, data) {

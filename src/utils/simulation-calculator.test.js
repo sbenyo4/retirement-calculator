@@ -169,6 +169,10 @@ describe('calculateSimulation', () => {
             const result = calculateSimulation(baseInputs, SIMULATION_TYPES.MONTE_CARLO);
 
             expect(result.simulationRange).toBeDefined();
+            expect(result.balanceFan).toHaveLength(21);
+            expect(result.balanceFan.at(-1)).toMatchObject({
+                age: 70, p25: result.simulationRange.p25Balance, p75: result.simulationRange.p75Balance
+            });
             expect(result.simulationRange.p25Balance).toBeDefined();
             expect(result.simulationRange.p75Balance).toBeDefined();
             expect(result.simulationRange.minBalance).toBeDefined();

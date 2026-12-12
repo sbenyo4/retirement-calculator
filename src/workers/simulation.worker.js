@@ -1,4 +1,5 @@
 import { compareProjections } from '../utils/compareProjections';
+import { explainGap, previewChange } from '../utils/planImpact';
 import { calculateSimulation } from '../utils/simulation-calculator';
 import { runProjectionWithGoalSeek } from '../utils/calculators/goalSeek';
 import { runSafeBucketMonteCarlo } from '../utils/safeBucketRecommendation';
@@ -10,6 +11,11 @@ self.onmessage = function (e) {
         let result;
         if (type === 'projection') {
             result = runProjectionWithGoalSeek(inputs, { includeMonthlyBreakEven: true });
+        } else if (type === 'gap') {
+            result = explainGap(payload.from, payload.to);
+        } else if (type === 'preview') {
+            result = previewChange(payload.from, payload.to, progress =>
+                self.postMessage({ requestId, type, progress }));
         } else if (type === 'compare') {
             result = compareProjections(payload);
         } else if (type === 'safeBucketMC') {

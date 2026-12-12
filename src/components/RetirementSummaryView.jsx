@@ -38,6 +38,7 @@ import { getProjectedYear } from '../utils/dateUtils';
 import { computeEndBalanceRange, resolveEndBalanceRangeMode, getDisplayedRangeMin } from '../utils/endBalanceRange';
 import { useSummaryAnalytics } from '../hooks/useSummaryAnalytics';
 import { useDisplayPref } from '../utils/displayPrefs';
+import { Assumptions } from './results/Assumptions';
 import { ValueViewToggle } from './common/ValueViewToggle';
 import { computeReadinessScore, STRONG_SCORE } from '../utils/readinessScore';
 import { ScoreCompareWindow } from './ScoreCompareWindow';
@@ -565,6 +566,7 @@ export default function RetirementSummaryView({
     onOpenProfileHistory,
     onOpenLifeEvents,
     valueViewEnabled = true,
+    purchasingPowerView = false,
 }) {
     const { theme } = useTheme();
     const { currentUser } = useAuth();
@@ -1076,6 +1078,8 @@ export default function RetirementSummaryView({
                             <strong dir="ltr" className="tabular-nums">{aiScore}/100</strong>
                         </RetirementStatusBadge>
                     )}
+                    <Assumptions inputs={configuredInputs} result={results} language={language} light={isLight}
+                        today={purchasingPowerView} fiscalUpdatedAt={fiscalParametersUpdatedAt} />
                     {valueViewEnabled && (
                         <ValueViewToggle inputs={configuredInputs} language={language} isLight={isLight} variant="pill" />
                     )}

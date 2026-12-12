@@ -22,9 +22,11 @@ import { ValueViewToggle } from './common/ValueViewToggle';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
 import { Line } from 'react-chartjs-2';
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler } from 'chart.js';
+import { BalanceFanChart, BalanceFanLegend } from './BalanceFanChart';
 import { EndBalanceTargetModal } from './results/EndBalanceTargetModal';
 import { RetirementTargetModal } from './results/RetirementTargetModal';
 import { ProfileDifferences } from './results/ProfileDifferences';
+import { Assumptions } from './results/Assumptions';
 import { AccumulationBreakdownModal } from './results/AccumulationBreakdownModal';
 import { SummaryCard } from './results/SummaryCard';
 
@@ -38,6 +40,7 @@ const BudgetPlanner = React.lazy(() => import('./BudgetPlanner'));
 const TaxEfficiencyModal = React.lazy(() => import('./TaxEfficiencyModal'));
 const LeversModal = React.lazy(() => import('./LeversModal'));
 const PensionIncomeModal = React.lazy(() => import('./PensionIncomeModal'));
+const FiscalUpdateModal = React.lazy(() => import('./FiscalUpdateModal').then(m => ({ default: m.FiscalUpdateModal })));
 const AgeHorizonModal = React.lazy(() => import('./AgeHorizonModal'));
 const RetirementSummaryView = React.lazy(() => import('./RetirementSummaryView'));
 
@@ -138,10 +141,12 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
     const [showAmortizationModal, setShowAmortizationModal] = useState(false);
     const [showInflationModal, setShowInflationModal] = useState(false);
     const [showPensionModal, setShowPensionModal] = useState(false);
+    const [showFiscalModal, setShowFiscalModal] = useState(false);
     const [showAgeHorizonModal, setShowAgeHorizonModal] = useState(false);
     const pensionAiCacheRef = useRef(new Map());
     const [activeTab, setActiveTab] = useState('numerical'); // 'numerical' | 'insights' | 'budget'
     const [showStrategyComparison, setShowStrategyComparison] = useState(false);
+    const [fanSelected, setFanSelected] = useState(false);
     const [showRetirementTargetModal, setShowRetirementTargetModal] = useState(false);
     const [showEndBalanceTargetModal, setShowEndBalanceTargetModal] = useState(false);
     const [showAccumulationBreakdownModal, setShowAccumulationBreakdownModal] = useState(false);
@@ -221,6 +226,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
             if (id === 'tab:summary')           setActiveTab('summary');
             if (id === 'tab:results')           setActiveTab('numerical');
             if (id === 'open:pension')          setShowPensionModal(true);
+            if (id === 'open:fiscal')           setShowFiscalModal(true);
             if (id === 'open:sensitivityRange') setShowSensitivityModal(true);
             if (id === 'open:heatmap')          setShowHeatmapModal(true);
             if (id === 'open:amortization')     setShowAmortizationModal(true);
@@ -471,6 +477,8 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
     // In compare mode, we stick with 'results' (Math) as the primary active set for the summary cards (if shown) 
     // or just use all 3 for the table/chart.
 
+    const fanAvailable = !isCompareMode && isSimMode && activeResults?.isMonteCarlo && activeResults.balanceFan?.length > 1;
+    const showFan = fanAvailable && fanSelected && !showStrategyComparison;
     // IMPORTANT: All hooks must be called BEFORE any early returns!
     // Memoized currency formatter for performance
     const currencyFormatter = useMemo(() => {
@@ -1000,6 +1008,10 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
     } = activeResults;
 
     const grossMonthlyWithdrawal = averageGrossWithdrawal ?? initialGrossWithdrawal ?? 0;
+    const explain = metric => <Assumptions inputs={inputs} result={activeResults} language={language}
+        light={isLight} ai={isAiMode && !!aiResults} today={purchasingPowerView && activeResults === results}
+        metric={metric} name={metric === 'funding' ? (language === 'he' ? 'כיסוי המשיכות' : 'Funding') : t(metric)}
+        fiscalUpdatedAt={fiscalParametersUpdatedAt} />;
     const planFunded = isPlanFunded(activeResults);
     const zeroTarget = activeResults.withdrawalAtZero;
     const withdrawalTarget = zeroTarget?.averageNetWithdrawal;
@@ -1099,6 +1111,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
             {activeTab === 'summary' ? (
                 <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-7 w-7 border-b-2 border-indigo-400" /></div>}>
                     <RetirementSummaryView
+                        purchasingPowerView={purchasingPowerView}
                         inputs={inputs}
                         valueViewEnabled={calculationMode !== 'compare'}
                         results={results}
@@ -1185,6 +1198,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                                 {isAiMode ? 'AI' : 'SIM'}
                                             </span>
                                         )}
+                                        {explain('funding')}
                                         <ValueViewToggle inputs={inputs} language={language} isLight={isLight} />
                                     </div>
                                     <RetirementIncomeCoverageStatus
@@ -1205,6 +1219,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                         </button>
                                     )}
                                     <div className="flex items-baseline gap-2">
+                                        {explain('balanceAtEnd')}
                                         <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('balanceAtEnd')}:</span>
                                         <span
                                             className={`text-2xl font-bold ${!planFunded ? (isLight ? 'text-red-600' : 'text-red-300') : purchasingPowerView ? (isLight ? 'text-amber-700' : 'text-amber-300') : (isLight ? 'text-slate-900' : 'text-white')}`}
@@ -1480,7 +1495,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                 </div>
                             </div>
 
-                            <ProfileDifferences columns={orderedColumns} inputs={inputs} language={language} t={t} />
+                            <ProfileDifferences columns={orderedColumns} inputs={inputs} language={language} t={t} light={isLight} />
                             <table className={`w-full border-collapse ${language === 'he' ? 'text-right' : 'text-left'}`}>
                                 <thead>
                                     <tr>
@@ -1523,6 +1538,8 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                                     <span className="inline-flex items-center gap-1">
                                                         {orderedColumns.length > 1 && <GripVertical size={12} className="opacity-40 shrink-0" />}
                                                         {col.name}
+                                                        <Assumptions inputs={col.profileData ?? inputs} result={col.data} language={language}
+                                                            light={isLight} name={col.name} ai={col.type === 'ai'} fiscalUpdatedAt={fiscalParametersUpdatedAt} />
                                                     </span>
                                                 </th>
 
@@ -1652,6 +1669,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                 })()}
                             />
                             <SummaryCard
+                                assumptions={explain('requiredCapital')}
                                 label={t('requiredCapital')}
                                 value={formatCurrency(requiredCapitalAtRetirement)}
                                 subtext={t('toEndWithZero')}
@@ -1689,6 +1707,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                 ) : null}
                             />
                             <SummaryCard
+                                assumptions={explain('capitalPreservation')}
                                 label={t('capitalPreservation')}
                                 value={formatCurrency(requiredCapitalForPerpetuity)}
                                 subtext={t('preservePrincipal')}
@@ -1701,6 +1720,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                 }
                             />
                             <SummaryCard
+                                assumptions={explain('surplus')}
                                 label={surplus >= 0 ? t('surplus') : t('deficit')}
                                 value={formatCurrency(Math.abs(surplus))}
                                 subtext={surplus < 0 ? t('capitalNeeded') : null}
@@ -1764,6 +1784,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                 )}
                             />
                             <SummaryCard
+                                assumptions={explain('estGrossWithdrawal')}
                                 label={t('estGrossWithdrawal')}
                                 value={formatCurrency(grossMonthlyWithdrawal)}
                                 color="text-yellow-400"
@@ -1807,6 +1828,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                 }
                             />
                             <SummaryCard
+                                assumptions={explain('timeHorizon')}
                                 label={t('timeHorizon')}
                                 value={`${(inputs.retirementStartAge - inputs.currentAge).toFixed(1)} / ${(inputs.retirementEndAge - inputs.retirementStartAge).toFixed(1)}`}
                                 subtext={`${t('yearsUntilRetirement')} / ${t('yearsOfRetirement')}`}
@@ -1835,9 +1857,20 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                         t={t}
                                     />
                                 )}
+                                {fanAvailable && (
+                                    <button type="button" aria-pressed={showFan}
+                                        title={language === 'he' ? 'האחוזונים מחושבים בנפרד בכל גיל מכל התרחישים. עברו על הגרף להצגת היתרות ושיעור התרחישים שהגיעו לאפס.' : 'Percentiles are calculated independently at each age across all runs. Hover for balances and the share that hit zero.'}
+                                        onClick={() => { setShowStrategyComparison(false); setFanSelected(!showFan); }}
+                                        className={`px-2 py-1 rounded-lg text-[10px] font-medium whitespace-nowrap transition-colors border ${showFan
+                                            ? (isLight ? 'bg-blue-100 border-blue-300 text-blue-800' : 'bg-blue-500/25 border-blue-400/60 text-blue-200')
+                                            : (isLight ? 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-blue-50' : 'bg-white/5 border-white/10 text-gray-300 hover:bg-blue-500/15')}`}
+                                    >
+                                        {language === 'he' ? 'טווחי יתרה בפרישה' : 'Retirement ranges'}
+                                    </button>
+                                )}
                                 {/* Strategy Comparison Toggle */}
                                 <button
-                                    onClick={() => setShowStrategyComparison(v => !v)}
+                                    onClick={() => { setFanSelected(false); setShowStrategyComparison(v => !v); }}
                                     className={`px-2 py-1 rounded-lg text-[10px] font-medium whitespace-nowrap shrink-0 transition-all border ${showStrategyComparison
                                         ? (isLight ? 'bg-indigo-100 border-indigo-300 text-indigo-700' : 'bg-indigo-500/30 border-indigo-400/50 text-indigo-300')
                                         : (isLight ? 'bg-slate-100 border-slate-200 text-slate-500 hover:bg-slate-200' : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10')
@@ -1851,7 +1884,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                         language={language}
                                     />
                                 )}
-                                {!isCompareMode && actualTrendMeta && !showStrategyComparison && (
+                                {!isCompareMode && actualTrendMeta && !showStrategyComparison && !showFan && (
                                     <button
                                         type="button"
                                         onClick={() => setShowActualTrend((v) => !v)}
@@ -1887,7 +1920,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                     </button>
                                 )}
                             </div>
-                            {showStrategyComparison ? (
+                            {showFan ? <BalanceFanLegend isLight={isLight} language={language} /> : showStrategyComparison ? (
                                 <div className="flex flex-wrap gap-x-3 gap-y-1">
                                     {STRATEGY_LINES.map(({ key, label, color }) => (
                                         <div key={key} className="flex items-center gap-1">
@@ -1927,11 +1960,11 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                             )}
                         </div>
                         <div className="h-52">
-                            <Line
+                            {showFan ? <BalanceFanChart rows={activeResults.balanceFan} isLight={isLight} language={language} formatCurrency={formatCurrency} /> : <Line
                                 data={showStrategyComparison && strategyComparisonData ? strategyComparisonData : chartData}
                                 options={options}
                                 plugins={[retirementMarkerPlugin]}
-                            />
+                            />}
                         </div>
                     </div>
 
@@ -2001,6 +2034,11 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                 </Suspense>
             )}
 
+            {showFiscalModal && <Suspense fallback={null}>
+                <FiscalUpdateModal isOpen onClose={() => setShowFiscalModal(false)} onSave={onUpdateFiscalData}
+                    currentParameters={fiscalParameters ?? inputs.fiscalParameters} currentFamilyStatus={familyStatus ?? inputs.familyStatus}
+                    t={t} language={language} aiProvider={aiProvider} aiModel={aiModel} apiKeyOverride={apiKeyOverride} geminiApiKey={geminiApiKey} />
+            </Suspense>}
             {showPensionModal && (
                 <Suspense fallback={null}>
                     <PensionIncomeModal

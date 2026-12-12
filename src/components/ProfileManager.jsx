@@ -1,15 +1,22 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
-import { Save, Trash2, Upload, RotateCcw, Pencil, Check, X, History } from 'lucide-react';
+import { Save, Trash2, Upload, RotateCcw, Pencil, Check, X, History, FlaskConical } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
 import { ConfirmDialog } from './common/ConfirmDialog';
 import { deepEqual } from '../hooks/useDeepCompare';
 import { normalizeInputs } from '../utils/profileUtils';
 import { mergeGlobalPensionFields, stripGlobalPensionFields } from '../utils/pensionFields';
 
-export function ProfileManager({ currentInputs, onLoad, t, language, profiles, onSaveProfile, onUpdateProfile, onRenameProfile, onDeleteProfile, onProfileLoad, onActiveProfileChange, lastLoadedProfileId }) {
+const ChangePreview = React.lazy(() => import('./ChangePreview'));
+
+export function ProfileManager({ currentInputs, onLoad, t, language, profiles, onSaveProfile, onUpdateProfile, onRenameProfile, onDeleteProfile, onProfileLoad, onActiveProfileChange, lastLoadedProfileId, previewContext, onSaveSingleChange, onApplyChange }) {
+    const [preview, setPreview] = useState(null);
     const [newProfileName, setNewProfileName] = useState('');
     const [selectedProfileId, setSelectedProfileId] = useState('');
+    const active = profiles?.find(p => p.id === selectedProfileId);
+    useEffect(() => {
+        if (!active || active.id !== preview?.id) setPreview(null);
+    }, [active, preview]);
     const [saveMessage, setSaveMessage] = useState('');
     const [savingAction, setSavingAction] = useState(null);
     const [savedProfileSnapshot, setSavedProfileSnapshot] = useState(null);
@@ -380,7 +387,7 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
                         value={newProfileName}
                         onChange={(e) => setNewProfileName(e.target.value)}
                         placeholder={t('profileName')}
-                        className={`flex-1 rounded-lg py-1.5 px-3 focus:outline-none focus:ring-2 text-sm ${inputClass}`}
+                        className={`flex-1 min-w-0 rounded-lg py-1.5 px-3 focus:outline-none focus:ring-2 text-sm ${inputClass}`}
                     />
                     <button
                         onClick={saveProfile}
@@ -389,6 +396,16 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
                     >
                         <Save className="w-4 h-4" /> {savingAction === 'save' ? messages.saving : t('save')}
                     </button>
+                    {onApplyChange && dbStripped && (
+                        <button type="button" disabled={!!savingAction || !!preview}
+                            onClick={() => setPreview(active)}
+                            title={language === 'he' ? 'בדיקת שינוי מול הפרופיל השמור' : 'Test a change against saved profile'}
+                            aria-label={language === 'he' ? 'בדיקת שינוי מול הפרופיל השמור' : 'Test a change against saved profile'}
+                            className="flex shrink-0 items-center gap-1 rounded-lg bg-teal-700 px-2 py-1.5 text-sm font-medium text-white hover:bg-teal-600 disabled:opacity-50">
+                            <FlaskConical size={16} />
+                            <span className="hidden sm:inline lg:hidden xl:inline">{language === 'he' ? 'בדיקת שינוי' : 'Test change'}</span>
+                        </button>
+                    )}
                 </div>
 
                 {profiles.length > 0 && (
@@ -491,6 +508,18 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
                     </div>
                 )}
 
+                {preview && active && selectedProfileId === preview.id && (
+                    <React.Suspense fallback={<span>{language === 'he' ? 'טוען…' : 'Loading…'}</span>}>
+                        <ChangePreview profile={preview} active={active} context={previewContext}
+                            t={t} language={language} light={isLight} dirty={hasChanges}
+                            onClose={() => setPreview(null)} onApply={onApplyChange}
+                            onSave={async (field, value) => {
+                                await onSaveSingleChange(preview, field, value);
+                                setSavedProfileSnapshot(null);
+                                showMessage(messages.profileUpdated);
+                            }} />
+                    </React.Suspense>
+                )}
                 {/* Fixed-height slot: showing or hiding a message never shifts the layout */}
                 <div className="h-5 flex flex-col">
                     {saveMessage && (() => {
