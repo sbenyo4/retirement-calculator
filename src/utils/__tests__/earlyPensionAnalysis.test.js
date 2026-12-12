@@ -149,4 +149,24 @@ describe('earlyPensionAnalysis', () => {
         expect(mi.earlyFractionPct).toBe(0);
         expect(mi.earlyGrossMonthly).toBe(0);
     });
+
+    it('respects yearlyIncomeOverrides in auto-target mode and picks optimal source-by-source fractions', () => {
+        const yearAt60 = Math.round(new Date().getFullYear() + (60 - SAMPLE_INPUTS.currentAge));
+        const res = runEarlyPensionAnalysis(
+            {
+                ...SAMPLE_INPUTS,
+                monthlyNetIncomeDesired: 15_000,
+                yearlyIncomeOverrides: { [yearAt60]: 10_000 },
+            },
+            { claimMode: 'target', purchasingPower: false }
+        );
+        const row60 = res.rows.find((r) => r.claimAge === 60);
+        // Should match the 10,000 override at age 60 (NOT the 15,000 base desired income)
+        expect(row60.netPensionAtClaim).toBeLessThanOrEqual(10_500);
+        expect(row60.netPensionAtClaim).toBeGreaterThanOrEqual(9_500);
+        // Optimal solver prioritizes the cheaper source (mi_1: lower returnRate) before touching pf_1
+        const mi = row60.perSource.find((s) => s.id === 'mi_1');
+        const pf = row60.perSource.find((s) => s.id === 'pf_1');
+        expect(mi.earlyFractionPct).toBeGreaterThan(pf.earlyFractionPct);
+    });
 });

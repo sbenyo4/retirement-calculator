@@ -308,12 +308,41 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
             ? nomVal * Math.pow(1 + inflDecimal, -Math.max(0, age - currentAge))
             : nomVal
     );
-    // Monthly living expense at `age` in NOMINAL account shekels (grows with inflation when nominalModel)
-    const livingExpenseMonthlyNomAtAge = (age) => (
-        nominalModel && inflDecimal > 0
+    // Monthly living expense at `age` in NOMINAL account shekels:
+    // Respects per-year `inputs.yearlyIncomeOverrides` (variable income schedule) when configured!
+    const nowYear = new Date().getFullYear();
+    const yearlyOverrides = inputs.yearlyIncomeOverrides && typeof inputs.yearlyIncomeOverrides === 'object'
+        ? inputs.yearlyIncomeOverrides
+        : {};
+    const overrideEntries = Object.entries(yearlyOverrides)
+        .map(([y, v]) => [Number(y), parseFloat(v)])
+        .filter(([y, v]) => Number.isFinite(y) && Number.isFinite(v) && v > 0)
+        .sort((a, b) => a[0] - b[0]);
+    const hasOverrides = overrideEntries.length > 0;
+    const avgOverrideNet = hasOverrides
+        ? overrideEntries.reduce((sum, [, v]) => sum + v, 0) / overrideEntries.length
+        : desiredMonthlyNet;
+    const lastOverrideYear = hasOverrides ? overrideEntries[overrideEntries.length - 1][0] : nowYear;
+    const lastOverrideVal = hasOverrides ? overrideEntries[overrideEntries.length - 1][1] : desiredMonthlyNet;
+
+    const livingExpenseMonthlyNomAtAge = (age) => {
+        const calYear = Math.round(nowYear + (age - currentAge));
+        const directOverride = parseFloat(yearlyOverrides[calYear]);
+        if (Number.isFinite(directOverride) && directOverride > 0) {
+            return directOverride;
+        }
+        if (hasOverrides) {
+            // Post-override years (e.g. after age 65): continue from last/avg override, indexed by inflation
+            const baseVal = calYear > lastOverrideYear ? lastOverrideVal : avgOverrideNet;
+            const extraYears = Math.max(0, calYear - lastOverrideYear);
+            return nominalModel && inflDecimal > 0
+                ? baseVal * Math.pow(1 + inflDecimal, extraYears)
+                : baseVal;
+        }
+        return nominalModel && inflDecimal > 0
             ? desiredMonthlyNet * Math.pow(1 + inflDecimal, Math.max(0, age - currentAge))
-            : desiredMonthlyNet
-    );
+            : desiredMonthlyNet;
+    };
     // Scale factor to convert a projection engine nominal amount at `month` into the displayed value view
     const projToDisplay = (projVal, month) => (
         usePurchasingPower && nominalModel && inflDecimal > 0
@@ -357,9 +386,20 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
     for (let claimAge = minAge; claimAge <= maxAge; claimAge++) {
         // Resolve the effective per-source fraction map for this age
         const ageFractions = new Map(baseSourceFractions);
-        if (claimAge < officialAge && claimMode === 'target' && desiredMonthlyNet > 0) {
-            // Target net monthly pension in NOMINAL terms matching the user's plan spending at `claimAge`
-            const targetNetNomAtClaim = livingExpenseMonthlyNomAtAge(claimAge);
+        if (claimAge < officialAge && claimMode === 'target' && (desiredMonthlyNet > 0 || hasOverrides)) {
+            // Target net monthly pension in NOMINAL terms:
+            // When a variable income schedule (`yearlyIncomeOverrides`) is active, average the remaining bridge years
+            // (`claimAge .. bridgeStopAge - 1`) since an early annuity is fixed across those years.
+            let targetNetNomAtClaim = livingExpenseMonthlyNomAtAge(claimAge);
+            if (hasOverrides && claimAge < bridgeStopAge) {
+                let sumExp = 0;
+                let cntExp = 0;
+                for (let a = claimAge; a < bridgeStopAge; a++) {
+                    sumExp += livingExpenseMonthlyNomAtAge(a);
+                    cntExp++;
+                }
+                if (cntExp > 0) targetNetNomAtClaim = sumExp / cntExp;
+            }
 
             // Rank enabled sources by lowest permanent penalty per shekel of early pension
             // (highest ratio of earlyGross / baseGross = least future pension sacrificed per early shekel)
@@ -407,7 +447,7 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
                         if (evalNet(probe) > targetNetNomAtClaim) hi = mid;
                         else lo = mid;
                     }
-                    const exactFrac = Math.max(0, Math.min(1, Math.round(((lo + hi) / 2) * 100) / 100));
+                    const exactFrac = Math.max(0, Math.min(1, Math.ceil(((lo + hi) / 2) * 100) / 100));
                     solved.set(src.id, exactFrac);
                     break; // Target reached — leave less-efficient sources at 0% (deferred to baseStartAge!)
                 }
@@ -481,7 +521,7 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
 
         // Reinvest any net pension surplus above living expenses during the bridge (claimAge .. bridgeStopAge - 1)
         let bridgeSurplusAtBridgeStopNom = 0;
-        if (desiredMonthlyNet > 0) {
+        if (desiredMonthlyNet > 0 || hasOverrides) {
             for (let a = Math.max(Math.ceil(retirementStartAge), claimAge); a < bridgeStopAge; a++) {
                 const pA = evaluateMonthlyPensionAtAge(a, pensionModel);
                 const expNomA = livingExpenseMonthlyNomAtAge(a);
@@ -537,7 +577,7 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
             const pAge = evaluateMonthlyPensionAtAge(age, pensionModel);
             const hRow = histByAge.get(age);
             const expNomAge = livingExpenseMonthlyNomAtAge(age);
-            if (age < bridgeStopAge && age >= Math.max(Math.ceil(retirementStartAge), claimAge) && desiredMonthlyNet > 0) {
+            if (age < bridgeStopAge && age >= Math.max(Math.ceil(retirementStartAge), claimAge) && (desiredMonthlyNet > 0 || hasOverrides)) {
                 const annSurplus = Math.max(0, (pAge.netMonthly - expNomAge) * 12);
                 runningBridgeSurplusNom = runningBridgeSurplusNom * (1 + bridgeReturnNomDecimal) + annSurplus;
             } else if (age === bridgeStopAge) {

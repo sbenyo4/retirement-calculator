@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, Chart as ReactChart } from 'react-chartjs-2';
 import {
     Chart as ChartJS,
@@ -23,6 +23,18 @@ import {
 ChartJS.register(CategoryScale, LinearScale, BarElement, PointElement, LineElement, Filler, Tooltip, Legend);
 
 const TARGET_AGES = [85, 90, 95];
+const EARLY_PENSION_PREFS_KEY = 'rc.earlyPensionPrefs';
+
+function loadEarlyPensionPrefs() {
+    try {
+        const raw = localStorage.getItem(EARLY_PENSION_PREFS_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+        return null;
+    }
+}
 const SOURCE_FRACTION_OPTIONS = [
     { val: 0, labelHe: 'לא', labelEn: 'Off' },
     { val: 0.25, labelHe: '25%', labelEn: '25%' },
@@ -49,17 +61,43 @@ function fmtSignedShort(val, isHe) {
 
 export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency }) {
     const eligibleSources = useMemo(() => getEligibleEarlyPensionSources(inputs), [inputs]);
-    const [sourceFractions, setSourceFractions] = useState(() => (
-        Object.fromEntries(eligibleSources.map((s) => [s.id, 1]))
+    const [initialPrefs] = useState(() => loadEarlyPensionPrefs());
+    const [sourceFractions, setSourceFractions] = useState(() => {
+        const saved = initialPrefs?.sourceFractions && typeof initialPrefs.sourceFractions === 'object'
+            ? initialPrefs.sourceFractions
+            : {};
+        return Object.fromEntries(eligibleSources.map((s) => {
+            const v = Number(saved[s.id]);
+            return [s.id, Number.isFinite(v) && v >= 0 && v <= 1 ? v : 1];
+        }));
+    });
+    const [matchSpending, setMatchSpending] = useState(() => Boolean(initialPrefs?.matchSpending));
+    const [targetWealthAge, setTargetWealthAge] = useState(() => (
+        TARGET_AGES.includes(initialPrefs?.targetWealthAge) ? initialPrefs.targetWealthAge : 90
     ));
-    const [matchSpending, setMatchSpending] = useState(false);
-    const [targetWealthAge, setTargetWealthAge] = useState(90);
-    const [chartMetric, setChartMetric] = useState('netWorth'); // 'netWorth' | 'income'
-    const [highlightedAge, setHighlightedAge] = useState(null);
-    const [showAllPathYears, setShowAllPathYears] = useState(false);
+    const [chartMetric, setChartMetric] = useState(() => (
+        initialPrefs?.chartMetric === 'income' ? 'income' : 'netWorth'
+    )); // 'netWorth' | 'income'
+    const [highlightedAge, setHighlightedAge] = useState(() => (
+        Number.isFinite(initialPrefs?.highlightedAge) ? initialPrefs.highlightedAge : null
+    ));
+    const [showAllPathYears, setShowAllPathYears] = useState(() => Boolean(initialPrefs?.showAllPathYears));
     const pathSectionRef = useRef(null);
     const [valueView] = useDisplayPref('valueView');
     const purchasingPowerView = valueView === 'today' && canShowPurchasingPower(inputs);
+
+    useEffect(() => {
+        try {
+            localStorage.setItem(EARLY_PENSION_PREFS_KEY, JSON.stringify({
+                sourceFractions,
+                matchSpending,
+                targetWealthAge,
+                chartMetric,
+                highlightedAge,
+                showAllPathYears,
+            }));
+        } catch { /* storage unavailable */ }
+    }, [sourceFractions, matchSpending, targetWealthAge, chartMetric, highlightedAge, showAllPathYears]);
 
     const openPathForAge = (age) => {
         setHighlightedAge((prev) => {
