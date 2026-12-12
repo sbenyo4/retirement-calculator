@@ -192,7 +192,7 @@ function evaluateMonthlyPensionAtAge(age, model) {
     };
 }
 
-function buildProjectedPensionModel(sources, inputs, currentAge, officialAge, inflationPct, realPensionRatePct) {
+function buildProjectedPensionModel(sources, inputs, currentAge, officialAge, nominalPensionRatePct) {
     const contribYears = resolveContributionYears(inputs.contributionYears);
     const familyStatus = inputs.familyStatus || 'single';
     const ignoreIncomeTest = Boolean(inputs.fiscalParameters?.ignoreIncomeTest);
@@ -201,20 +201,11 @@ function buildProjectedPensionModel(sources, inputs, currentAge, officialAge, in
         ? { ...inputs.fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest, ...(form161d ? { form161d } : {}) }
         : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest, ...(form161d ? { form161d } : {}) };
 
+    // Project every currentAsset at its NOMINAL returnRate — identical to PensionIncomeModal & RetirementSummaryView
+    // so age-67 pension matches across the entire app in nominal (account shekels) view.
     const projected = (sources || [])
         .filter((s) => s && s.enabled !== false)
-        .map((s) => {
-            if (s.currentAsset && inflationPct !== 0 && s.currentAsset.returnRate !== undefined && s.currentAsset.returnRate !== '') {
-                const realSrcRate = toRealRatePct(parseFloat(s.currentAsset.returnRate), inflationPct);
-                return projectCurrentPensionSource(
-                    { ...s, currentAsset: { ...s.currentAsset, returnRate: realSrcRate } },
-                    currentAge,
-                    officialAge,
-                    realPensionRatePct
-                );
-            }
-            return projectCurrentPensionSource(s, currentAge, officialAge, realPensionRatePct);
-        });
+        .map((s) => projectCurrentPensionSource(s, currentAge, officialAge, nominalPensionRatePct));
 
     const annuitySources = getIncomeSourcesWithProvidentAnnuities(projected);
     const nonNISources = annuitySources.filter((s) => s.type !== 'nationalInsurance');
@@ -288,7 +279,6 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
         ? parseFloat(inputs.pensionInterestRate)
         : (parseFloat(inputs.annualReturnRate) || 4);
     const safePensionRate = Number.isFinite(nominalPensionRate) ? nominalPensionRate : 4;
-    const realPensionRatePct = toRealRatePct(safePensionRate, inflationPct);
 
     const minAge = Math.max(EARLY_PENSION_MIN_AGE, Math.ceil(retirementStartAge));
     const maxAge = Math.max(minAge, Math.min(EARLY_PENSION_MAX_AGE, options.maxClaimAge ?? EARLY_PENSION_MAX_AGE));
@@ -296,28 +286,33 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
     const horizonEvalAge = Math.max(bridgeStopAge, officialAge, maxAge);
     const targetWealthAge = Math.max(horizonEvalAge + 5, Math.min(LIFETIME_MAX_AGE, Number(options.targetWealthAge) || 90));
 
-    // Post-67 portfolio return & capital-income rate: use the user's configured pensionInterestRate
+    // Post-bridge portfolio return & capital-income rate: use the user's configured nominal pensionInterestRate (e.g. 4%)
     const postOfficialNominalRatePct = safePensionRate;
-    const realPostRetDecimal = toRealRatePct(postOfficialNominalRatePct, inflationPct) / 100;
+    const postRetNomDecimal = postOfficialNominalRatePct / 100;
     const capitalIncomeRateDecimal = Math.max(0, postOfficialNominalRatePct) / 100;
     const capGainsTaxDecimal = Math.min(0.5, Math.max(0, (parseFloat(inputs.taxRate) || 25) / 100));
 
     // Identical target monthly net living expense across all scenarios
     const desiredMonthlyNet = Math.max(0, parseFloat(inputs.monthlyNetIncomeDesired) || 0);
-    const annualLivingExpense = desiredMonthlyNet * 12;
     const claimMode = options.claimMode ?? 'full'; // 'full' | 'target' | 'custom'
     const nominalBridgeReturn = inputs.enableBuckets
         ? (parseFloat(inputs.bucketSurplusRate) || parseFloat(inputs.annualReturnRate) || 5)
         : (parseFloat(inputs.annualReturnRate) || 5);
-    const realBridgeReturnDecimal = toRealRatePct(nominalBridgeReturn, inflationPct) / 100;
+    const bridgeReturnNomDecimal = nominalBridgeReturn / 100;
     const nominalModel = inputs.inflationModel !== 'real';
     const usePurchasingPower = Boolean(options.purchasingPower) && canShowPurchasingPower(inputs);
     const inflDecimal = inflationPct / 100;
-    // Scale factor to convert a real (today's shekels) amount into the displayed value view at a given age
-    const toDisplayAtAge = (realVal, age) => (
-        !usePurchasingPower && nominalModel && inflDecimal > 0
-            ? realVal * Math.pow(1 + inflDecimal, Math.max(0, age - currentAge))
-            : realVal
+    // Scale factor to convert a NOMINAL (account shekels at `age`) amount into the displayed value view
+    const nomToDisplayAtAge = (nomVal, age) => (
+        usePurchasingPower && nominalModel && inflDecimal > 0
+            ? nomVal * Math.pow(1 + inflDecimal, -Math.max(0, age - currentAge))
+            : nomVal
+    );
+    // Monthly living expense at `age` in NOMINAL account shekels (grows with inflation when nominalModel)
+    const livingExpenseMonthlyNomAtAge = (age) => (
+        nominalModel && inflDecimal > 0
+            ? desiredMonthlyNet * Math.pow(1 + inflDecimal, Math.max(0, age - currentAge))
+            : desiredMonthlyNet
     );
     // Scale factor to convert a projection engine nominal amount at `month` into the displayed value view
     const projToDisplay = (projVal, month) => (
@@ -325,35 +320,35 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
             ? projVal * Math.pow(1 + inflDecimal, -Math.max(0, month || 0) / 12)
             : projVal
     );
-    const projToReal = (projVal, month) => (
-        nominalModel && inflDecimal > 0
-            ? projVal * Math.pow(1 + inflDecimal, -Math.max(0, month || 0) / 12)
-            : projVal
-    );
 
     // Summarize ALL pension lump-sum capital sources (e.g. study fund / capital provident / 161d commutation)
-    // Lump sums with age < bridgeStopAge enter during Phase 1 (calculator.js);
-    // lump sums with age >= bridgeStopAge (e.g. age 67!) are injected in Phase 2 at their exact payout age.
+    // Project lump sums in NOMINAL shekels at their payout age (consistent with PensionIncomeModal).
     const lumpSumsIncluded = (() => {
         try {
             const lumps = buildProjectedPensionLumpSums({ ...inputs, includePensionInProjection: true }) || [];
             return lumps
                 .filter((l) => Number.isFinite(l.age) && l.age <= LIFETIME_MAX_AGE && l.amount > 0)
-                .map((l) => ({
-                    label: l.label || l.id,
-                    age: l.age,
-                    amountReal: Math.round(l.amount),
-                    amountDisplay: Math.round(toDisplayAtAge(l.amount, l.age)),
-                }));
+                .map((l) => {
+                    const isCommutation = l.id === 'form161d_commutation';
+                    const amountNom = !isCommutation && nominalModel && inflDecimal > 0
+                        ? l.amount * Math.pow(1 + inflDecimal, Math.max(0, l.age - currentAge))
+                        : l.amount;
+                    return {
+                        label: l.label || l.id,
+                        age: l.age,
+                        amountNom: Math.round(amountNom),
+                        amountDisplay: Math.round(nomToDisplayAtAge(amountNom, l.age)),
+                    };
+                });
         } catch {
             return [];
         }
     })();
-    const postBridgeLumpsByAge = new Map();
+    const postBridgeLumpsByAgeNom = new Map();
     for (const l of lumpSumsIncluded) {
         const a = Math.round(l.age);
         if (a >= bridgeStopAge) {
-            postBridgeLumpsByAge.set(a, (postBridgeLumpsByAge.get(a) || 0) + l.amountReal);
+            postBridgeLumpsByAgeNom.set(a, (postBridgeLumpsByAgeNom.get(a) || 0) + l.amountNom);
         }
     }
 
@@ -363,10 +358,8 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
         // Resolve the effective per-source fraction map for this age
         const ageFractions = new Map(baseSourceFractions);
         if (claimAge < officialAge && claimMode === 'target' && desiredMonthlyNet > 0) {
-            // Target net monthly pension in real terms that matches the user's plan spending at `claimAge`
-            const targetNetRealAtClaim = (!usePurchasingPower && nominalModel && inflDecimal > 0)
-                ? desiredMonthlyNet / Math.pow(1 + inflDecimal, Math.max(0, claimAge - currentAge))
-                : desiredMonthlyNet;
+            // Target net monthly pension in NOMINAL terms matching the user's plan spending at `claimAge`
+            const targetNetNomAtClaim = livingExpenseMonthlyNomAtAge(claimAge);
 
             // Rank enabled sources by lowest permanent penalty per shekel of early pension
             // (highest ratio of earlyGross / baseGross = least future pension sacrificed per early shekel)
@@ -379,21 +372,21 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
                     const srcNominal = src.raw?.currentAsset?.returnRate !== undefined && src.raw?.currentAsset?.returnRate !== ''
                         ? parseFloat(src.raw.currentAsset.returnRate)
                         : safePensionRate;
-                    const srcReal = toRealRatePct(Number.isFinite(srcNominal) ? srcNominal : safePensionRate, inflationPct) / 100;
+                    const srcNomDec = (Number.isFinite(srcNominal) ? srcNominal : safePensionRate) / 100;
                     // Fraction of base annuity retained if claimed at claimAge (higher = cheaper to claim early!)
-                    const retentionRatio = 1 / (Math.pow(1 + srcReal, yearsEarly) * coeffRatio);
+                    const retentionRatio = 1 / (Math.pow(1 + srcNomDec, yearsEarly) * coeffRatio);
                     return { src, retentionRatio };
                 })
                 .sort((a, b) => b.retentionRatio - a.retentionRatio);
 
             // Start with 0% for all enabled sources, then greedily fill 100% of the most efficient source first,
-            // and binary-search only the marginal source that crosses `targetNetRealAtClaim`.
+            // and binary-search only the marginal source that crosses `targetNetNomAtClaim`.
             const solved = new Map(Array.from(baseSourceFractions.entries()).map(([id]) => [id, 0]));
             const evalNet = (fracMap) => {
                 const s = buildShiftedPensionSources(
-                    inputs.pensionIncomeSources, fracMap, claimAge, officialAge, realPensionRatePct, inflationPct
+                    inputs.pensionIncomeSources, fracMap, claimAge, officialAge, safePensionRate, inflationPct
                 );
-                const m = buildProjectedPensionModel(s, inputs, currentAge, officialAge, inflationPct, realPensionRatePct);
+                const m = buildProjectedPensionModel(s, inputs, currentAge, officialAge, safePensionRate);
                 return evaluateMonthlyPensionAtAge(claimAge, m).netMonthly;
             };
 
@@ -401,17 +394,17 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
                 const withFull = new Map(solved);
                 withFull.set(src.id, 1);
                 const netWithFull = evalNet(withFull);
-                if (netWithFull <= targetNetRealAtClaim) {
+                if (netWithFull <= targetNetNomAtClaim) {
                     solved.set(src.id, 1);
                 } else {
-                    // Binary search exact fraction of this marginal source to hit targetNetRealAtClaim
+                    // Binary search exact fraction of this marginal source to hit targetNetNomAtClaim
                     let lo = 0;
                     let hi = 1;
                     for (let iter = 0; iter < 16; iter++) {
                         const mid = (lo + hi) / 2;
                         const probe = new Map(solved);
                         probe.set(src.id, mid);
-                        if (evalNet(probe) > targetNetRealAtClaim) hi = mid;
+                        if (evalNet(probe) > targetNetNomAtClaim) hi = mid;
                         else lo = mid;
                     }
                     const exactFrac = Math.max(0, Math.min(1, Math.round(((lo + hi) / 2) * 100) / 100));
@@ -435,7 +428,7 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
             ageFractions,
             claimAge,
             officialAge,
-            realPensionRatePct,
+            safePensionRate,
             inflationPct
         );
 
@@ -444,8 +437,7 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
             inputs,
             currentAge,
             officialAge,
-            inflationPct,
-            realPensionRatePct
+            safePensionRate
         );
 
         // Weighted average applied coefficient across selected sources
@@ -488,19 +480,21 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
         const lastRow = hist[hist.length - 1];
 
         // Reinvest any net pension surplus above living expenses during the bridge (claimAge .. bridgeStopAge - 1)
-        let bridgeSurplusAtOfficialReal = 0;
+        let bridgeSurplusAtBridgeStopNom = 0;
         if (desiredMonthlyNet > 0) {
             for (let a = Math.max(Math.ceil(retirementStartAge), claimAge); a < bridgeStopAge; a++) {
                 const pA = evaluateMonthlyPensionAtAge(a, pensionModel);
-                const annualSurplus = Math.max(0, (pA.netMonthly - desiredMonthlyNet) * 12);
+                const expNomA = livingExpenseMonthlyNomAtAge(a);
+                const annualSurplus = Math.max(0, (pA.netMonthly - expNomA) * 12);
                 if (annualSurplus <= 0) continue;
-                bridgeSurplusAtOfficialReal += annualSurplus * Math.pow(1 + realBridgeReturnDecimal, Math.max(0, bridgeStopAge - a - 0.5));
+                bridgeSurplusAtBridgeStopNom += annualSurplus * Math.pow(1 + bridgeReturnNomDecimal, Math.max(0, bridgeStopAge - a - 0.5));
             }
         }
 
-        const lumpAtBridgeStopReal = postBridgeLumpsByAge.get(bridgeStopAge) || 0;
-        const portfolioAtBridgeStopReal = Math.round(Math.max(0, projToReal(proj?.balanceAtEnd ?? lastRow?.balance ?? 0, lastRow?.month ?? 0) + bridgeSurplusAtOfficialReal + lumpAtBridgeStopReal));
-        const portfolioAtBridgeStop = Math.round(Math.max(0, projToDisplay(proj?.balanceAtEnd ?? lastRow?.balance ?? 0, lastRow?.month ?? 0) + toDisplayAtAge(bridgeSurplusAtOfficialReal + lumpAtBridgeStopReal, bridgeStopAge)));
+        const lumpAtBridgeStopNom = postBridgeLumpsByAgeNom.get(bridgeStopAge) || 0;
+        const projEndNom = Math.max(0, proj?.balanceAtEnd ?? lastRow?.balance ?? 0);
+        const portfolioAtBridgeStopNom = Math.round(Math.max(0, projEndNom + bridgeSurplusAtBridgeStopNom + lumpAtBridgeStopNom));
+        const portfolioAtBridgeStop = Math.round(Math.max(0, projToDisplay(projEndNom, lastRow?.month ?? 0) + nomToDisplayAtAge(bridgeSurplusAtBridgeStopNom + lumpAtBridgeStopNom, bridgeStopAge)));
 
         // Total net withdrawals drawn from portfolio up to bridgeStopAge
         let portfolioDrawsToOfficial = 0;
@@ -511,19 +505,19 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
         }
 
         // Phase 2: Simulate identical-spending lifetime net worth from bridgeStopAge (retirementEndAge, e.g. 65) -> LIFETIME_MAX_AGE (100)
-        // using the user's configured conservative `pensionInterestRate` (e.g. 4%) consistently for ALL post-bridge years!
-        let balReal = portfolioAtBridgeStopReal;
-        const initBalAtRet = Math.max(1, proj?.balanceAtRetirement || balReal || 1);
+        // in NOMINAL account shekels using the user's configured conservative `pensionInterestRate` (e.g. 4%)!
+        let balNom = portfolioAtBridgeStopNom;
+        const initBalAtRet = Math.max(1, proj?.balanceAtRetirement || balNom || 1);
         const initPrincipal = proj?._accumResult?.totalPrincipal ?? proj?.totalPrincipal ?? initBalAtRet * 0.6;
         let basisRatio = Math.max(0, Math.min(1, initPrincipal / initBalAtRet));
-        if (lumpAtBridgeStopReal > 0 && balReal > 0) {
-            const preLumpBal = Math.max(0, balReal - lumpAtBridgeStopReal);
-            basisRatio = Math.min(1, (preLumpBal * basisRatio + lumpAtBridgeStopReal) / balReal);
+        if (lumpAtBridgeStopNom > 0 && balNom > 0) {
+            const preLumpBal = Math.max(0, balNom - lumpAtBridgeStopNom);
+            basisRatio = Math.min(1, (preLumpBal * basisRatio + lumpAtBridgeStopNom) / balNom);
         }
-        const netWorthByAgeReal = {};
+        const netWorthByAgeNom = {};
         const netWorthByAge = {};
-        netWorthByAgeReal[bridgeStopAge] = Math.round(balReal);
-        netWorthByAge[bridgeStopAge] = Math.round(toDisplayAtAge(balReal, bridgeStopAge));
+        netWorthByAgeNom[bridgeStopAge] = Math.round(balNom);
+        netWorthByAge[bridgeStopAge] = Math.round(nomToDisplayAtAge(balNom, bridgeStopAge));
 
         // Build full year-by-year path from `claimAge` (or bridgeStart) to LIFETIME_MAX_AGE for interactive inspection
         const lumpByAgeDisplay = new Map();
@@ -538,28 +532,23 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
         for (const h of hist) {
             histByAge.set(Math.round(h.age), h);
         }
-        let runningBridgeSurplusReal = 0;
+        let runningBridgeSurplusNom = 0;
         for (let age = Math.min(claimAge, bridgeStopAge); age <= bridgeStopAge; age++) {
             const pAge = evaluateMonthlyPensionAtAge(age, pensionModel);
             const hRow = histByAge.get(age);
+            const expNomAge = livingExpenseMonthlyNomAtAge(age);
             if (age < bridgeStopAge && age >= Math.max(Math.ceil(retirementStartAge), claimAge) && desiredMonthlyNet > 0) {
-                const annSurplus = Math.max(0, (pAge.netMonthly - desiredMonthlyNet) * 12);
-                runningBridgeSurplusReal = runningBridgeSurplusReal * (1 + realBridgeReturnDecimal) + annSurplus;
+                const annSurplus = Math.max(0, (pAge.netMonthly - expNomAge) * 12);
+                runningBridgeSurplusNom = runningBridgeSurplusNom * (1 + bridgeReturnNomDecimal) + annSurplus;
             } else if (age === bridgeStopAge) {
-                runningBridgeSurplusReal = bridgeSurplusAtOfficialReal;
+                runningBridgeSurplusNom = bridgeSurplusAtBridgeStopNom;
             }
             const portDisp = age === bridgeStopAge
                 ? portfolioAtBridgeStop
-                : Math.round(Math.max(0, projToDisplay(hRow?.balance ?? 0, hRow?.month ?? 0) + toDisplayAtAge(runningBridgeSurplusReal, age)));
-            const netPenDisp = Math.round(toDisplayAtAge(pAge.netMonthly, age));
-            const grossPenDisp = Math.round(toDisplayAtAge(pAge.grossMonthly, age));
-            const expDisp = Math.round(
-                !usePurchasingPower && nominalModel && inflDecimal > 0
-                    ? desiredMonthlyNet
-                    : (nominalModel && inflDecimal > 0
-                        ? desiredMonthlyNet * Math.pow(1 + inflDecimal, -Math.max(0, age - currentAge))
-                        : desiredMonthlyNet)
-            );
+                : Math.round(Math.max(0, projToDisplay(hRow?.balance ?? 0, hRow?.month ?? 0) + nomToDisplayAtAge(runningBridgeSurplusNom, age)));
+            const netPenDisp = Math.round(nomToDisplayAtAge(pAge.netMonthly, age));
+            const grossPenDisp = Math.round(nomToDisplayAtAge(pAge.grossMonthly, age));
+            const expDisp = Math.round(nomToDisplayAtAge(expNomAge, age));
             const netDiff = netPenDisp - expDisp;
             yearlyPath.push({
                 age,
@@ -576,42 +565,43 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
         for (let age = bridgeStopAge + 1; age <= LIFETIME_MAX_AGE; age++) {
             // Year (age - 1) -> age: pension active during that year is evaluated at (age - 1)
             const pAge = evaluateMonthlyPensionAtAge(age - 1, pensionModel);
-            const annualNetPension = pAge.netMonthly * 12;
-            const gap = annualLivingExpense - annualNetPension;
+            const annualNetPensionNom = pAge.netMonthly * 12;
+            const annualExpNom = livingExpenseMonthlyNomAtAge(age - 1) * 12;
+            const gap = annualExpNom - annualNetPensionNom;
 
-            // Portfolio growth at configured pensionInterestRate (real)
-            const preGrowth = balReal;
-            balReal = balReal * (1 + realPostRetDecimal);
-            if (balReal > 0 && preGrowth > 0) {
-                basisRatio = Math.max(0, Math.min(1, (preGrowth * basisRatio) / balReal));
+            // Portfolio growth at configured conservative pensionInterestRate (nominal)
+            const preGrowth = balNom;
+            balNom = balNom * (1 + postRetNomDecimal);
+            if (balNom > 0 && preGrowth > 0) {
+                basisRatio = Math.max(0, Math.min(1, (preGrowth * basisRatio) / balNom));
             }
 
-            // Inject any pension lump sum maturing at this age (e.g. age 68/70)
-            const lumpThisAge = postBridgeLumpsByAge.get(age) || 0;
+            // Inject any pension lump sum maturing at this age (e.g. age 67/68/70)
+            const lumpThisAge = postBridgeLumpsByAgeNom.get(age) || 0;
             if (lumpThisAge > 0) {
-                const prevBasis = balReal * basisRatio;
-                balReal += lumpThisAge;
-                basisRatio = balReal > 0 ? Math.min(1, (prevBasis + lumpThisAge) / balReal) : 1;
+                const prevBasis = balNom * basisRatio;
+                balNom += lumpThisAge;
+                basisRatio = balNom > 0 ? Math.min(1, (prevBasis + lumpThisAge) / balNom) : 1;
             }
 
             if (gap > 0) {
                 const profitShare = Math.max(0, 1 - basisRatio);
                 const effTax = profitShare * capGainsTaxDecimal;
                 const grossDraw = effTax < 0.95 ? gap / (1 - effTax) : gap;
-                balReal = Math.max(0, balReal - grossDraw);
+                balNom = Math.max(0, balNom - grossDraw);
             } else if (gap < 0) {
                 const surplus = -gap;
-                const prevBasis = balReal * basisRatio;
-                balReal += surplus;
-                basisRatio = balReal > 0 ? Math.min(1, (prevBasis + surplus) / balReal) : 1;
+                const prevBasis = balNom * basisRatio;
+                balNom += surplus;
+                basisRatio = balNom > 0 ? Math.min(1, (prevBasis + surplus) / balNom) : 1;
             }
-            netWorthByAgeReal[age] = Math.round(balReal);
-            netWorthByAge[age] = Math.round(toDisplayAtAge(balReal, age));
+            netWorthByAgeNom[age] = Math.round(balNom);
+            netWorthByAge[age] = Math.round(nomToDisplayAtAge(balNom, age));
 
             const pNow = evaluateMonthlyPensionAtAge(age, pensionModel);
-            const netPenDisp = Math.round(toDisplayAtAge(pNow.netMonthly, age));
-            const grossPenDisp = Math.round(toDisplayAtAge(pNow.grossMonthly, age));
-            const expDisp = Math.round(toDisplayAtAge(desiredMonthlyNet, age));
+            const netPenDisp = Math.round(nomToDisplayAtAge(pNow.netMonthly, age));
+            const grossPenDisp = Math.round(nomToDisplayAtAge(pNow.grossMonthly, age));
+            const expDisp = Math.round(nomToDisplayAtAge(livingExpenseMonthlyNomAtAge(age), age));
             const netDiff = netPenDisp - expDisp;
             yearlyPath.push({
                 age,
@@ -625,16 +615,16 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
             });
         }
 
-        const portfolioAtOfficialReal = netWorthByAgeReal[officialAge] ?? portfolioAtBridgeStopReal;
+        const portfolioAtOfficialNom = netWorthByAgeNom[officialAge] ?? portfolioAtBridgeStopNom;
         const portfolioAtOfficial = netWorthByAge[officialAge] ?? portfolioAtBridgeStop;
-        const portfolioAtHorizonReal = netWorthByAgeReal[horizonEvalAge] ?? portfolioAtOfficialReal;
+        const portfolioAtHorizonNom = netWorthByAgeNom[horizonEvalAge] ?? portfolioAtOfficialNom;
         const portfolioAtHorizon = netWorthByAge[horizonEvalAge] ?? portfolioAtOfficial;
 
-        const grossPensionAtClaimDisplay = Math.round(toDisplayAtAge(atClaim.grossMonthly, claimAge));
-        const netPensionAtClaimDisplay = Math.round(toDisplayAtAge(atClaim.netMonthly, claimAge));
-        const netPensionAtOfficialDisplay = Math.round(toDisplayAtAge(atOfficial.netMonthly, officialAge));
+        const grossPensionAtClaimDisplay = Math.round(nomToDisplayAtAge(atClaim.grossMonthly, claimAge));
+        const netPensionAtClaimDisplay = Math.round(nomToDisplayAtAge(atClaim.netMonthly, claimAge));
+        const netPensionAtOfficialDisplay = Math.round(nomToDisplayAtAge(atOfficial.netMonthly, officialAge));
         const steadyAge = Math.max(officialAge, claimAge);
-        const netPensionAtSteadyDisplay = Math.round(toDisplayAtAge(atSteady.netMonthly, steadyAge));
+        const netPensionAtSteadyDisplay = Math.round(nomToDisplayAtAge(atSteady.netMonthly, steadyAge));
 
         // Consistent with the displayed `portfolioAtHorizon` (age 70) column where all claiming ages (60..70) are active
         const totalMonthlyIncomeAtOfficial = Math.round(netPensionAtOfficialDisplay + (portfolioAtOfficial * capitalIncomeRateDecimal) / 12);
@@ -654,13 +644,13 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
             const earlySlice = slices.find((s) => s.id === src.id) || slices[0];
             const deferredSlice = slices.find((s) => s.id !== src.id) || null;
             const effectiveStartAge = isShifted ? claimAge : src.baseStartAge;
-            const earlyGrossReal = earlySlice ? (earlySlice.providentAnnuityAmount ?? earlySlice.amount ?? 0) : 0;
-            const deferredGrossReal = deferredSlice ? (deferredSlice.providentAnnuityAmount ?? deferredSlice.amount ?? 0) : 0;
+            const earlyGrossNom = earlySlice ? (earlySlice.providentAnnuityAmount ?? earlySlice.amount ?? 0) : 0;
+            const deferredGrossNom = deferredSlice ? (deferredSlice.providentAnnuityAmount ?? deferredSlice.amount ?? 0) : 0;
             const totalGrossDisplay = Math.round(
-                toDisplayAtAge(earlyGrossReal, effectiveStartAge) +
-                (deferredSlice ? toDisplayAtAge(deferredGrossReal, src.baseStartAge) : 0)
+                nomToDisplayAtAge(earlyGrossNom, effectiveStartAge) +
+                (deferredSlice ? nomToDisplayAtAge(deferredGrossNom, src.baseStartAge) : 0)
             );
-            const balanceReal = slices.reduce((sum, s) => sum + (s?.projectedBalance ?? 0), 0);
+            const balanceNom = slices.reduce((sum, s) => sum + (s?.projectedBalance ?? 0), 0);
             const coeff = earlySlice?.appliedCoefficient ?? earlySlice?.providentAnnuityCoefficient ?? src.baseCoefficient;
             return {
                 id: src.id,
@@ -671,9 +661,9 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
                 earlyFractionPct: Math.round(srcFrac * 100),
                 startAge: effectiveStartAge,
                 appliedCoefficient: coeff ? Math.round(coeff) : null,
-                projectedBalance: Math.round(toDisplayAtAge(balanceReal, effectiveStartAge)),
+                projectedBalance: Math.round(nomToDisplayAtAge(balanceNom, effectiveStartAge)),
                 grossMonthly: totalGrossDisplay,
-                earlyGrossMonthly: isShifted ? Math.round(toDisplayAtAge(earlyGrossReal, effectiveStartAge)) : 0,
+                earlyGrossMonthly: isShifted ? Math.round(nomToDisplayAtAge(earlyGrossNom, effectiveStartAge)) : 0,
             };
         });
 
@@ -694,17 +684,17 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
             taxPctAtClaim: atClaim.effectiveTaxPct,
             netPensionAtOfficial: netPensionAtOfficialDisplay,
             netPensionAtSteady: netPensionAtSteadyDisplay,
-            niNetAtOfficial: Math.round(toDisplayAtAge(atOfficial.niNetMonthly, officialAge)),
+            niNetAtOfficial: Math.round(nomToDisplayAtAge(atOfficial.niNetMonthly, officialAge)),
             portfolioAtOfficial,
-            portfolioAtOfficialReal,
+            portfolioAtOfficialNom,
             portfolioAtHorizon,
-            portfolioAtHorizonReal,
+            portfolioAtHorizonNom,
             portfolioDrawsToOfficial: Math.round(portfolioDrawsToOfficial),
             totalMonthlyIncomeAtOfficial,
             totalMonthlyIncomeAtSteady,
             netWorthAtTarget: netWorthByAge[targetWealthAge] ?? portfolioAtHorizon,
             netWorthByAge,
-            netWorthByAgeReal,
+            netWorthByAgeNom,
             yearlyPath,
         });
     }
@@ -723,25 +713,25 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
         row.incomeDeltaAtSteady = row.totalMonthlyIncomeAtSteady - baselineRow.totalMonthlyIncomeAtSteady;
         row.netWorthDeltaAtTarget = row.netWorthAtTarget - baselineRow.netWorthAtTarget;
 
-        // Break-even age vs officialAge (67) — computed on real netWorthByAgeReal so it is invariant to display mode
+        // Break-even age vs officialAge (67) — computed on nominal netWorthByAgeNom (at identical age, invariant to display mode)
         let breakEvenAge = null;
         if (row.claimAge < baselineRow.claimAge) {
-            if (row.portfolioAtHorizonReal <= baselineRow.portfolioAtHorizonReal) {
+            if (row.portfolioAtHorizonNom <= baselineRow.portfolioAtHorizonNom) {
                 breakEvenAge = baselineRow.claimAge; // Never ahead even at officialAge
             } else {
                 for (let age = horizonEvalAge; age <= LIFETIME_MAX_AGE; age++) {
-                    if ((baselineRow.netWorthByAgeReal[age] ?? 0) >= (row.netWorthByAgeReal[age] ?? 0)) {
+                    if ((baselineRow.netWorthByAgeNom[age] ?? 0) >= (row.netWorthByAgeNom[age] ?? 0)) {
                         breakEvenAge = age;
                         break;
                     }
                 }
             }
         } else if (row.claimAge > baselineRow.claimAge) {
-            if (row.portfolioAtHorizonReal >= baselineRow.portfolioAtHorizonReal) {
+            if (row.portfolioAtHorizonNom >= baselineRow.portfolioAtHorizonNom) {
                 breakEvenAge = row.claimAge;
             } else {
                 for (let age = horizonEvalAge; age <= LIFETIME_MAX_AGE; age++) {
-                    if ((row.netWorthByAgeReal[age] ?? 0) >= (baselineRow.netWorthByAgeReal[age] ?? 0)) {
+                    if ((row.netWorthByAgeNom[age] ?? 0) >= (baselineRow.netWorthByAgeNom[age] ?? 0)) {
                         breakEvenAge = age;
                         break;
                     }

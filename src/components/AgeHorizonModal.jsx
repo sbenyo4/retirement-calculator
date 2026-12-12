@@ -60,14 +60,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
     const pensionModel = useMemo(() => {
         if (!hasPensionSources) return null;
         const officialAge = parseFloat(inputs.pensionOfficialRetirementAge) || 67;
-        const inflationRate = parseFloat(inputs.inflationRate) || 0;
-        const toRealRate = (nominal) => (
-            inflationRate !== 0
-                ? (((1 + (nominal || 0) / 100) / (1 + inflationRate / 100)) - 1) * 100
-                : (nominal || 0)
-        );
         const nominalPensionRate = parseFloat(inputs.pensionInterestRate ?? inputs.annualReturnRate) || 0;
-        const realPensionRate = toRealRate(nominalPensionRate);
         const contribYears = resolveContributionYears(inputs.contributionYears);
         const familyStatus = inputs.familyStatus || 'single';
         const ignoreIncomeTest = Boolean(inputs.fiscalParameters?.ignoreIncomeTest);
@@ -78,18 +71,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
 
         const projected = inputs.pensionIncomeSources
             .filter(s => s && s.enabled !== false)
-            .map(s => {
-                if (s.currentAsset && inflationRate !== 0 && s.currentAsset.returnRate !== undefined && s.currentAsset.returnRate !== '') {
-                    const realSourceRate = toRealRate(parseFloat(s.currentAsset.returnRate));
-                    return projectCurrentPensionSource(
-                        { ...s, currentAsset: { ...s.currentAsset, returnRate: realSourceRate } },
-                        currentAge,
-                        officialAge,
-                        realPensionRate
-                    );
-                }
-                return projectCurrentPensionSource(s, currentAge, officialAge, realPensionRate);
-            });
+            .map(s => projectCurrentPensionSource(s, currentAge, officialAge, nominalPensionRate));
 
         const annuitySources = getIncomeSourcesWithProvidentAnnuities(projected);
         const nonNISources = annuitySources.filter(s => s.type !== 'nationalInsurance');
