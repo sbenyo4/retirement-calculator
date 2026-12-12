@@ -9,7 +9,6 @@ import { applyResolvedWithdrawalTarget } from '../utils/calculators/goalSeek';
 import { getProjectedYear } from '../utils/dateUtils';
 import { isPlanFunded } from '../utils/calculators/helpers';
 import { computeEndBalanceRange, getAvailableEndBalanceRangeModes, readSavedEndBalanceRangeMode, saveEndBalanceRangeMode, getDisplayedRangeMin } from '../utils/endBalanceRange';
-import { mergeGlobalPensionFields } from '../utils/pensionFields';
 import { summarizeAccumulation } from '../utils/accumulationSummary';
 import { summarizePlanVsActual } from '../utils/retirementSummary';
 import { AmortizationTableButton, SensitivityRangeButton, SensitivityHeatmapButton, InflationButton, HistoricalBacktestButton } from './ResultsToolbarButtons';
@@ -126,7 +125,7 @@ const retirementMarkerPlugin = {
     }
 };
 
-export const ResultsDashboard = React.memo(function ResultsDashboard({ results: rawResults, inputs, setInputs, t, language, calculationMode, aiResults, simulationResults, aiLoading, aiError, profiles, selectedProfileIds, setSelectedProfileIds, profileResults, showInterestSensitivity, setShowInterestSensitivity, showIncomeSensitivity, setShowIncomeSensitivity, showAgeSensitivity, setShowAgeSensitivity, aiProvider, aiModel, apiKeyOverride, aiInsightsData, setAiInsightsData, fiscalParameters, familyStatus, onUpdateFiscalData, saveGlobalPension, geminiApiKey, onFullWidthChange, activeProfileId, onOpenActualsCheckIn, onOpenProfileHistory, onOpenLifeEvents }) {
+export const ResultsDashboard = React.memo(function ResultsDashboard({ results: rawResults, inputs, setInputs, t, language, calculationMode, aiResults, simulationResults, aiLoading, aiError, profiles, selectedProfileIds, setSelectedProfileIds, profileResults, showInterestSensitivity, setShowInterestSensitivity, showIncomeSensitivity, setShowIncomeSensitivity, showAgeSensitivity, setShowAgeSensitivity, aiProvider, aiModel, apiKeyOverride, aiInsightsData, setAiInsightsData, fiscalParameters, fiscalParametersUpdatedAt, familyStatus, onUpdateFiscalData, saveGlobalPension, geminiApiKey, onFullWidthChange, activeProfileId, onOpenActualsCheckIn, onOpenProfileHistory, onOpenLifeEvents }) {
     // ALL HOOKS MUST BE AT THE TOP - React rules of hooks
     const { theme } = useTheme();
     const { currentUser } = useAuth();
@@ -271,16 +270,18 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
     // Determine which results to display
     let activeResults = results;
     let isAiMode = calculationMode === 'ai';
-    let isSimMode = calculationMode === 'simulations';
-    let isCompareMode = calculationMode === 'compare';
+    const isCompareMode = calculationMode === 'compare';
+    const singleComparison = isCompareMode && selectedProfileIds?.length === 1
+        ? profileResults?.find(r => r.id === selectedProfileIds[0])
+        : null;
+    const modalInputs = singleComparison?.inputs ?? inputs;
     let isMathMode = calculationMode === 'mathematical';
 
     // Dynamic strategy in math mode should use simulation results
     const isDynamicInMathMode = isMathMode && results?.goalSeekBaseWithdrawal == null &&
         inputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.DYNAMIC;
-    if (isDynamicInMathMode && simulationResults) {
-        isSimMode = true;  // Treat as simulation mode for display
-    }
+    const wantsSimulation = calculationMode === 'simulations' || isDynamicInMathMode;
+    const isSimMode = wantsSimulation && Boolean(simulationResults);
 
     // Toggle function that maintains order AND syncs selectedProfileIds for profiles
     const toggleSelection = (type) => {
@@ -351,7 +352,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                             name: pr.name,
                             color: `hsl(${idx * 137.5 % 360}, 70%, 60%)`,
                             bgClass: 'bg-white/5',
-                            profileData: profiles?.find(p => p.id === profileId)?.data
+                            profileData: pr.inputs ?? profiles?.find(p => p.id === profileId)?.data
                         });
                     }
                 }
@@ -1020,6 +1021,13 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
 
     return (
         <div className="space-y-3 flex flex-col lg:flex-1 lg:min-h-0">
+            {wantsSimulation && !simulationResults && activeTab === 'numerical' && (
+                <p role="status" className="text-xs opacity-75">
+                    {language === 'he'
+                        ? 'הסימולציה עדיין אינה זמינה. מוצגת התחזית המתמטית.'
+                        : 'The simulation is unavailable. Showing the mathematical projection.'}
+                </p>
+            )}
             {/* View Toggle */}
             <div className={`flex p-1.5 gap-1.5 rounded-xl shrink-0 border ${isLight ? 'bg-slate-200/70 border-slate-200/80' : 'bg-slate-900/50 border-white/10'}`}>
                 <button
@@ -1105,6 +1113,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                         language={language}
                         aiInsightsData={aiInsightsData}
                         fiscalParameters={fiscalParameters}
+                        fiscalParametersUpdatedAt={fiscalParametersUpdatedAt}
                         familyStatus={familyStatus}
                         onOpenBudget={() => setActiveTab('budget')}
                         onOpenInsights={() => setActiveTab('insights')}
@@ -2002,23 +2011,14 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
             {showPensionModal && (
                 <Suspense fallback={null}>
                     <PensionIncomeModal
-                        inputs={isCompareMode && selectedProfileIds.length === 1
-                            ? mergeGlobalPensionFields(profiles.find(p => p.id === selectedProfileIds[0])?.data || inputs, inputs)
-                            : inputs
-                        }
+                        inputs={modalInputs}
                         {...(() => {
                             // Account amounts of whatever is shown (math / dynamic simulation / AI / one compared profile);
                             // the accumulated capital follows the purchasing-power view, pension sources never do.
                             // Available in every mode, so the button is always in the pension window.
-                            const profileView = isCompareMode && selectedProfileIds.length === 1
-                                ? profileResults?.find(r => r.id === selectedProfileIds[0])?.results
-                                : null;
-                            const accountView = profileView || (activeResults === results ? rawResults : activeResults);
-                            const pensionInputs = isCompareMode && selectedProfileIds.length === 1
-                                ? mergeGlobalPensionFields(profiles.find(p => p.id === selectedProfileIds[0])?.data || inputs, inputs)
-                                : inputs;
+                            const accountView = singleComparison?.results || (activeResults === results ? rawResults : activeResults);
                             return {
-                                results: valueView === 'today' ? toPurchasingPower(accountView, pensionInputs) : accountView,
+                                results: valueView === 'today' ? toPurchasingPower(accountView, modalInputs) : accountView,
                                 accountResults: accountView,
                                 valueViewEnabled: true,
                             };
@@ -2027,7 +2027,8 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                         onToggleIncludeInProjection={(checked) => {
                             setInputs(prev => ({ ...prev, includePensionInProjection: Boolean(checked) }));
                         }}
-                        onSave={(newIncomeSources, newInterestRate, newAIInsight, newMaslekaSummary, pensionSettings = {}) => {
+                        onSave={async (newIncomeSources, newInterestRate, newAIInsight, newMaslekaSummary, pensionSettings = {}) => {
+                            await saveGlobalPension(newIncomeSources, newInterestRate, newAIInsight, newMaslekaSummary ?? null, pensionSettings);
                             setInputs(prev => ({
                                 ...prev,
                                 pensionIncomeSources: newIncomeSources,
@@ -2038,9 +2039,6 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                 ...(newAIInsight != null ? { pensionAIInsight: newAIInsight } : {}),
                                 pensionMaslekaSummary: newMaslekaSummary ?? null
                             }));
-                            if (saveGlobalPension) {
-                                saveGlobalPension(newIncomeSources, newInterestRate, newAIInsight, newMaslekaSummary ?? null, pensionSettings);
-                            }
                         }}
                         onUpdateFiscalData={(data) => {
                             if (onUpdateFiscalData) {
@@ -2069,10 +2067,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
             {showAgeHorizonModal && (
                 <Suspense fallback={null}>
                     <AgeHorizonModal
-                        inputs={isCompareMode && selectedProfileIds.length === 1
-                            ? mergeGlobalPensionFields(profiles.find(p => p.id === selectedProfileIds[0])?.data || inputs, inputs)
-                            : inputs
-                        }
+                        inputs={modalInputs}
                         onClose={() => setShowAgeHorizonModal(false)}
                         t={t}
                         language={language}

@@ -123,7 +123,7 @@ export function computeReadinessScore(context, results, extraCap = 100) {
 }
 
 /** The criteria for one plan (the parts of the AI context the score uses) */
-export function computeReadinessCriteria(inputs, results, budgetData = null) {
+export function computeReadinessCriteria(inputs, results, budgetData = null, budgetPreferences = null) {
     let crashSummary = null;
     let monteCarlo = null;
     let historicalBacktest = null;
@@ -136,8 +136,9 @@ export function computeReadinessCriteria(inputs, results, budgetData = null) {
     try {
         budgetSummary = budgetData
             ? summarizeBudgetData(budgetData, inputs, undefined, undefined, {
-                targetRatio: getBudgetTargetRatio(),
-                ...(getDisplayPref('budgetInflation') ? { inflationRate: budgetInflationRate(inputs) } : {}),
+                targetRatio: budgetPreferences?.targetRatio ?? getBudgetTargetRatio(),
+                ...((budgetPreferences?.inflateBudget ?? getDisplayPref('budgetInflation'))
+                    ? { inflationRate: budgetInflationRate(inputs) } : {}),
             })
             : null;
     } catch { budgetSummary = null; }
@@ -174,11 +175,14 @@ export function computeReadinessCriteria(inputs, results, budgetData = null) {
 const yieldToUi = () => new Promise((r) => setTimeout(r, 0));
 
 /** The computed score of a plan (inputs already with a fixed withdrawal) at one retirement age */
-function scoreRetirementAge(base, age, budgetData) {
+function scoreRetirementAge(base, age, budgetData, budgetPreferences) {
     const candidate = { ...base, retirementStartAge: Math.round(age * 100) / 100 };
     let candidateResults;
     try { candidateResults = calculateRetirementProjection(candidate); } catch { return null; }
-    const { score, components, cap } = computeReadinessScore(computeReadinessCriteria(candidate, candidateResults, budgetData), candidateResults);
+    const { score, components, cap } = computeReadinessScore(
+        computeReadinessCriteria(candidate, candidateResults, budgetData, budgetPreferences),
+        candidateResults,
+    );
     return {
         age: candidate.retirementStartAge,
         score,
@@ -209,7 +213,9 @@ export function scoreAtRetirementAge(inputs, results, age, budgetData = null) {
  * @returns {Promise<{ age, score, strong, currentScore, currentComponents,
  *   checked: Array<{ age, score, endBalance, ranOutAtAge, current }> } | null>}
  */
-export async function findRecommendedRetirementAge(inputs, results, budgetData = null, { threshold = STRONG_SCORE, maxSteps = 40, signal } = {}) {
+export async function findRecommendedRetirementAge(inputs, results, budgetData = null, {
+    threshold = STRONG_SCORE, maxSteps = 40, signal, budgetPreferences,
+} = {}) {
     const startAge = parseFloat(inputs?.retirementStartAge);
     const endAge = parseFloat(inputs?.retirementEndAge);
     const currentAge = parseFloat(inputs?.currentAge);
@@ -219,7 +225,7 @@ export async function findRecommendedRetirementAge(inputs, results, budgetData =
     const evaluate = async (age) => {
         await yieldToUi();
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-        return scoreRetirementAge(base, age, budgetData);
+        return scoreRetirementAge(base, age, budgetData, budgetPreferences);
     };
     const minAge = Number.isFinite(currentAge) ? currentAge : startAge;
     const ages = [startAge];

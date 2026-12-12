@@ -36,6 +36,7 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
     const [backupPin, setBackupPin] = useState('');
     const [pendingImportBytes, setPendingImportBytes] = useState(null);
     const [pendingImportParsed, setPendingImportParsed] = useState(null);
+    const [retryImport, setRetryImport] = useState(null);
     const backupFileInputRef = useRef(null);
 
     useEffect(() => {
@@ -68,22 +69,46 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
         if (!parsed || typeof parsed !== 'object' || (!Array.isArray(parsed.profiles) && !parsed.activeInputs && !parsed.settings && !parsed.pensionSources && !parsed.budgetItems)) {
             throw new Error(language === 'he' ? 'קובץ גיבוי לא תקין' : 'Invalid backup file');
         }
+        setRetryImport(null);
         setPendingImportParsed(parsed);
         return false;
     };
 
-    const confirmRestoreBackup = async () => {
-        const parsed = pendingImportParsed;
+    const restoreBackup = async (parsed) => {
         setPendingImportParsed(null);
         if (!parsed || !onImportBackup) return;
         const count = Array.isArray(parsed.profiles) ? parsed.profiles.length : 0;
         setBackupBusy(true);
         setBackupError('');
+        setRetryImport(null);
+        setBackupMsg('');
         try {
             const summary = await onImportBackup(parsed);
             const importedProfiles = summary?.profiles ?? count;
             const extraCount = summary?.sections?.length || 0;
             closeBackupPinPrompt();
+            if (summary?.failed?.length) {
+                const labels = language === 'he' ? {
+                    profiles: 'פרופילים', history: 'היסטוריית פרופילים', settings: 'הגדרות',
+                    pensionSources: 'פנסיה', budget: 'תקציב', budgetAiInsight: 'תובנות תקציב',
+                    checklist: 'רשימת משימות', checklistOverview: 'סיכום משימות',
+                    reminders: 'תזכורות', dismissedReminders: 'תזכורות שנדחו',
+                    smartAlerts: 'התראות חכמות', tripPlans: 'תוכניות טיול',
+                } : {
+                    profiles: 'profiles', history: 'profile history', settings: 'settings',
+                    pensionSources: 'pension', budget: 'budget', budgetAiInsight: 'budget insights',
+                    checklist: 'checklist', checklistOverview: 'checklist overview',
+                    reminders: 'reminders', dismissedReminders: 'dismissed reminders',
+                    smartAlerts: 'smart alerts', tripPlans: 'trip plans',
+                };
+                const failed = summary.failed.map(section => labels[section]).join(', ');
+                const restored = summary.sections.map(section => labels[section]).join(', ');
+                setBackupError(language === 'he'
+                    ? `השחזור לא הושלם. שוחזרו ${importedProfiles} פרופילים${restored ? ` וכן ${restored}` : ''}. נכשל: ${failed}.`
+                    : `Restore incomplete. Restored ${importedProfiles} profiles${restored ? ` and ${restored}` : ''}. Failed: ${failed}.`);
+                setRetryImport(parsed);
+                return;
+            }
             setBackupMsg(language === 'he'
                 ? (extraCount > 0
                     ? `שוחזרו ${importedProfiles} פרופילים + ${extraCount} אזורי מערכת בהצלחה!`
@@ -95,6 +120,7 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
             backupMsgTimerRef.current = setTimeout(() => setBackupMsg(''), 4500);
         } catch (err) {
             setBackupError(err?.message || (language === 'he' ? 'שגיאה בייבוא הקובץ' : 'Import failed'));
+            setRetryImport(parsed);
         } finally {
             setBackupBusy(false);
         }
@@ -783,7 +809,12 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
                                         </form>
                                     )}
                                     {backupMsg && <p className="text-xs text-emerald-500 font-medium">{backupMsg}</p>}
-                                    {backupError && <p className="text-xs text-rose-400 font-medium">{backupError}</p>}
+                                    {backupError && <p role="alert" className="text-xs text-rose-400 font-medium">{backupError}</p>}
+                                    {retryImport && (
+                                        <button type="button" disabled={backupBusy} onClick={() => restoreBackup(retryImport)} className="text-xs underline">
+                                            {language === 'he' ? 'נסה לשחזר שוב' : 'Retry restore'}
+                                        </button>
+                                    )}
                                 </div>
 
                                 {/* App PIN */}
@@ -1019,7 +1050,7 @@ export function ModelsManager({ apiKeys, onClose, onModelsUpdated, t, language, 
                             : `Import backup with ${count} profiles? (Existing profiles will be kept)`);
                 })()}
                 confirmLabel={language === 'he' ? 'ייבא גיבוי' : 'Import'}
-                onConfirm={confirmRestoreBackup}
+                onConfirm={() => restoreBackup(pendingImportParsed)}
                 onCancel={() => setPendingImportParsed(null)}
             />
         </>,

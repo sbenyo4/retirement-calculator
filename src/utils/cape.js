@@ -54,6 +54,4 @@ export async function fetchCurrentCAPE({ signal } = {}) {
     return { value: CAPE_FALLBACK, live: false };
 }
 
-export function capeToWithdrawalRate(cape) {
-    return Math.max(0.025, 0.5 / cape + 0.015);
-}
+export { capeToWithdrawalRate } from './calculators/helpers.js';

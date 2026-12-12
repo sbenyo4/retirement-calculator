@@ -41,7 +41,8 @@ export function classifyAiError(err) {
     return { type, raw: err?.message || '' };
 }
 import { calculateRetirementProjection } from './calculator';
-import { parseAiJsonObject, withRetry } from './ai-calculator';
+import { parseAiJsonObject } from './aiJson';
+import { withRetry } from './aiRetry';
 import { DEFAULT_TAX_BRACKETS } from './fiscalDefaults';
 import { calculateRetirementIncomeSummary } from './pensionCalculator';
 import {
@@ -55,7 +56,8 @@ import {
 } from './retirementSummary';
 import { getBudgetTargetRatio, getDisplayPref } from './displayPrefs';
 import { cleanHebrewDeep } from './hebrewText';
-import { STRONG_SCORE, computeOneYearDelayCriteria, readinessScoreCap, scoreAtRetirementAge, scoreFromBreakdown, describeReadinessRubric, findRecommendedRetirementAge } from './readinessScore';
+import { STRONG_SCORE, computeOneYearDelayCriteria, readinessScoreCap, scoreAtRetirementAge, scoreFromBreakdown, describeReadinessRubric } from './readinessScore';
+import { runRetirementAgeSearch } from './readinessWorker';
 import { runHistoricalBacktest, loadCachedExtraHistoricalRows } from './historicalBacktest';
 
 /**
@@ -1105,7 +1107,7 @@ export async function getAIInsights(inputs, results, provider, model, apiKeyOver
         // Deterministic score + recommended age from the same criteria, for comparison with the AI
         let codeReadiness = null;
         try {
-            codeReadiness = await findRecommendedRetirementAge(inputs, results, budgetData, { signal });
+            codeReadiness = await runRetirementAgeSearch(inputs, results, budgetData, { signal });
         } catch (err) {
             if (err?.name === 'AbortError') throw err;
             logger.warn('Deterministic readiness skipped:', err);

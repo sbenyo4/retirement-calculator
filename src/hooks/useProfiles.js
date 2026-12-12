@@ -7,7 +7,6 @@ import {
     onProfilesSnapshot,
     getUserSettings,
     setUserSettings,
-    setCurrentSession,
     appendProfileHistory,
     getProfileHistory,
     deleteProfileHistoryEntry,
@@ -110,7 +109,6 @@ export function useProfiles() {
 
         try {
             await dbSaveProfile(uid, newProfile);
-            await setCurrentSession(uid, normalizedData, newProfile.id);
             recordHistory(newProfile.id, null, normalizedData, 'save'); // baseline version
             setSaveError(null);
             return newProfile;
@@ -139,7 +137,6 @@ export function useProfiles() {
             if (updatedProfile) {
                 setProfiles(prev => prev.map(p => p.id === id ? updatedProfile : p));
             }
-            await setCurrentSession(uid, normalizedData, id);
             recordHistory(id, prevData, normalizedData, 'update');
             setSaveError(null);
             return updatedProfile || { id, data: normalizedData, aiInsights: null };

@@ -1982,7 +1982,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                 ? { ...fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest: true, form161d: pensionForm161d }
                 : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest: true, form161d: pensionForm161d }
         });
-    }, [incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, pensionForm161d, inputs?.includePensionInProjection, inputs?.currentAge]);
+    }, [incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, pensionForm161d, inputs?.includePensionInProjection, inputs?.currentAge, inputs?.taxRate]);
 
     // Calculate Form 161d min/max endpoints (0% vs 100% commutation) when viewing Milestones tab
     const milestone161dRange = useMemo(() => {
@@ -2051,7 +2051,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
             maxCapitalNet: maxCapitalMs?.income?.totalNet || 0,
             maxCapitalAmount: maxCapitalMs?.accumulatedCapital || 0,
         };
-    }, [activeTab, incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, pensionInterestRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, pensionForm161d?.pastExemptSeverance, pensionForm161d?.commutationSource, pensionForm161d?.commutationAmount, inputs?.includePensionInProjection, inputs?.currentAge]);
+    }, [activeTab, incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, pensionInterestRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, pensionForm161d?.pastExemptSeverance, pensionForm161d?.commutationSource, pensionForm161d?.commutationAmount, inputs?.includePensionInProjection, inputs?.currentAge, inputs?.taxRate]);
 
     // Add new income source
     const addIncomeSource = (type = 'other') => {
@@ -2420,7 +2420,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
             ? niStartAge + deferralYears + Math.ceil(fundingCost / deltaNet / 12)
             : null;
         return { niStartAge, niGross, deferredGross, baseNet, deferredNet, deltaNet, balAtNiAge, projectedBalance: Math.max(0, projectedBalance), fundingCost, breakEvenAge };
-    }, [deferralYears, incomeSources, capitalAtRetirement, pensionInterestRate, calculateEffectiveNI, retirementStartAge, retirementEndAge, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, inputs?.includePensionInProjection, inputs?.currentAge]);
+    }, [deferralYears, incomeSources, capitalAtRetirement, pensionInterestRate, calculateEffectiveNI, retirementStartAge, retirementEndAge, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, inputs?.includePensionInProjection, inputs?.currentAge, inputs?.taxRate]);
 
     // Guard against staying on a hidden tab (e.g., if NI is disabled while on 'deferral' or AI panel clears)
     useEffect(() => {
@@ -2445,6 +2445,24 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
     }, [maslekaApplyTarget]);
 
     // Track changes
+    const [saving, setSaving] = useState(false);
+    const [saveFailed, setSaveFailed] = useState(false);
+    const savePension = async () => {
+        setSaving(true);
+        setSaveFailed(false);
+        try {
+            await onSave(incomeSources, pensionInterestRate, aiInsight, maslekaSummary, {
+                officialRetirementAge: pensionOfficialRetirementAge,
+                managerInsuranceAge: pensionManagerInsuranceAge,
+                form161d: pensionForm161d
+            });
+        } catch {
+            setSaveFailed(true);
+        } finally {
+            setSaving(false);
+        }
+    };
+
     const initialIncomeSources = useMemo(() => getSafeSources(), [getSafeSources]);
     const hasChanges = useMemo(() => {
         const clean = (sources) => sources.map(s => {
@@ -4011,6 +4029,13 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                     </div>
 
                     {/* Footer */}
+                    {saveFailed && (
+                        <div role="alert" className="px-4 py-2 text-sm bg-red-50 text-red-800">
+                            {language === 'he'
+                                ? 'נתוני הפנסיה לא נשמרו. השינויים עדיין בחלון הזה. לחצו שוב על ״שמור״ כדי לנסות מחדש.'
+                                : 'Pension data could not be saved. Your edits are still here. Select Save to retry.'}
+                        </div>
+                    )}
                     <div className={`relative z-10 flex justify-end gap-3 p-4 border-t ${isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-black/20'}`}>
                         <button
                             onClick={onClose}
@@ -4020,12 +4045,9 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                         </button>
                         {onSave && (
                             <button
-                                onClick={() => onSave(incomeSources, pensionInterestRate, aiInsight, maslekaSummary, {
-                                    officialRetirementAge: pensionOfficialRetirementAge,
-                                    managerInsuranceAge: pensionManagerInsuranceAge,
-                                    form161d: pensionForm161d
-                                })}
-                                disabled={!hasChanges}
+                                onClick={savePension}
+                                disabled={!hasChanges || saving}
+                                aria-busy={saving}
                                 className={`px-4 py-2 rounded-lg font-medium transition-all flex items-center gap-2 relative
                                 ${hasChanges
                                         ? (isLight ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-md transform hover:-translate-y-0.5' : 'bg-blue-600 text-white hover:bg-blue-700 shadow-lg shadow-blue-500/20')
@@ -4033,7 +4055,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                                     }`}
                             >
                                 <Check size={16} className={hasChanges ? "animate-pulse" : ""} />
-                                {t('save') || 'שמור'}
+                                {saving ? (language === 'he' ? 'שומר…' : 'Saving…') : t('save')}
                                 {hasChanges && <span className="absolute top-0 right-0 -mt-1 -mr-1 w-2.5 h-2.5 bg-red-500 rounded-full animate-ping"></span>}
                                 {hasChanges && <span className="absolute top-0 right-0 -mt-1 -mr-1 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white"></span>}
                             </button>

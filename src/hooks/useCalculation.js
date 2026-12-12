@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useDebouncedValue } from './useDebounce';
-import { useDeepCompareMemo } from './useDeepCompare';
+import { deepEqual, useDeepCompareMemo } from './useDeepCompare';
 import { useSimulationWorker } from './useSimulationWorker';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
 
@@ -25,15 +25,14 @@ const isValidAgeSequence = (inp) => {
  */
 export function useCalculation(inputs, settings, { enabled = true } = {}) {
     const [results, setResults] = useState(null);
-    const [simulationResults, setSimulationResults] = useState(null);
+    const [simulation, setSimulation] = useState(null);
     const [validationError, setValidationError] = useState(null);
     const [simulationError, setSimulationError] = useState(null);
     const [isCalculating, setIsCalculating] = useState(false);
     const [goalSeekWithdrawal, setGoalSeekWithdrawal] = useState(null);
 
     // Refs for simulation change detection
-    const lastSimInputs = useRef(null);
-    const lastSimType = useRef(null);
+    const lastSimulation = useRef(null);
     // Generation counters: incremented on each effect run so stale async results are discarded.
     const projGenerationRef = useRef(0);
     const simGenerationRef = useRef(0);
@@ -48,6 +47,12 @@ export function useCalculation(inputs, settings, { enabled = true } = {}) {
 
     // Use deep comparison memo for efficient change detection (replaces JSON.stringify)
     const memoizedDebouncedInputs = useDeepCompareMemo(debouncedInputs);
+    const currentInputs = inputs;
+    const needsSimulation = calculationMode === 'simulations' || calculationMode === 'compare'
+        || currentInputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.DYNAMIC;
+    const simulationResults = enabled && needsSimulation && simulation?.inputs === memoizedDebouncedInputs
+        && simulation?.type === simulationType && deepEqual(currentInputs, memoizedDebouncedInputs)
+        ? simulation.result : null;
 
     // 1. Core Mathematical Projection (+ goal-seek) — depends ONLY on inputs, not calculationMode/simulationType
     useEffect(() => {
@@ -80,9 +85,8 @@ export function useCalculation(inputs, settings, { enabled = true } = {}) {
             setValidationError(null);
             setResults(null);
             setGoalSeekWithdrawal(null);
-            setSimulationResults(null);
-            lastSimInputs.current = null;
-            lastSimType.current = null;
+            setSimulation(null);
+            lastSimulation.current = null;
         }
     }, [enabled, memoizedDebouncedInputs, runProjection]);
 
@@ -90,13 +94,14 @@ export function useCalculation(inputs, settings, { enabled = true } = {}) {
     useEffect(() => {
         if (!enabled) return;
         const simGen = ++simGenerationRef.current;
+        setSimulationError(null);
         if (!isValidAgeSequence(memoizedDebouncedInputs)) return;
 
         const isDynamicStrategy = memoizedDebouncedInputs.withdrawalStrategy === WITHDRAWAL_STRATEGIES.DYNAMIC;
         if (calculationMode === 'simulations' || calculationMode === 'compare' || isDynamicStrategy) {
             const shouldUpdate =
-                lastSimInputs.current !== memoizedDebouncedInputs ||
-                lastSimType.current !== simulationType;
+                lastSimulation.current?.inputs !== memoizedDebouncedInputs ||
+                lastSimulation.current?.type !== simulationType;
 
             if (shouldUpdate) {
                 runSimulation(
@@ -104,19 +109,22 @@ export function useCalculation(inputs, settings, { enabled = true } = {}) {
                     simulationType,
                     (result) => {
                         if (simGenerationRef.current !== simGen) return; // stale — discard
-                        lastSimInputs.current = memoizedDebouncedInputs;
-                        lastSimType.current = simulationType;
+                        const completed = { inputs: memoizedDebouncedInputs, type: simulationType, result };
+                        lastSimulation.current = completed;
                         setSimulationError(null);
-                        setSimulationResults(result);
+                        setSimulation(completed);
                     },
                     (errorMessage) => {
                         if (simGenerationRef.current !== simGen) return; // stale — discard
                         console.error('Simulation error:', errorMessage);
+                        lastSimulation.current = null;
+                        setSimulation(null);
                         setSimulationError(errorMessage);
                     }
                 );
             }
         }
+        return () => { simGenerationRef.current += 1; };
     }, [enabled, memoizedDebouncedInputs, calculationMode, simulationType, runSimulation]);
 
     return {

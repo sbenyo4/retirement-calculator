@@ -44,6 +44,7 @@ import { useAppSettings } from './hooks/useAppSettings';
 import { useRetirementData } from './hooks/useRetirementData';
 import { useCalculation } from './hooks/useCalculation';
 import { useDeepCompareMemo } from './hooks/useDeepCompare';
+import { projectionContext, savedProjectionInputs } from './utils/projectionInputs';
 import { normalizeInputs } from './utils/profileUtils';
 import { runProjectionWithGoalSeek } from './utils/calculators/goalSeek';
 import { WITHDRAWAL_STRATEGIES } from './constants';
@@ -239,7 +240,18 @@ function MainApp() {
     resetIdleTimerRef.current?.();
     resetScreenLockTimer();
   }, [resetScreenLockTimer]);
-  const { inputs, setInputs, saveGlobalPension, inputsLoaded } = useRetirementData();
+  // Custom hooks (must be called unconditionally at top level)
+  // Note: profilesLoaded is available but not currently used
+  const { profiles, saveProfile, updateProfile, renameProfile, deleteProfile, lastLoadedProfileId, markProfileAsLoaded, updateProfileInsights, getHistory, deleteHistoryEntry, updateHistoryEntry, addHistoryEntry, getHistoryLimit, setHistoryLimit, saveError } = useProfiles();
+  const [activeProfileId, setActiveProfileId] = useState(lastLoadedProfileId || null);
+
+  useEffect(() => {
+    setActiveProfileId(lastLoadedProfileId || null);
+  }, [lastLoadedProfileId]);
+
+  const {
+    inputs, setInputs, saveGlobalPension, inputsLoaded,
+  } = useRetirementData();
 
   const [capeRatio, setCapeRatio] = useState(33.5);
   const [capeIsLive, setCapeIsLive] = useState(false);
@@ -253,6 +265,8 @@ function MainApp() {
     });
   }, []);
 
+  const sharedInputs = useDeepCompareMemo(projectionContext(inputs, settings, language, capeRatio));
+
   // Core calculation pipeline (projection, goal-seek, simulation)
   const {
     results,
@@ -264,7 +278,7 @@ function MainApp() {
     goalSeekWithdrawal,
     memoizedDebouncedInputs
   } = useCalculation(
-    React.useMemo(() => ({ ...inputs, language, fourPercentMode: settings.fourPercentMode, autoDisablePastEvents: settings.autoDisablePastEvents ?? true, capeRatio, fiscalParameters: settings.fiscalParameters, familyStatus: settings.familyStatus }), [inputs, language, settings.fourPercentMode, settings.autoDisablePastEvents, capeRatio, settings.fiscalParameters, settings.familyStatus]),
+    useMemo(() => ({ ...inputs, ...sharedInputs }), [inputs, sharedInputs]),
     settings,
     { enabled: settingsLoaded && inputsLoaded }
   );
@@ -342,15 +356,6 @@ function MainApp() {
   const [showIncomeSensitivity, setShowIncomeSensitivity] = useState(false);
   const [showAgeSensitivity, setShowAgeSensitivity] = useState(false);
   const [isSummaryFullWidth, setIsSummaryFullWidth] = useState(false);
-
-  // Custom hooks (must be called unconditionally at top level)
-  // Note: profilesLoaded is available but not currently used
-  const { profiles, saveProfile, updateProfile, renameProfile, deleteProfile, lastLoadedProfileId, markProfileAsLoaded, updateProfileInsights, getHistory, deleteHistoryEntry, updateHistoryEntry, addHistoryEntry, getHistoryLimit, setHistoryLimit, saveError } = useProfiles();
-  const [activeProfileId, setActiveProfileId] = useState(lastLoadedProfileId || null);
-
-  useEffect(() => {
-    setActiveProfileId(lastLoadedProfileId || null);
-  }, [lastLoadedProfileId]);
 
   // Rate limiting hook
   const {
@@ -829,25 +834,22 @@ function MainApp() {
     }).filter(Boolean)
   );
 
-  // Compute selected profile projections only when in compare mode, keyed strictly on
-  // selectedProfilesData so profile renames / history edits never re-run projections.
+  // Renames and edits to the active plan do not change saved plan projections.
   const profileProjectionsById = useMemo(() => {
     const map = new Map();
     if (settings.calculationMode !== 'compare') return map;
-    selectedProfilesData.forEach(({ id, data }) => {
-      if (!data) {
-        map.set(id, null);
-        return;
-      }
+    for (const { id, data } of selectedProfilesData) {
+      if (!data) continue;
       try {
-        const { projection } = runProjectionWithGoalSeek({ ...data, autoDisablePastEvents: settings.autoDisablePastEvents ?? true });
-        map.set(id, projection || null);
+        const plan = savedProjectionInputs(data, sharedInputs);
+        const { projection } = runProjectionWithGoalSeek(plan);
+        map.set(id, { inputs: plan, results: projection });
       } catch {
-        map.set(id, null);
+        map.set(id, { results: null });
       }
-    });
+    }
     return map;
-  }, [settings.calculationMode, selectedProfilesData, settings.autoDisablePastEvents]);
+  }, [settings.calculationMode, selectedProfilesData, sharedInputs]);
 
   const profileResults = useMemo(() => {
     if (settings.calculationMode !== 'compare') return [];
@@ -856,7 +858,7 @@ function MainApp() {
       return {
         id,
         name: profile?.name || id,
-        results: profileProjectionsById.get(id) ?? null,
+        ...(profileProjectionsById.get(id) ?? { results: null }),
       };
     });
   }, [settings.calculationMode, selectedProfileIds, profiles, profileProjectionsById]);
@@ -1093,7 +1095,6 @@ function MainApp() {
               onProfileLoad={markProfileAsLoaded}
               onActiveProfileChange={setActiveProfileId}
               lastLoadedProfileId={lastLoadedProfileId}
-              onSaveGlobalPension={saveGlobalPension}
             />
             <div className={`my-1 border-t flex-shrink-0 ${theme === 'light' ? 'border-slate-200' : 'border-white/10'}`}></div>
             <div className="flex-1 flex flex-col min-h-0">
@@ -1225,6 +1226,7 @@ function MainApp() {
 
                     // Global Fiscal Settings
                     fiscalParameters={settings.fiscalParameters}
+                    fiscalParametersUpdatedAt={settings.fiscalParametersUpdatedAt}
                     familyStatus={settings.familyStatus}
                     onUpdateFiscalData={handleUpdateFiscalData}
                     saveGlobalPension={saveGlobalPension}

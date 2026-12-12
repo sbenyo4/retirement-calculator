@@ -1,7 +1,7 @@
 import { getProviderEnvKey } from '../config/ai-models';
-import { withRetry } from './ai-calculator';
+import { withRetry } from './aiRetry';
 import { DEFAULT_TAX_BRACKETS } from './fiscalDefaults';
-import { capeToWithdrawalRate } from './cape';
+import { capeToWithdrawalRate } from './calculators/helpers.js';
 
 /**
  * Builds a system prompt giving the AI full context about the user's retirement plan.

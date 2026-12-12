@@ -14,6 +14,10 @@ describe('calculateRetirementProjection', () => {
         taxRate: 25
     };
 
+    it.each(['currentSavings', 'monthlyContribution'])('rejects a non-finite %s', field => {
+        expect(() => calculateRetirementProjection({ ...baseInputs, [field]: Infinity })).toThrow();
+    });
+
     describe('basic calculations', () => {
         it('should return valid history array', () => {
             const result = calculateRetirementProjection(baseInputs);

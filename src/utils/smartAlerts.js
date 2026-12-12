@@ -1,5 +1,3 @@
-import { getChatResponse } from './ai-chat';
-
 // ─── Condition types ────────────────────────────────────────────────────────
 // Each type defines: check(condition, appState) → boolean, and a summary fn.
 
@@ -620,6 +618,7 @@ Return JSON:
 If you cannot parse a valid condition, return: { "error": "reason in Hebrew" }`;
 
 export async function parseAlertWithAI(userText, provider, model, apiKeyOverride, options = {}) {
+    const { getChatResponse } = await import('./ai-chat');
     const reply = await getChatResponse(
         [{ role: 'user', content: userText }],
         SYSTEM_PROMPT,

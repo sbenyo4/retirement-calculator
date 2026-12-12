@@ -45,10 +45,10 @@ export function validateInputs(inputs, t = null) {
     }
 
     // Financial validations
-    if (isNaN(currentSavings) || currentSavings < 0) {
+    if (!Number.isFinite(currentSavings) || currentSavings < 0) {
         errors.push(getText('validationCurrentSavingsNonNegative', 'Current savings cannot be negative'));
     }
-    if (isNaN(monthlyContribution) || monthlyContribution < 0) {
+    if (!Number.isFinite(monthlyContribution) || monthlyContribution < 0) {
         errors.push(getText('validationMonthlyContributionNonNegative', 'Monthly contribution cannot be negative'));
     }
     if (!Number.isFinite(monthlyNetIncomeDesired) || monthlyNetIncomeDesired < 0) {

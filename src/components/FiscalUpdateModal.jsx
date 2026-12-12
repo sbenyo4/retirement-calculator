@@ -488,6 +488,7 @@ Re-search the web and double-check:
     const handleSave = () => {
         onSave({
             parameters: proposedParameters || currentParameters,
+            parametersUpdatedAt: hasVisibleParametersChanged ? Date.now() : undefined,
             familyStatus: selectedStatus
         });
         onClose();

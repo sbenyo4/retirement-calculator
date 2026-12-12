@@ -120,3 +120,7 @@ export const isLifeEventPast = (event) => {
     }
     return false;
 };
+
+export function capeToWithdrawalRate(cape) {
+    return Math.max(0.025, 0.5 / cape + 0.015);
+}

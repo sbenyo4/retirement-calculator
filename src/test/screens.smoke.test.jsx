@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react';
-import { render, screen, act, cleanup } from '@testing-library/react';
+import { render, screen, act, cleanup, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { DEFAULT_INPUTS, EVENT_TYPES } from '../constants';
 import { translations } from '../utils/translations';
@@ -656,6 +656,30 @@ describe('screens render without errors', () => {
             <PensionIncomeModal inputs={inputs} results={results} onClose={noop} onSave={noop} onToggleIncludeInProjection={noop} t={t} language={language} familyStatus="single" />
         );
     });
+
+    it('ResultsDashboard keeps pension edits after failure and applies them only after retry succeeds', async () => {
+        const { ResultsDashboard } = await import('../components/ResultsDashboard');
+        const save = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined);
+        const setInputs = vi.fn();
+        await renderSettled(<ResultsDashboard results={results} inputs={inputs} setInputs={setInputs}
+            t={t} language={language} calculationMode="mathematical" profiles={[]} selectedProfileIds={[]}
+            profileResults={[]} setSelectedProfileIds={noop} saveGlobalPension={save}
+            setShowInterestSensitivity={noop} setShowIncomeSensitivity={noop} setShowAgeSensitivity={noop} />);
+        await act(async () => { window.dispatchEvent(new CustomEvent('app:command', { detail: 'open:pension' })); });
+        await screen.findByTestId('pension-capital', {}, { timeout: 10000 });
+        const rate = document.querySelector('input[type="range"][max="12"][step="0.5"]');
+        fireEvent.change(rate, { target: { value: '6.5' } });
+        const button = screen.getByText(t('save')).closest('button');
+        setInputs.mockClear();
+        await act(async () => { fireEvent.click(button); });
+        expect(screen.getByText(/נתוני הפנסיה לא נשמרו/)).toBeTruthy();
+        expect(setInputs).not.toHaveBeenCalled();
+        expect(rate.value).toBe('6.5');
+        await act(async () => { fireEvent.click(button); });
+        expect(save).toHaveBeenCalledTimes(2);
+        expect(setInputs.mock.calls[0][0](inputs).pensionInterestRate).toBe(6.5);
+        expect(screen.queryByText(/נתוני הפנסיה לא נשמרו/)).toBeNull();
+    }, 30000);
 
     it('ResultsDashboard: the pension window opened from the results has the purchasing-power button', async () => {
         const { ResultsDashboard } = await import('../components/ResultsDashboard');

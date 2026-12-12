@@ -44,6 +44,7 @@ import { ScoreCompareWindow } from './ScoreCompareWindow';
 import { cleanHebrewDeep } from '../utils/hebrewText';
 import { useBudgetTargetPct } from '../utils/budgetTargetSetting';
 import { validateInputs } from '../utils/calculators/validators';
+import { generateScenarioRates } from '../utils/scenarioUtils';
 import {
     calculateIncomeAtAge,
     calculateRetirementIncomeSummary,
@@ -544,6 +545,7 @@ export default function RetirementSummaryView({
     language = 'he',
     aiInsightsData: rawAiInsightsData,
     fiscalParameters,
+    fiscalParametersUpdatedAt,
     familyStatus,
     onOpenBudget,
     onOpenInsights,
@@ -582,6 +584,12 @@ export default function RetirementSummaryView({
         try { return validateInputs({ ...inputs, language }); } catch { return []; }
     }, [inputs, language]);
     const inputsValid = inputErrors.length === 0;
+    const fiscalUpdated = Number.isFinite(fiscalParametersUpdatedAt)
+        ? new Intl.DateTimeFormat(isHe ? 'he-IL' : 'en-US').format(fiscalParametersUpdatedAt)
+        : null;
+    const scenarioRates = inputs.scenarioEnabled
+        ? Object.entries(generateScenarioRates(inputs.scenario, parseFloat(inputs.annualReturnRate) || 0))
+        : [];
 
     const [budgetRaw, setBudgetRaw] = useState(null);
     const [checklistRaw, setChecklistRaw] = useState(null);
@@ -1097,6 +1105,34 @@ export default function RetirementSummaryView({
                     </React.Fragment>
                 ))}
             </p>
+            <details className={`text-xs ${textSecondary}`}>
+                <summary className={`cursor-pointer font-semibold ${textPrimary}`}>
+                    {isHe ? 'הנחות החישוב ומקורות הנתונים' : 'Calculation assumptions and data sources'}
+                </summary>
+                <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
+                    <dt>{isHe ? 'תשואה שנתית בסיסית / אינפלציה / מס רווחי הון' : 'Base annual return / inflation / capital gains tax'}</dt>
+                    <dd><bdi>{inputs.annualReturnRate}% / {inputs.inflationRate ?? 0}% / {inputs.taxRate}%</bdi></dd>
+                    <dt>{isHe ? 'מודל החישוב / תשואות לפי שנה' : 'Calculation model / yearly return overrides'}</dt>
+                    <dd>
+                        {inputs.inflationModel === 'real' ? (isHe ? 'ריאלי' : 'Real') : (isHe ? 'נומינלי' : 'Nominal')}
+                        {' · '}
+                        {inputs.variableRatesEnabled ? (isHe ? 'מופעלות' : 'On') : (isHe ? 'כבויות' : 'Off')}
+                    </dd>
+                    <dt>{isHe ? 'מקור נתוני המס והקצבאות' : 'Tax and benefits data source'}</dt>
+                    <dd>{fiscalParameters
+                        ? (isHe ? 'הגדרות החשבון' : 'Account settings')
+                        : (isHe ? 'ברירות המחדל באפליקציה' : 'Application defaults')}
+                        {fiscalParameters && ` · ${fiscalUpdated
+                            ? (isHe ? `נשמרו ב-${fiscalUpdated}` : `saved ${fiscalUpdated}`)
+                            : (isHe ? 'מועד השמירה אינו זמין' : 'Save date unavailable')}`}
+                    </dd>
+                    <dt>{isHe ? 'תרחיש בחישוב' : 'Scenario applied to the projection'}</dt>
+                    <dd>{scenarioRates.length > 0
+                        ? scenarioRates.map(([year, rate]) => <bdi key={year} className="me-2 inline-block">{year} · {rate.toFixed(1)}%</bdi>)
+                        : (isHe ? 'ללא שינויי תשואה מתרחיש' : 'No scenario return adjustments')}
+                    </dd>
+                </dl>
+            </details>
             {/* Status badges: the full width of the card, so they stay on one line when there is room */}
                     <div className="flex flex-wrap items-center gap-2">
                         {Number.isFinite(results?.balanceAtEnd) && (

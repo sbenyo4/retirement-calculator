@@ -12,6 +12,8 @@ import {
     collection,
     getDocs,
     onSnapshot,
+    arrayUnion,
+    runTransaction,
     writeBatch,
     updateDoc
 } from 'firebase/firestore';
@@ -42,10 +44,6 @@ function settingsRef(uid) {
 
 function pinLockRef(uid) {
     return userDoc(uid, 'data', 'pinLock');
-}
-
-function currentSessionRef(uid) {
-    return userDoc(uid, 'data', 'currentSession');
 }
 
 function pensionSourcesRef(uid) {
@@ -185,30 +183,6 @@ export async function setPinLock(uid, data) {
     return dbCall(() => setDoc(pinLockRef(uid), { ...data, updatedAt: Date.now() }), 'setPinLock');
 }
 
-// ─── Current Session ───────────────────────────────────────────────
-
-export async function getCurrentSession(uid) {
-    return dbCall(async () => {
-        const snap = await getDoc(currentSessionRef(uid));
-        return snap.exists() ? snap.data().inputs : null;
-    }, 'getCurrentSession');
-}
-
-export async function getCurrentSessionData(uid) {
-    return dbCall(async () => {
-        const snap = await getDoc(currentSessionRef(uid));
-        return snap.exists() ? snap.data() : null;
-    }, 'getCurrentSessionData');
-}
-
-export async function setCurrentSession(uid, inputs, profileId) {
-    return dbCall(() => {
-        const payload = { inputs, updatedAt: Date.now() };
-        if (profileId !== undefined) payload.profileId = profileId;
-        return setDoc(currentSessionRef(uid), payload, { merge: true });
-    }, 'setCurrentSession');
-}
-
 // ─── Pension Sources ───────────────────────────────────────────────
 
 export async function getPensionSources(uid) {
@@ -276,6 +250,7 @@ export async function deleteProfileDoc(uid, profileId) {
             await deleteRefsInChunks(histSnap.docs.map(d => d.ref));
         }
         await deleteDoc(profileRef(uid, profileId));
+        await deleteDoc(userDoc(uid, 'profileDrafts', profileId));
     }, 'deleteProfileDoc');
 }
 
@@ -397,7 +372,7 @@ export async function setBudgetAiInsight(uid, insight) {
     return dbCall(() => setDoc(budgetAiInsightRef(uid), { insight: insight ?? null, updatedAt: Date.now() }), 'setBudgetAiInsight');
 }
 
-export async function setBudgetItems(uid, items, householdSize, backupSlots, yearAmounts, retirementModeByYear, retirementYearTotals) {
+export async function setBudgetItems(uid, items, householdSize, backupSlots, yearAmounts, retirementModeByYear, retirementYearTotals, { replaceMaps = false } = {}) {
     invalidateCache(`budgetItems:${uid}`);
     return dbCall(() => {
         const payload = {
@@ -418,7 +393,9 @@ export async function setBudgetItems(uid, items, householdSize, backupSlots, yea
         // Monthly budget per retirement calendar year as the budget screen computes it
         // (incl. retirement adjustments) — read by the summary and AI.
         if (retirementYearTotals !== undefined) payload.retirementYearTotals = stripUndefinedDeep(retirementYearTotals);
-        return setDoc(budgetItemsRef(uid), payload, { merge: true });
+        return setDoc(budgetItemsRef(uid), payload, replaceMaps
+            ? { mergeFields: Object.keys(payload) }
+            : { merge: true });
     }, 'setBudgetItems');
 }
 
@@ -473,16 +450,10 @@ export async function getDismissedReminders(uid) {
 }
 
 export async function dismissReminder(uid, id) {
-    return dbCall(async () => {
-        const snap = await getDoc(dismissedRemindersRef(uid));
-        const currentIds = snap.exists() ? (snap.data().ids || []) : [];
-        if (!currentIds.includes(String(id))) {
-            await setDoc(dismissedRemindersRef(uid), {
-                ids: [...currentIds, String(id)],
-                updatedAt: Date.now()
-            });
-        }
-    }, 'dismissReminder');
+    return dbCall(() => setDoc(dismissedRemindersRef(uid), {
+        ids: arrayUnion(String(id)),
+        updatedAt: Date.now(),
+    }, { merge: true }), 'dismissReminder');
 }
 
 export async function undismissReminder(uid, id) {
@@ -530,13 +501,14 @@ export async function getTripPlans(uid) {
 }
 
 export async function saveTripPlan(uid, plan) {
-    return dbCall(async () => {
-        const snap = await getDoc(tripPlansRef(uid));
+    return dbCall(() => runTransaction(db, async transaction => {
+        const ref = tripPlansRef(uid);
+        const snap = await transaction.get(ref);
         const plans = snap.exists() ? (snap.data().plans || []) : [];
         const idx = plans.findIndex(p => p.id === plan.id);
         const updated = idx >= 0 ? plans.map(p => p.id === plan.id ? plan : p) : [...plans, plan];
-        await setDoc(tripPlansRef(uid), { plans: stripUndefinedDeep(updated), updatedAt: Date.now() });
-    }, 'saveTripPlan');
+        transaction.set(ref, { plans: stripUndefinedDeep(updated), updatedAt: Date.now() });
+    }), 'saveTripPlan');
 }
 
 export async function deleteTripPlan(uid, planId) {
@@ -662,14 +634,6 @@ export async function migrateFromLocalStorage(uid) {
 
     batch.set(settingsRef(uid), settingsData, { merge: true });
     hasData = true;
-
-    // Migrate current session — check uid key and guest key
-    const sessionInputs = getJSONWithFallback('retirementInputs_current');
-    const existingSession = await getCurrentSession(uid);
-    if (!existingSession && sessionInputs) {
-        batch.set(currentSessionRef(uid), { inputs: sessionInputs, updatedAt: Date.now() });
-        hasData = true;
-    }
 
     // Migrate pension sources — check uid key and guest key
     const pension = getJSONWithFallback('retirementGlobal_pensionSources');

@@ -1,6 +1,6 @@
 
 import { WITHDRAWAL_STRATEGIES, EVENT_TYPES } from '../../constants.js';
-import { FUNDING_SHORTFALL_TOLERANCE, getCalendarYearForMonth, getMonthFromDate, getMonthlyAmount, getMonthlyRateForMonth } from './helpers.js';
+import { capeToWithdrawalRate, FUNDING_SHORTFALL_TOLERANCE, getCalendarYearForMonth, getMonthFromDate, getMonthlyAmount, getMonthlyRateForMonth } from './helpers.js';
 import { calculatePrePassRequiredCapital } from './buckets.js';
 import { buildProjectedPensionSchedule } from '../pensionCalculator.js';
 
@@ -654,7 +654,7 @@ export function calculateDecumulation({
             }
             case WITHDRAWAL_STRATEGIES.CAPE: {
                 const ratio = parseFloat(capeRatio) || 33.5;
-                const annualRate = Math.max(0.025, 0.5 / ratio + 0.015);
+                const annualRate = capeToWithdrawalRate(ratio);
                 // CAPE-based rate is a GROSS share of the portfolio
                 fixedGrossTarget = (Math.max(0, currentBalance) * annualRate) / 12;
                 netWithdrawal = fixedGrossTarget * (1 - profitRatioOf(currentBalance) * taxRateDecimal);

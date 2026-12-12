@@ -4,6 +4,7 @@ import {
     getPensionSources,
     setPensionSources,
     getProfiles,
+    getProfile,
     saveProfile as dbSaveProfile,
     getProfileHistory,
     appendProfileHistory,
@@ -119,123 +120,133 @@ export async function importFullAccountBackup(uid, backup, {
     if (!uid) throw new Error('User not signed in');
     if (!backup || typeof backup !== 'object') throw new Error('Invalid backup data');
 
-    const summary = { profiles: 0, sections: [] };
+    const summary = { profiles: 0, sections: [], failed: [] };
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(backup)));
+    const importId = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    const runSection = async (name, restore) => {
+        try {
+            await restore();
+            summary.sections.push(name);
+        } catch {
+            summary.failed.push(name);
+        }
+    };
 
-    // 1. Profiles (+ their saved AI insights & change history)
-    // Writing directly to Firestore triggers the real-time onProfilesSnapshot listener
-    // and avoids creating duplicate baseline history entries.
     const profileIdMap = new Map();
-    if (Array.isArray(backup.profiles)) {
-        for (const p of backup.profiles) {
-            if (!p?.name || !p?.data) continue;
-            const newId = crypto.randomUUID();
-            if (p.id) profileIdMap.set(p.id, newId);
-            const normalizedData = normalizeInputs(p.data);
-            await dbSaveProfile(uid, {
-                id: newId,
-                name: p.name,
-                data: normalizedData,
-                aiInsights: p.aiInsights ?? null,
-            });
+    let profileFailed = false;
+    let historyFailed = false;
+    const profiles = Array.isArray(backup.profiles) ? backup.profiles : [];
+    for (const [index, profile] of profiles.entries()) {
+        if (!profile?.name || !profile.data) {
+            profileFailed = true;
+            continue;
+        }
+        // Reuse the same identifiers if any write has to be retried.
+        const newId = 'backup-' + importId + '-' + index;
+        try {
+            if (!(await getProfile(uid, newId))) {
+                await dbSaveProfile(uid, {
+                    id: newId,
+                    name: profile.name,
+                    data: normalizeInputs(profile.data),
+                    aiInsights: profile.aiInsights ?? null,
+                });
+            }
+            if (profile.id) profileIdMap.set(profile.id, newId);
             summary.profiles++;
-            if (Array.isArray(p.history) && p.history.length > 0) {
-                for (const h of p.history) {
-                    if (h && typeof h === 'object' && h.data) {
-                        const { id: _oldId, ...entryRest } = h;
-                        await appendProfileHistory(uid, newId, entryRest, null).catch(() => {});
-                    }
-                }
+        } catch {
+            profileFailed = true;
+            continue;
+        }
+        const history = Array.isArray(profile.history) ? profile.history : [];
+        for (const [historyIndex, entry] of history.entries()) {
+            if (!entry?.data) continue;
+            try {
+                await appendProfileHistory(uid, newId, { ...entry, id: 'backup-' + historyIndex }, null);
+            } catch {
+                historyFailed = true;
             }
         }
     }
+    if (profileFailed) summary.failed.push('profiles');
+    if (historyFailed) summary.failed.push('history');
 
-    // 2. Settings (merge without overwriting existing secret API keys; remap lastLoadedProfileId)
     if (backup.settings && typeof backup.settings === 'object') {
-        const existing = await getUserSettings(uid).catch(() => ({}));
-        const { apiKeys: _k, apiKeyOverride: _ko, ...safeImported } = backup.settings;
-        if (safeImported.lastLoadedProfileId) {
-            if (profileIdMap.has(safeImported.lastLoadedProfileId)) {
-                safeImported.lastLoadedProfileId = profileIdMap.get(safeImported.lastLoadedProfileId);
-            } else {
-                delete safeImported.lastLoadedProfileId;
+        await runSection('settings', async () => {
+            const existing = await getUserSettings(uid);
+            const { apiKeys: _k, apiKeyOverride: _ko, ...safeImported } = backup.settings;
+            if (safeImported.lastLoadedProfileId) {
+                const remapped = profileIdMap.get(safeImported.lastLoadedProfileId);
+                if (remapped) safeImported.lastLoadedProfileId = remapped;
+                else delete safeImported.lastLoadedProfileId;
             }
-        }
-        const merged = { ...(existing || {}), ...safeImported };
-        await setUserSettings(uid, merged);
-        onSettingsRestored?.(merged);
-        summary.sections.push('settings');
+            await setUserSettings(uid, safeImported);
+            onSettingsRestored?.({ ...existing, ...safeImported });
+        });
     }
 
-    // 3. Pension sources, National Insurance, Masleka & pension AI insight
     let pensionPatch = null;
     if (backup.pensionSources && typeof backup.pensionSources === 'object') {
-        await setPensionSources(uid, backup.pensionSources);
-        summary.sections.push('pensionSources');
-        pensionPatch = extractGlobalPensionFromDoc(backup.pensionSources);
+        await runSection('pensionSources', async () => {
+            await setPensionSources(uid, backup.pensionSources);
+            pensionPatch = extractGlobalPensionFromDoc(backup.pensionSources);
+        });
     }
 
-    // 4. Budget items (6 positional args in db.js) & budget AI insight
     if (backup.budgetItems && typeof backup.budgetItems === 'object') {
-        const b = backup.budgetItems;
-        await setBudgetItems(
+        const budget = backup.budgetItems;
+        await runSection('budget', () => setBudgetItems(
             uid,
-            Array.isArray(b.items) ? b.items : [],
-            b.householdSize,
-            b.backupSlots,
-            b.yearAmounts,
-            b.retirementModeByYear
-        );
-        summary.sections.push('budget');
+            Array.isArray(budget.items) ? budget.items : [],
+            budget.householdSize,
+            budget.backupSlots,
+            budget.yearAmounts,
+            budget.retirementModeByYear,
+            budget.retirementYearTotals,
+            { replaceMaps: true },
+        ));
     }
     if (backup.budgetAiInsight) {
-        const rawInsight = typeof backup.budgetAiInsight === 'object' && 'insight' in backup.budgetAiInsight
-            ? backup.budgetAiInsight.insight
-            : backup.budgetAiInsight;
-        await setBudgetAiInsight(uid, rawInsight);
+        const insight = typeof backup.budgetAiInsight === 'object' && 'insight' in backup.budgetAiInsight
+            ? backup.budgetAiInsight.insight : backup.budgetAiInsight;
+        await runSection('budgetAiInsight', () => setBudgetAiInsight(uid, insight));
     }
 
-    // 5. Checklist state & overview
     if (backup.checklistState && typeof backup.checklistState === 'object') {
-        await setChecklistState(uid, backup.checklistState);
-        summary.sections.push('checklist');
+        await runSection('checklist', () => setChecklistState(uid, backup.checklistState));
     }
     if (backup.checklistOverview) {
-        const rawOverview = typeof backup.checklistOverview === 'object' && 'overviewText' in backup.checklistOverview
-            ? backup.checklistOverview.overviewText
-            : backup.checklistOverview;
-        await setChecklistOverview(uid, rawOverview);
+        const overview = typeof backup.checklistOverview === 'object' && 'overviewText' in backup.checklistOverview
+            ? backup.checklistOverview.overviewText : backup.checklistOverview;
+        await runSection('checklistOverview', () => setChecklistOverview(uid, overview));
     }
 
-    // 6. Reminders, dismissed reminders, smart alerts & trip plans
     if (Array.isArray(backup.generalReminders)) {
-        await setGeneralReminders(uid, backup.generalReminders);
-        summary.sections.push('reminders');
+        await runSection('reminders', () => setGeneralReminders(uid, backup.generalReminders));
     }
-    if (Array.isArray(backup.dismissedReminders)) {
-        for (const id of backup.dismissedReminders) {
-            if (id != null) await dismissReminder(uid, id).catch(() => {});
-        }
+    if (Array.isArray(backup.dismissedReminders) && backup.dismissedReminders.length) {
+        await runSection('dismissedReminders', async () => {
+            for (const id of backup.dismissedReminders) {
+                if (id != null) await dismissReminder(uid, id);
+            }
+        });
     }
     if (Array.isArray(backup.smartAlerts)) {
-        await setSmartAlerts(uid, backup.smartAlerts);
-        if (backup.smartAlerts.length > 0) summary.sections.push('smartAlerts');
+        await runSection('smartAlerts', () => setSmartAlerts(uid, backup.smartAlerts));
     }
-    if (Array.isArray(backup.tripPlans)) {
-        for (const tp of backup.tripPlans) {
-            if (tp && typeof tp === 'object') {
-                await saveTripPlan(uid, tp).catch(() => {});
+    if (Array.isArray(backup.tripPlans) && backup.tripPlans.length) {
+        await runSection('tripPlans', async () => {
+            for (const [index, plan] of backup.tripPlans.entries()) {
+                if (!plan || typeof plan !== 'object') throw new Error('Invalid trip plan');
+                await saveTripPlan(uid, { ...plan, id: plan.id || 'backup-' + importId + '-' + index });
             }
-        }
-        if (backup.tripPlans.length > 0) summary.sections.push('tripPlans');
+        });
     }
 
-    // 7. Active inputs on screen (+ restored pension fields)
     if (setInputs && (backup.activeInputs || pensionPatch)) {
-        setInputs(prev => ({
-            ...prev,
-            ...(backup.activeInputs && typeof backup.activeInputs === 'object' ? normalizeInputs(backup.activeInputs) : {}),
-            ...(pensionPatch || {}),
-        }));
+        const restoredInputs = backup.activeInputs && typeof backup.activeInputs === 'object'
+            ? normalizeInputs(backup.activeInputs) : {};
+        setInputs(prev => ({ ...prev, ...restoredInputs, ...(pensionPatch || {}) }));
     }
 
     return summary;

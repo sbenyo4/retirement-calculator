@@ -1,5 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { DEFAULT_INPUTS } from '../constants';
+import { useState, useEffect, useCallback } from 'react';
 import { normalizeInputs } from '../utils/profileUtils';
 import { extractGlobalPensionFromDoc, mergeGlobalPensionFields } from '../utils/pensionFields';
 import { createDefaultIncomeSources } from '../utils/pensionCalculator';
@@ -8,34 +7,8 @@ import {
     getPensionSources,
     setPensionSources,
     getProfiles,
-    getUserSettings,
-    getCurrentSessionData,
-    setCurrentSession
+    getUserSettings
 } from '../utils/db';
-
-export function selectLastProfileInputData(lastProfile, _session) {
-    if (!lastProfile?.data) return null;
-
-    // Startup with a selected profile must hydrate from the saved profile data.
-    // currentSession is a draft/continuity cache; letting it win here can open
-    // stale inputs against a newer profile snapshot, which immediately shows
-    // "unsaved changes" and hides the profile's saved AI insight state.
-    return lastProfile.data;
-}
-
-const serializeSessionInputs = (rawInputs) => {
-    const {
-        pensionIncomeSources: _ps,
-        pensionInterestRate: _interestRate,
-        pensionAIInsight: _ai,
-        pensionMaslekaSummary: _ms,
-        pensionOfficialRetirementAge: _officialAge,
-        pensionManagerInsuranceAge: _managerAge,
-        ...inputsToSave
-    } = rawInputs;
-    const normalized = normalizeInputs(inputsToSave);
-    return { normalized, serialized: JSON.stringify(normalized) };
-};
 
 export function useRetirementData() {
     const { currentUser } = useAuth();
@@ -43,10 +16,10 @@ export function useRetirementData() {
 
     const [inputs, setInputs] = useState(() => normalizeInputs({}));
     const [inputsLoaded, setInputsLoaded] = useState(false);
-    const lastSavedInputsRef = useRef(null);
 
-    // Load data from Firestore on mount / user change
+    // Only explicitly saved profiles are eligible for startup.
     useEffect(() => {
+        setInputs(normalizeInputs({}));
         if (!uid) {
             setInputsLoaded(false);
             return;
@@ -60,11 +33,9 @@ export function useRetirementData() {
                 // Initialize empty inputs
                 let baseInputs = normalizeInputs({});
 
-                // 1. Fetch Global Pension Data, Settings, Session, and Profiles in parallel (eliminates 4-step waterfall)
-                const [pensionData, settings, session, profiles] = await Promise.all([
+                const [pensionData, settings, profiles] = await Promise.all([
                     getPensionSources(uid),
                     getUserSettings(uid),
-                    getCurrentSessionData(uid),
                     getProfiles(uid),
                 ]);
 
@@ -98,34 +69,13 @@ export function useRetirementData() {
                     };
                 }
 
-                // 2. Resolve the last active profile
                 const lastProfileId = settings?.lastLoadedProfileId;
-
-                const applyInputData = (inputData) => {
-                    const normalizedData = normalizeInputs(inputData);
-                    baseInputs = mergeGlobalPensionFields(normalizedData, baseInputs);
-                };
-
-                // 3. If there is a last loaded profile, apply it
-                let loadedLastProfile = false;
-                if (lastProfileId && Array.isArray(profiles)) {
-                    const lastProfile = profiles.find(p => p.id === lastProfileId);
-
-                    if (lastProfile && lastProfile.data) {
-                        applyInputData(selectLastProfileInputData(lastProfile, session));
-                        loadedLastProfile = true;
-                    }
-                }
-
-                if (!loadedLastProfile) {
-                    if (session?.inputs) {
-                        applyInputData(session.inputs);
-                    }
+                const saved = lastProfileId && profiles?.find(p => p.id === lastProfileId)?.data;
+                if (saved) {
+                    baseInputs = mergeGlobalPensionFields(normalizeInputs(saved), baseInputs);
                 }
 
                 if (cancelled) return;
-
-                lastSavedInputsRef.current = serializeSessionInputs(baseInputs).serialized;
                 setInputs(baseInputs);
                 setInputsLoaded(true);
             } catch (err) {
@@ -135,60 +85,26 @@ export function useRetirementData() {
         }
 
         loadData();
-        return () => { cancelled = true; };
+        return () => {
+            cancelled = true;
+        };
     }, [uid]);
-
-    // Auto-save the session whenever inputs change (after initial load).
-    // This ensures unsaved changes (e.g. income schedule edits) survive login
-    // even if the user never clicks "Update Profile".
-    useEffect(() => {
-        if (!uid || !inputsLoaded) return;
-
-        // Defer normalizeInputs + JSON.stringify until debounce fires (zero keystroke overhead)
-        const timer = setTimeout(async () => {
-            if (!uid) return;
-            try {
-                const { normalized, serialized } = serializeSessionInputs(inputs);
-                if (lastSavedInputsRef.current === serialized) return;
-                lastSavedInputsRef.current = serialized;
-                await setCurrentSession(uid, normalized);
-            } catch (err) {
-                console.error('Session auto-save error:', err);
-            }
-        }, 1500);
-
-        return () => clearTimeout(timer);
-    }, [inputs, uid, inputsLoaded]);
 
     /**
      * Explicitly save global pension sources and optional interest rate.
      */
     const saveGlobalPension = useCallback(async (sources, interestRate, aiInsight, maslekaSummary, settings = {}) => {
-        if (!uid || !sources) return;
-        try {
-            const dataToSave = { sources };
-            if (interestRate !== undefined) {
-                dataToSave.interestRate = interestRate;
-            }
-            if (settings.officialRetirementAge !== undefined) {
-                dataToSave.officialRetirementAge = settings.officialRetirementAge;
-            }
-            if (settings.managerInsuranceAge !== undefined) {
-                dataToSave.managerInsuranceAge = settings.managerInsuranceAge;
-            }
-            if (settings.form161d !== undefined) {
-                dataToSave.form161d = settings.form161d;
-            }
-            if (aiInsight != null) {
-                dataToSave.aiInsight = JSON.parse(JSON.stringify(aiInsight));
-            }
-            if (maslekaSummary !== undefined) {
-                dataToSave.maslekaSummary = maslekaSummary ? JSON.parse(JSON.stringify(maslekaSummary)) : null;
-            }
-            await setPensionSources(uid, dataToSave);
-        } catch (err) {
-            console.error('Error saving global pension sources:', err);
+        if (!uid || !Array.isArray(sources)) throw new Error('Cannot save pension sources');
+        const dataToSave = { sources };
+        if (interestRate !== undefined) dataToSave.interestRate = interestRate;
+        for (const key of ['officialRetirementAge', 'managerInsuranceAge', 'form161d']) {
+            if (settings[key] !== undefined) dataToSave[key] = settings[key];
         }
+        if (aiInsight != null) dataToSave.aiInsight = JSON.parse(JSON.stringify(aiInsight));
+        if (maslekaSummary !== undefined) {
+            dataToSave.maslekaSummary = maslekaSummary ? JSON.parse(JSON.stringify(maslekaSummary)) : null;
+        }
+        await setPensionSources(uid, dataToSave);
     }, [uid]);
 
     /**
@@ -201,5 +117,7 @@ export function useRetirementData() {
         });
     }, []);
 
-    return { inputs, setInputs: safeSetInputs, saveGlobalPension, inputsLoaded };
+    return {
+        inputs, setInputs: safeSetInputs, saveGlobalPension, inputsLoaded,
+    };
 }

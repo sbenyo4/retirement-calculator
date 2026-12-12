@@ -6,9 +6,9 @@ import { ConfirmDialog } from './common/ConfirmDialog';
 import { DEFAULT_INPUTS } from '../constants';
 import { deepEqual } from '../hooks/useDeepCompare';
 import { normalizeInputs } from '../utils/profileUtils';
-import { stripGlobalPensionFields } from '../utils/pensionFields';
+import { mergeGlobalPensionFields, stripGlobalPensionFields } from '../utils/pensionFields';
 
-export function ProfileManager({ currentInputs, onLoad, t, language, profiles, onSaveProfile, onUpdateProfile, onRenameProfile, onDeleteProfile, onProfileLoad, onActiveProfileChange, lastLoadedProfileId, onSaveGlobalPension }) {
+export function ProfileManager({ currentInputs, onLoad, t, language, profiles, onSaveProfile, onUpdateProfile, onRenameProfile, onDeleteProfile, onProfileLoad, onActiveProfileChange, lastLoadedProfileId }) {
     const [newProfileName, setNewProfileName] = useState('');
     const [selectedProfileId, setSelectedProfileId] = useState('');
     const [saveMessage, setSaveMessage] = useState('');
@@ -61,14 +61,6 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         () => currentInputs ? normalizeInputs(currentInputs) : null,
         [currentInputs]
     );
-
-    const getGlobalPensionSources = useCallback(() => {
-        // Pension sources are loaded globally from Firestore via useRetirementData.
-        if (Array.isArray(currentInputs?.pensionIncomeSources) && currentInputs.pensionIncomeSources.length > 0) {
-            return currentInputs.pensionIncomeSources;
-        }
-        return [];
-    }, [currentInputs?.pensionIncomeSources]);
 
     const stripComputedFields = useCallback((data) => {
         if (!data) return null;
@@ -172,24 +164,14 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         }
     }, [profiles, selectedProfileId, hasNormalizedCurrent, lastKnownDbSnapshot, stripComputedFields]);
 
-    const buildProfileDataToSave = () => {
-        // Strip all global-pension fields — these live in the pension document, not the profile.
-        const pensionIncomeSources = currentInputs.pensionIncomeSources;
-        const dataToSave = stripGlobalPensionFields(currentInputs);
-        return {
-            dataToSave: normalizeInputs(dataToSave),
-            pensionIncomeSources
-        };
-    };
+    // Global pension data is saved only by the pension editor.
+    const buildProfileDataToSave = () => normalizeInputs(stripGlobalPensionFields(currentInputs));
 
     const performOverwriteProfile = async (existingProfile) => {
         setSavingAction('save');
         try {
-            const { dataToSave, pensionIncomeSources } = buildProfileDataToSave();
+            const dataToSave = buildProfileDataToSave();
             const updatedProfile = await onUpdateProfile(existingProfile.id, dataToSave);
-            if (onSaveGlobalPension && pensionIncomeSources) {
-                await onSaveGlobalPension(pensionIncomeSources);
-            }
             setNewProfileName('');
             setSelectedProfileId(existingProfile.id);
             setSavedProfileSnapshot({
@@ -231,14 +213,11 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
 
         setSavingAction('save');
         try {
-            const { dataToSave, pensionIncomeSources } = buildProfileDataToSave();
+            const dataToSave = buildProfileDataToSave();
             const newProfile = await onSaveProfile(trimmedName, dataToSave);
             if (!newProfile) {
                 showMessage(messages.saveFailed);
                 return;
-            }
-            if (onSaveGlobalPension && pensionIncomeSources) {
-                await onSaveGlobalPension(pensionIncomeSources);
             }
 
             setNewProfileName('');
@@ -259,11 +238,8 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         if (!selectedProfileId) return;
         setSavingAction('update');
         try {
-            const { dataToSave, pensionIncomeSources } = buildProfileDataToSave();
+            const dataToSave = buildProfileDataToSave();
             const updatedProfile = await onUpdateProfile(selectedProfileId, dataToSave);
-            if (onSaveGlobalPension && pensionIncomeSources) {
-                await onSaveGlobalPension(pensionIncomeSources);
-            }
             if (onProfileLoad) {
                 await onProfileLoad(selectedProfileId);
             }
@@ -316,25 +292,7 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         const savedSnapshot = savedProfileSnapshot?.id === selectedProfileId ? savedProfileSnapshot : null;
         if (profile || savedSnapshot) {
             const data = normalizeInputs(savedSnapshot?.data || profile.data);
-            // MERGE: Keep current global pension sources and interest rate from storage
-            const globalPension = getGlobalPensionSources();
-            const payload = {
-                ...data,
-                pensionIncomeSources: globalPension.length > 0 ? globalPension : (currentInputs?.pensionIncomeSources || [])
-            };
-            if (currentInputs?.pensionInterestRate !== undefined) {
-                payload.pensionInterestRate = currentInputs.pensionInterestRate;
-            }
-            if (currentInputs?.pensionOfficialRetirementAge !== undefined) {
-                payload.pensionOfficialRetirementAge = currentInputs.pensionOfficialRetirementAge;
-            }
-            if (currentInputs?.pensionManagerInsuranceAge !== undefined) {
-                payload.pensionManagerInsuranceAge = currentInputs.pensionManagerInsuranceAge;
-            }
-            // Masleka data lives in the pension document — preserve it across profile loads.
-            if (currentInputs?.pensionMaslekaSummary != null) {
-                payload.pensionMaslekaSummary = currentInputs.pensionMaslekaSummary;
-            }
+            const payload = mergeGlobalPensionFields(data, currentInputs);
             onLoad(payload, savedSnapshot ? (savedSnapshot.aiInsights ?? null) : (profile.aiInsights ?? null));
             showMessage(language === 'he' ? 'פרופיל נטען מחדש!' : 'Profile reloaded!');
         }
@@ -393,25 +351,7 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         const profile = profiles.find(p => p.id === id);
         if (profile) {
             const data = normalizeInputs(profile.data);
-            // MERGE: Keep current global pension sources and interest rate from storage
-            const globalPension = getGlobalPensionSources();
-            const payload = {
-                ...data,
-                pensionIncomeSources: globalPension.length > 0 ? globalPension : (currentInputs?.pensionIncomeSources || [])
-            };
-            if (currentInputs?.pensionInterestRate !== undefined) {
-                payload.pensionInterestRate = currentInputs.pensionInterestRate;
-            }
-            if (currentInputs?.pensionOfficialRetirementAge !== undefined) {
-                payload.pensionOfficialRetirementAge = currentInputs.pensionOfficialRetirementAge;
-            }
-            if (currentInputs?.pensionManagerInsuranceAge !== undefined) {
-                payload.pensionManagerInsuranceAge = currentInputs.pensionManagerInsuranceAge;
-            }
-            // Masleka data lives in the pension document — preserve it across profile loads.
-            if (currentInputs?.pensionMaslekaSummary != null) {
-                payload.pensionMaslekaSummary = currentInputs.pensionMaslekaSummary;
-            }
+            const payload = mergeGlobalPensionFields(data, currentInputs);
             onLoad(payload, profile.aiInsights ?? null);
             setSelectedProfileId(id);
             if (onActiveProfileChange) {

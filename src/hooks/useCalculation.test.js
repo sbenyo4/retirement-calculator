@@ -162,6 +162,23 @@ describe('useCalculation', () => {
     });
 
     describe('simulation', () => {
+        it('hides the previous simulation during debounce and after the new simulation fails', () => {
+            vi.useFakeTimers();
+            mockRunSimulation
+                .mockImplementationOnce((_inputs, _type, onResult) => onResult({ balanceAtEnd: 80000 }))
+                .mockImplementationOnce((_inputs, _type, _onResult, onError) => onError('calculation failed'));
+            const { result, rerender } = renderHook(
+                ({ inputs }) => useCalculation(inputs, simSettings),
+                { initialProps: { inputs: validInputs } },
+            );
+            expect(result.current.simulationResults?.balanceAtEnd).toBe(80000);
+            rerender({ inputs: { ...validInputs, currentSavings: 200000 } });
+            expect(result.current.simulationResults).toBeNull();
+            act(() => { vi.advanceTimersByTime(350); });
+            expect(result.current.simulationError).toBe('calculation failed');
+            expect(result.current.simulationResults).toBeNull();
+        });
+
         it('calls runSimulation when calculationMode is simulations', () => {
             mockRunProjection.mockImplementation((inputs, onResult) => {
                 onResult({ projection: fakeProjection, goalSeekWithdrawal: null });

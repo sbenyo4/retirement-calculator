@@ -32,6 +32,7 @@ function getDefaultSettings() {
         simulationType: SIMULATION_TYPES.MONTE_CARLO,
         familyStatus: 'single',
         fiscalParameters: null,
+        fiscalParametersUpdatedAt: null,
         apiKeys: {}, // Per-provider API key overrides
         aiModelsOverride: null, // User-selected custom AI models
         idleTimeoutMinutes: 5,
@@ -59,6 +60,7 @@ function settingsReducer(state, action) {
                 simulationType: db.simulationType || state.simulationType,
                 familyStatus: db.familyStatus || state.familyStatus,
                 fiscalParameters: db.fiscalParameters || state.fiscalParameters,
+                fiscalParametersUpdatedAt: Object.hasOwn(db, 'fiscalParameters') ? (db.fiscalParametersUpdatedAt ?? null) : state.fiscalParametersUpdatedAt,
                 apiKeys: db.apiKeys || state.apiKeys,
                 aiModelsOverride: db.aiModelsOverride || state.aiModelsOverride,
                 idleTimeoutMinutes: db.idleTimeoutMinutes ?? state.idleTimeoutMinutes,
@@ -108,6 +110,7 @@ function settingsReducer(state, action) {
             return {
                 ...state,
                 fiscalParameters: action.payload.parameters || state.fiscalParameters,
+                fiscalParametersUpdatedAt: action.payload.parametersUpdatedAt ?? state.fiscalParametersUpdatedAt,
                 familyStatus: action.payload.familyStatus || state.familyStatus
             };
 
@@ -223,6 +226,7 @@ export function useAppSettings() {
 
         if (settings.fiscalParameters) {
             dataToSave.fiscalParameters = settings.fiscalParameters;
+            dataToSave.fiscalParametersUpdatedAt = settings.fiscalParametersUpdatedAt;
         }
 
         const timer = setTimeout(() => {
@@ -238,6 +242,7 @@ export function useAppSettings() {
         settings.simulationType,
         settings.familyStatus,
         settings.fiscalParameters,
+        settings.fiscalParametersUpdatedAt,
         settings.apiKeys,
         settings.aiModelsOverride,
         settings.idleTimeoutMinutes,

@@ -1,6 +1,6 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
-import { selectLastProfileInputData, useRetirementData } from './useRetirementData';
+import { useRetirementData } from './useRetirementData';
 
 vi.mock('../contexts/AuthContext', () => ({
     useAuth: () => ({ currentUser: { uid: 'uid-test' } }),
@@ -9,7 +9,10 @@ vi.mock('../contexts/AuthContext', () => ({
 vi.mock('../utils/db', () => ({
     getProfiles: vi.fn(),
     getCurrentSessionData: vi.fn(),
+    getProfileDraft: vi.fn(),
     setCurrentSession: vi.fn(),
+    updateProfile: vi.fn(),
+    saveProfile: vi.fn(),
     getPensionSources: vi.fn(),
     setPensionSources: vi.fn(),
     getUserSettings: vi.fn(),
@@ -18,148 +21,67 @@ vi.mock('../utils/db', () => ({
 import {
     getProfiles,
     getCurrentSessionData,
+    getProfileDraft,
     getPensionSources,
     getUserSettings,
+    setCurrentSession,
+    updateProfile,
+    saveProfile,
+    setPensionSources,
 } from '../utils/db';
 
-describe('selectLastProfileInputData', () => {
-    it('prefers legacy profile data so startup opens cleanly without unsaved changes', () => {
-        const profileData = {
-            monthlyNetIncomeDesired: 20000,
-            yearlyIncomeOverrides: {}
-        };
-        const sessionInputs = {
-            monthlyNetIncomeDesired: 20000,
-            yearlyIncomeOverrides: { 2030: 26000 }
-        };
-
-        const selected = selectLastProfileInputData(
-            {
-                id: 'profile-1',
-                data: profileData,
-                updatedAt: 2000
-            },
-            {
-                profileId: 'profile-1',
-                inputs: sessionInputs,
-                updatedAt: 1000
-            }
-        );
-
-        expect(selected).toBe(profileData);
-    });
-
-    it('uses dataUpdatedAt when available so newer profile data can win', () => {
-        const profileData = {
-            monthlyNetIncomeDesired: 22000,
-            yearlyIncomeOverrides: { 2031: 28000 }
-        };
-        const sessionInputs = {
-            monthlyNetIncomeDesired: 20000,
-            yearlyIncomeOverrides: { 2030: 26000 }
-        };
-
-        const selected = selectLastProfileInputData(
-            {
-                id: 'profile-1',
-                data: profileData,
-                updatedAt: 3000,
-                dataUpdatedAt: 2500
-            },
-            {
-                profileId: 'profile-1',
-                inputs: sessionInputs,
-                updatedAt: 2000
-            }
-        );
-
-        expect(selected).toBe(profileData);
-    });
-
-    it('does not let a newer matching session override the startup profile', () => {
-        const profileData = {
-            monthlyNetIncomeDesired: 20000,
-            yearlyIncomeOverrides: {}
-        };
-        const sessionInputs = {
-            monthlyNetIncomeDesired: 20000,
-            yearlyIncomeOverrides: { 2030: 26000 }
-        };
-
-        const selected = selectLastProfileInputData(
-            {
-                id: 'profile-1',
-                data: profileData,
-                updatedAt: 4000,
-                dataUpdatedAt: 1000
-            },
-            {
-                profileId: 'profile-1',
-                inputs: sessionInputs,
-                updatedAt: 3000
-            }
-        );
-
-        expect(selected).toBe(profileData);
-    });
-
-    it('does not let an unscoped draft session override the startup profile', () => {
-        const profileData = {
-            monthlyNetIncomeDesired: 20000,
-            yearlyIncomeOverrides: {}
-        };
-        const sessionInputs = {
-            monthlyNetIncomeDesired: 20000,
-            yearlyIncomeOverrides: { 2030: 26000 }
-        };
-
-        const selected = selectLastProfileInputData(
-            {
-                id: 'profile-1',
-                data: profileData,
-                updatedAt: 1000,
-                dataUpdatedAt: 1000
-            },
-            {
-                inputs: sessionInputs,
-                updatedAt: 3000
-            }
-        );
-
-        expect(selected).toBe(profileData);
-    });
-
-    it('ignores sessions that belong to a different profile', () => {
-        const profileData = {
-            monthlyNetIncomeDesired: 20000,
-            yearlyIncomeOverrides: {}
-        };
-        const sessionInputs = {
-            monthlyNetIncomeDesired: 20000,
-            yearlyIncomeOverrides: { 2030: 26000 }
-        };
-
-        const selected = selectLastProfileInputData(
-            {
-                id: 'profile-1',
-                data: profileData,
-                updatedAt: 1000,
-                dataUpdatedAt: 1000
-            },
-            {
-                profileId: 'profile-2',
-                inputs: sessionInputs,
-                updatedAt: 3000
-            }
-        );
-
-        expect(selected).toBe(profileData);
-    });
-});
-
-describe('useRetirementData global pension preservation', () => {
+describe('useRetirementData', () => {
     beforeEach(() => {
-        vi.clearAllMocks();
+        vi.resetAllMocks();
+        getPensionSources.mockResolvedValue(null);
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    it.each([
+        ['saved profile', 'p1', 20000],
+        ['no selection', null, 4000],
+        ['deleted profile', 'missing', 4000],
+    ])('ignores old drafts and discards unsaved edits on reopen with %s', async (_, id, expected) => {
+        getUserSettings.mockResolvedValue({ lastLoadedProfileId: id });
+        getProfiles.mockResolvedValue([{ id: 'p1', data: { monthlyNetIncomeDesired: 20000 } }]);
+        const inputs = { monthlyNetIncomeDesired: 24000 };
+        getCurrentSessionData.mockResolvedValue({ inputs });
+        getProfileDraft.mockResolvedValue({ profileId: id, inputs, updatedAt: Date.now() });
+
+        const first = renderHook(() => useRetirementData());
+        await waitFor(() => expect(first.result.current.inputsLoaded).toBe(true));
+        expect(first.result.current.inputs.monthlyNetIncomeDesired).toBe(expected);
+        vi.useFakeTimers();
+        act(() => first.result.current.setInputs(prev => ({ ...prev, monthlyNetIncomeDesired: 30000 })));
+        await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+        expect(first.result.current.inputs.monthlyNetIncomeDesired).toBe(30000);
+        first.unmount();
+        vi.useRealTimers();
+
+        const reopened = renderHook(() => useRetirementData());
+        await waitFor(() => expect(reopened.result.current.inputsLoaded).toBe(true));
+        expect(reopened.result.current.inputs.monthlyNetIncomeDesired).toBe(expected);
+        expect(getCurrentSessionData).not.toHaveBeenCalled();
+        expect(getProfileDraft).not.toHaveBeenCalled();
+        expect(setCurrentSession).not.toHaveBeenCalled();
+        expect(saveProfile).not.toHaveBeenCalled();
+        expect(updateProfile).not.toHaveBeenCalled();
+        expect(setPensionSources).not.toHaveBeenCalled();
+    });
+
+    it('propagates a failed pension write and allows a manual retry', async () => {
+        getProfiles.mockResolvedValue([]);
+        const { result } = renderHook(() => useRetirementData());
+        await waitFor(() => expect(result.current.inputsLoaded).toBe(true));
+        setPensionSources.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined);
+        const save = () => result.current.saveGlobalPension([], 4, null, null, { officialRetirementAge: 67 });
+        await expect(save()).rejects.toThrow('offline');
+        await save();
+        expect(setPensionSources).toHaveBeenCalledTimes(2);
+        expect(setPensionSources).toHaveBeenLastCalledWith('uid-test', {
+            sources: [], interestRate: 4, maslekaSummary: null, officialRetirementAge: 67,
+        });
     });
 
     it('preserves pensionForm161d on profile load and across partial setInputs updates', async () => {
@@ -170,7 +92,6 @@ describe('useRetirementData global pension preservation', () => {
         getProfiles.mockResolvedValue([
             { id: 'p1', data: { currentAge: 50, retirementStartAge: 65, monthlyNetIncomeDesired: 20000 } }
         ]);
-        getCurrentSessionData.mockResolvedValue(null);
         getPensionSources.mockResolvedValue({
             sources: [{ id: 's1', type: 'pension', amount: 8000 }],
             interestRate: 4.5,
