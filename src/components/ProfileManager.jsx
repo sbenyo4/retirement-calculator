@@ -141,11 +141,11 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
     // Global pension data is saved only by the pension editor.
     const buildProfileDataToSave = () => normalizeInputs(stripGlobalPensionFields(currentInputs));
 
-    const performOverwriteProfile = async (existingProfile) => {
+    const performOverwriteProfile = async (existingProfile, sourceId) => {
         setSavingAction('save');
         try {
             const dataToSave = buildProfileDataToSave();
-            const updatedProfile = await onUpdateProfile(existingProfile.id, dataToSave);
+            const updatedProfile = await onUpdateProfile(existingProfile.id, dataToSave, sourceId);
             setNewProfileName('');
             setSelectedProfileId(existingProfile.id);
             setSavedProfileSnapshot({
@@ -170,16 +170,21 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
 
         const existing = profiles.find(p => (p.name || '').trim().toLowerCase() === trimmedName.toLowerCase());
         if (existing) {
+            const source = active && active.id !== existing.id ? active : null;
             setConfirmState({
                 variant: 'warning',
                 title: language === 'he' ? 'החלפת פרופיל קיים' : 'Overwrite Existing Profile',
-                message: language === 'he'
+                message: source ? (language === 'he'
+                    ? `הנתונים הנוכחיים יישמרו ב״${existing.name}״. כל ההיסטוריה הקיימת שלו תוחלף בהיסטוריה של ״${source.name}״. פרופיל המקור יישאר ללא שינוי.`
+                    : `Save the current data to “${existing.name}” and replace its entire history with the history of “${source.name}”? The source will stay unchanged.`)
+                    : language === 'he'
                     ? `פרופיל בשם "${existing.name}" כבר קיים. להחליף את הנתונים שלו בנתונים הנוכחיים?`
                     : `A profile named "${existing.name}" already exists. Overwrite it with the current data?`,
-                confirmLabel: language === 'he' ? 'החלף' : 'Overwrite',
+                confirmLabel: source ? (language === 'he' ? 'החלף נתונים והיסטוריה' : 'Replace data and history')
+                    : (language === 'he' ? 'החלף' : 'Overwrite'),
                 onConfirm: () => {
                     setConfirmState(null);
-                    performOverwriteProfile(existing);
+                    performOverwriteProfile(existing, source?.id);
                 },
             });
             return;
@@ -188,7 +193,7 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         setSavingAction('save');
         try {
             const dataToSave = buildProfileDataToSave();
-            const newProfile = await onSaveProfile(trimmedName, dataToSave);
+            const newProfile = await onSaveProfile(trimmedName, dataToSave, active?.id ?? null);
             if (!newProfile) {
                 showMessage(messages.saveFailed);
                 return;
@@ -391,7 +396,7 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
                     />
                     <button
                         onClick={saveProfile}
-                        disabled={savingAction === 'save'}
+                        disabled={!!savingAction}
                         className="bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-wait text-white px-2 py-1.5 rounded-lg flex items-center gap-2 shrink-0 transition-colors text-sm"
                     >
                         <Save className="w-4 h-4" /> {savingAction === 'save' ? messages.saving : t('save')}
@@ -465,7 +470,7 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
                                     onClick={() => {
                                         updateProfile();
                                     }}
-                                    disabled={savingAction === 'update'}
+                                    disabled={!!savingAction}
                                     className="bg-green-600 hover:bg-green-700 disabled:opacity-60 disabled:cursor-wait text-white px-2 py-1.5 rounded-lg flex items-center gap-2 shrink-0 transition-colors relative"
                                     title={language === 'he' ? 'שמור שינויים לפרופיל' : 'Save changes to profile'}
                                 >

@@ -98,7 +98,9 @@ export default function ProfileHistoryModal({
 
     const [activeTab, setActiveTab] = useState('timeline');
     const [entries, setEntries] = useState([]);
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [loadFailed, setLoadFailed] = useState(false);
+    const requestId = useRef(null);
     const [expandedId, setExpandedId] = useState(null);
     const [field, setField] = useState(HISTORY_TRACKED_FIELDS[0].key);
 
@@ -123,15 +125,21 @@ export default function ProfileHistoryModal({
     }, [t]);
 
     const load = useCallback(async () => {
-        if (!profileId) { setEntries([]); return; }
+        const request = Symbol();
+        requestId.current = request;
+        setLoadFailed(false);
+        if (!profileId) { setEntries([]); setLoading(false); return; }
         setLoading(true);
         try {
             const list = await getHistory(profileId);
-            setEntries(Array.isArray(list) ? list : []);
+            if (requestId.current === request) setEntries(Array.isArray(list) ? list : []);
         } catch {
-            setEntries([]);
+            if (requestId.current === request) {
+                setEntries([]);
+                setLoadFailed(true);
+            }
         } finally {
-            setLoading(false);
+            if (requestId.current === request) setLoading(false);
         }
     }, [profileId, getHistory]);
 
@@ -157,6 +165,7 @@ export default function ProfileHistoryModal({
                 }
             } catch { /* keep defaults */ }
         })();
+        return () => { requestId.current = null; };
     }, [isOpen, load, getHistoryLimit]);
 
     // ── Formatting helpers ──────────────────────────────────────────────
@@ -570,11 +579,11 @@ export default function ProfileHistoryModal({
             autoAddTriggeredRef.current = false;
             return;
         }
-        if (initialAddMode && !loading && !autoAddTriggeredRef.current && addHistoryEntry) {
+        if (initialAddMode && !loading && !loadFailed && !autoAddTriggeredRef.current && addHistoryEntry) {
             autoAddTriggeredRef.current = true;
             startAdd();
         }
-    }, [isOpen, initialAddMode, loading, addHistoryEntry, startAdd]);
+    }, [isOpen, initialAddMode, loading, loadFailed, addHistoryEntry, startAdd]);
 
     if (!isOpen) return null;
 
@@ -632,7 +641,7 @@ export default function ProfileHistoryModal({
                                     {addHistoryEntry && (
                                         <button
                                             onClick={startAdd}
-                                            disabled={isAdding}
+                                            disabled={isAdding || loading || loadFailed}
                                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${isAdding
                                                     ? (isLight ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-white/10 text-gray-500 cursor-not-allowed')
                                                     : 'bg-purple-600 hover:bg-purple-500 text-white'
@@ -647,6 +656,13 @@ export default function ProfileHistoryModal({
                                 {loading ? (
                                     <div className="py-12 flex items-center justify-center">
                                         <Loader2 size={22} className="animate-spin text-purple-400" />
+                                    </div>
+                                ) : loadFailed ? (
+                                    <div role="alert" className="py-8 text-center text-sm">
+                                        {he ? 'טעינת ההיסטוריה נכשלה.' : 'Could not load history.'}
+                                        <button type="button" onClick={load} className="ms-3 rounded-lg bg-blue-600 px-3 py-1.5 text-white hover:bg-blue-700">
+                                            {he ? 'ניסיון חוזר' : 'Retry'}
+                                        </button>
                                     </div>
                                 ) : entries.length === 0 && !(activeTab === 'timeline' && isAdding && addForm) ? (
                                     <div className={`py-12 text-center text-sm ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>

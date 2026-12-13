@@ -5,13 +5,16 @@
 import { db } from '../firebase';
 import { reportFailure } from './logger';
 import { deepEqual } from '../hooks/useDeepCompare';
+import { diffProfileData } from './profileUtils';
 import {
     doc,
     getDoc,
+    getDocFromServer,
     setDoc,
     deleteDoc,
     collection,
     getDocs,
+    getDocsFromServer,
     onSnapshot,
     arrayUnion,
     runTransaction,
@@ -201,8 +204,8 @@ export async function setPensionSources(uid, data) {
 
 export async function getProfiles(uid) {
     return dbCall(async () => {
-        const snap = await getDocs(profilesCollection(uid));
-        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        const snap = await getDocsFromServer(profilesCollection(uid));
+        return snap.docs.map(d => ({ ...d.data(), id: d.id }));
     }, 'getProfiles');
 }
 
@@ -211,6 +214,86 @@ export async function getProfile(uid, profileId) {
         const snap = await getDoc(profileRef(uid, profileId));
         return snap.exists() ? { id: snap.id, ...snap.data() } : null;
     }, 'getProfile');
+}
+
+// Save As forks the complete timeline. Never prune the source or apply the
+// retention limit during the copy. Subsequent edits use normal retention.
+export async function createProfileWithHistory(uid, profile, sourceId) {
+    return dbCall(async () => {
+        const { id, ...fields } = profile;
+        if (sourceId === id) throw new Error('A new profile ID is required');
+        const entries = sourceId
+            ? (await getDocsFromServer(profileHistoryCollection(uid, sourceId))).docs
+                .map(snapshot => ({ id: snapshot.id, value: snapshot.data() }))
+            : [];
+        const now = Date.now();
+        // A fork changes the plan, not the date of the last observed balance.
+        // Only a brand-new plan starts a timeline with today's measurement.
+        if (!sourceId) {
+            entries.push({ id: crypto.randomUUID(), value: stripUndefinedDeep({
+                createdAt: now, data: fields.data, changes: diffProfileData(null, fields.data), source: 'save',
+            }) });
+        }
+
+        // Commit the parent last so a partial copy cannot appear as a saved profile.
+        const staged = [];
+        try {
+            let batch = writeBatch(db);
+            let refs = [];
+            let bytes = 0;
+            const encoder = new TextEncoder();
+            for (const entry of entries) {
+                const size = encoder.encode(JSON.stringify(entry.value)).length;
+                if (refs.length >= 400 || bytes + size > 6 * 1024 * 1024) {
+                    await batch.commit();
+                    staged.push(...refs);
+                    batch = writeBatch(db);
+                    refs = [];
+                    bytes = 0;
+                }
+                const ref = profileHistoryRef(uid, id, entry.id);
+                batch.set(ref, entry.value);
+                refs.push(ref);
+                bytes += size;
+            }
+            batch.set(profileRef(uid, id), stripUndefinedDeep({ ...fields, updatedAt: now, dataUpdatedAt: now }));
+            await batch.commit();
+        } catch (error) {
+            if (staged.length) await deleteRefsInChunks(staged);
+            throw error;
+        }
+    }, 'createProfileWithHistory');
+}
+
+// Overwriting another profile keeps its ID and name, but replaces the entire
+// timeline. Commit the differences and plan together, without a synthetic update.
+export async function overwriteProfileWithHistory(uid, targetId, data, sourceId) {
+    return dbCall(async () => {
+        if (!sourceId || !targetId || targetId === sourceId) throw new Error('Distinct profiles required');
+        const [source, original, destination] = await Promise.all([
+            getDocFromServer(profileRef(uid, sourceId)),
+            getDocsFromServer(profileHistoryCollection(uid, sourceId)),
+            getDocsFromServer(profileHistoryCollection(uid, targetId)),
+        ]);
+        if (!source.exists()) throw new Error('Source profile no longer exists');
+
+        const batch = writeBatch(db);
+        const remaining = new Map(destination.docs.map(row => [row.id, row]));
+        for (const row of original.docs) {
+            const previous = remaining.get(row.id);
+            const value = row.data();
+            if (!previous || !deepEqual(previous.data(), value)) {
+                batch.set(profileHistoryRef(uid, targetId, row.id), value);
+            }
+            remaining.delete(row.id);
+        }
+        for (const row of remaining.values()) batch.delete(row.ref);
+        const now = Date.now();
+        const patch = stripUndefinedDeep({ data, aiInsights: null, updatedAt: now, dataUpdatedAt: now });
+        batch.update(profileRef(uid, targetId), patch);
+        await batch.commit();
+        return patch;
+    }, 'overwriteProfileWithHistory');
 }
 
 export async function saveProfile(uid, profile) {
@@ -223,25 +306,47 @@ export async function saveProfile(uid, profile) {
     }, 'saveProfile');
 }
 
-// A preview is valid only for the saved data it was computed against.
-export async function savePreviewField(uid, profile, field, value) {
-    if (!/^[a-zA-Z]+$/.test(field) || !Number.isFinite(value)) throw new Error('Invalid field');
-    const ref = profileRef(uid, profile.id);
-    return dbCall(() => runTransaction(db, async transaction => {
+// Read the actual preceding version and commit the snapshot with the edit.
+// Metadata-only writes (renames, cached insights) never create measurements.
+async function commitProfileEdit(uid, id, buildPatch, limit, singleField) {
+    const ref = profileRef(uid, id);
+    const historyRef = profileHistoryRef(uid, id, crypto.randomUUID());
+    const { profile, recorded } = await runTransaction(db, async transaction => {
         const snap = await transaction.get(ref);
-        if (!snap.exists() || !deepEqual(snap.data().data, profile.data)) throw new Error('Profile changed');
+        if (!snap.exists()) throw new Error('Profile changed');
+        const previous = snap.data();
+        const patch = stripUndefinedDeep(buildPatch(previous.data));
+        const changes = diffProfileData(previous.data, patch.data);
         const now = Date.now();
-        transaction.update(ref, { [`data.${field}`]: value, aiInsights: null, updatedAt: now, dataUpdatedAt: now });
-    }), 'savePreviewField');
+        const fields = { ...patch, updatedAt: now, dataUpdatedAt: now };
+        transaction.update(ref, singleField
+            ? { [`data.${singleField}`]: fields.data[singleField], aiInsights: null, updatedAt: now, dataUpdatedAt: now }
+            : fields);
+        if (changes.length) {
+            transaction.set(historyRef, stripUndefinedDeep({
+                createdAt: now, data: patch.data, changes, source: 'update',
+            }));
+        }
+        return { profile: { ...previous, ...fields, id }, recorded: changes.length > 0 };
+    });
+    if (recorded) await pruneHistory(uid, id, limit);
+    return profile;
 }
 
-export async function updateProfile(uid, profileId, data) {
+export async function savePreviewField(uid, profile, field, value, limit) {
+    if (!/^[a-zA-Z]+$/.test(field) || !Number.isFinite(value)) throw new Error('Invalid field');
+    return dbCall(() => commitProfileEdit(uid, profile.id, previous => {
+        if (!deepEqual(previous, profile.data)) throw new Error('Profile changed');
+        return { data: { ...previous, [field]: value }, aiInsights: null };
+    }, limit, field), 'savePreviewField');
+}
+
+export async function updateProfile(uid, profileId, data, limit) {
     return dbCall(async () => {
-        const now = Date.now();
-        const payload = { ...data, updatedAt: now };
         if (Object.prototype.hasOwnProperty.call(data, 'data')) {
-            payload.dataUpdatedAt = now;
+            return commitProfileEdit(uid, profileId, () => data, limit);
         }
+        const payload = { ...data, updatedAt: Date.now() };
         await updateDoc(profileRef(uid, profileId), payload);
         return getProfile(uid, profileId);
     }, 'updateProfile');
@@ -280,26 +385,30 @@ export async function appendProfileHistory(uid, profileId, entry, limit = null) 
         });
         await setDoc(profileHistoryRef(uid, profileId, id), payload);
 
-        // Prune oldest versions beyond the cap (only when a positive numeric limit is set).
-        if (typeof limit === 'number' && limit > 0) {
-            const snap = await getDocs(profileHistoryCollection(uid, profileId));
-            if (snap.size > limit) {
-                const ordered = snap.docs
-                    .map(d => ({ ref: d.ref, createdAt: d.data().createdAt || 0 }))
-                    .sort((a, b) => b.createdAt - a.createdAt); // newest first
-                await deleteRefsInChunks(ordered.slice(limit).map(d => d.ref));
-            }
-        }
-
+        await pruneHistory(uid, profileId, limit);
         return { id, ...payload };
     }, 'appendProfileHistory');
 }
 
+async function pruneHistory(uid, profileId, limit) {
+    if (!Number.isInteger(limit) || limit < 1) return;
+    try {
+        const snap = await getDocsFromServer(profileHistoryCollection(uid, profileId));
+        if (snap.size <= limit) return;
+        const ordered = snap.docs.map(d => ({ ref: d.ref, createdAt: d.data().createdAt || 0 }))
+            .sort((a, b) => b.createdAt - a.createdAt);
+        await deleteRefsInChunks(ordered.slice(limit).map(d => d.ref));
+    } catch (error) {
+        // The save already committed. Retry housekeeping on the next edit.
+        reportFailure('database', error);
+    }
+}
+
 export async function getProfileHistory(uid, profileId) {
     return dbCall(async () => {
-        const snap = await getDocs(profileHistoryCollection(uid, profileId));
+        const snap = await getDocsFromServer(profileHistoryCollection(uid, profileId));
         return snap.docs
-            .map(d => ({ id: d.id, ...d.data() }))
+            .map(d => ({ ...d.data(), id: d.id }))
             .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); // newest first
     }, 'getProfileHistory');
 }
@@ -332,7 +441,7 @@ export function onProfilesSnapshot(uid, callback, onError) {
         if (ready && !snap.docChanges().length) return;
         clearTimeout(timeout);
         ready = true;
-        callback(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        callback(snap.docs.map(d => ({ ...d.data(), id: d.id })));
     }, error => {
         clearTimeout(timeout);
         fail(error);

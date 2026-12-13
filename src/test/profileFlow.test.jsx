@@ -71,5 +71,6 @@ it('compares against the saved profile, persists only explicit edits and reopens
     await waitFor(() => expect(compared()).toBe(afterSave));
     expect(current()).toBe(afterSave);
     expect(db.updateProfile).toHaveBeenCalledOnce();
-    expect(db.appendProfileHistory).toHaveBeenCalledOnce();
+    expect(db.updateProfile).toHaveBeenCalledWith('test', 'p1', expect.objectContaining({ data: saved.data }), 100);
+    expect(db.appendProfileHistory).not.toHaveBeenCalled();
 });

@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import {
-    saveProfile as dbSaveProfile,
+    createProfileWithHistory,
+    overwriteProfileWithHistory,
     updateProfile as dbUpdateProfile,
     savePreviewField,
     deleteProfileDoc,
@@ -13,7 +14,11 @@ import {
     deleteProfileHistoryEntry,
     updateProfileHistoryEntry
 } from '../utils/db';
-import { normalizeInputs, diffProfileData } from '../utils/profileUtils';
+import { normalizeInputs } from '../utils/profileUtils';
+
+function refreshHistory(profileId) {
+    window.dispatchEvent(new CustomEvent('rc-profile-history-updated', { detail: profileId }));
+}
 
 // Default number of profile versions retained before pruning oldest.
 // User can raise/disable this (null = unlimited) via settings.profileHistoryLimit.
@@ -63,30 +68,12 @@ export function useProfiles(initialProfileId) {
             }
         } catch (err) {
             console.error('Error reading profileHistoryLimit:', err);
+            return null; // Never prune when the user's retention preference is unknown.
         }
         return DEFAULT_PROFILE_HISTORY_LIMIT;
     }, [uid]);
 
-    // Record a version snapshot on explicit save/update. Fire-and-forget: never blocks
-    // the save UX, and only writes when something actually changed (for updates).
-    const recordHistory = useCallback(async (profileId, prevData, nextData, source) => {
-        if (!uid || !profileId || !nextData) return;
-        try {
-            const changes = diffProfileData(prevData, nextData);
-            if (source === 'update' && changes.length === 0) return; // no-op save
-            const limit = await resolveHistoryLimit();
-            await appendProfileHistory(uid, profileId, {
-                createdAt: Date.now(),
-                data: nextData,
-                changes,
-                source,
-            }, limit);
-        } catch (err) {
-            console.error('Error recording profile history:', err);
-        }
-    }, [uid, resolveHistoryLimit]);
-
-    const saveProfile = useCallback(async (name, data) => {
+    const saveProfile = useCallback(async (name, data, sourceId = null) => {
         if (!uid) return null;
 
         const normalizedData = normalizeInputs(data || {});
@@ -96,12 +83,9 @@ export function useProfiles(initialProfileId) {
             data: normalizedData
         };
 
-        // Optimistic update
-        setProfiles(prev => [...prev, newProfile]);
-
         try {
-            await dbSaveProfile(uid, newProfile);
-            recordHistory(newProfile.id, null, normalizedData, 'save'); // baseline version
+            await createProfileWithHistory(uid, newProfile, sourceId);
+            setProfiles(prev => prev.some(p => p.id === newProfile.id) ? prev : [...prev, newProfile]);
             setSaveError(null);
             return newProfile;
         } catch (err) {
@@ -111,41 +95,45 @@ export function useProfiles(initialProfileId) {
             setProfiles(prev => prev.filter(p => p.id !== newProfile.id));
             return null;
         }
-    }, [uid, recordHistory]);
+    }, [uid]);
 
     const saveSingleChange = useCallback(async (profile, field, value) => {
         if (!uid) throw new Error('No active user');
-        await savePreviewField(uid, profile, field, value);
-        const data = { ...profile.data, [field]: value };
-        recordHistory(profile.id, profile.data, data, 'update');
-    }, [uid, recordHistory]);
+        await savePreviewField(uid, profile, field, value, await resolveHistoryLimit());
+        refreshHistory(profile.id);
+    }, [uid, resolveHistoryLimit]);
 
-    const updateProfile = useCallback(async (id, data) => {
-        if (!uid) return;
+    const updateProfile = useCallback(async (id, data, sourceId = null) => {
+        if (!uid) throw new Error('No active user');
         const normalizedData = normalizeInputs(data || {});
 
-        // Capture previous state synchronously from ref (safe under React 18 batching)
-        const prevProfiles = profilesRef.current;
-        const prevData = prevProfiles.find(p => p.id === id)?.data || null;
-
-        // Optimistic update
-        setProfiles(prev => prev.map(p => p.id === id ? { ...p, data: normalizedData, aiInsights: null } : p));
+        if (sourceId && sourceId !== id) {
+            try {
+                const patch = await overwriteProfileWithHistory(uid, id, normalizedData, sourceId);
+                setProfiles(prev => prev.map(p => p.id === id ? { ...p, ...patch } : p));
+                refreshHistory(id);
+                setSaveError(null);
+                return { id, ...patch };
+            } catch (error) {
+                setSaveError('Failed to replace profile and history.');
+                throw error;
+            }
+        }
 
         try {
-            const updatedProfile = await dbUpdateProfile(uid, id, { data: normalizedData, aiInsights: null });
+            const updatedProfile = await dbUpdateProfile(uid, id, { data: normalizedData, aiInsights: null }, await resolveHistoryLimit());
             if (updatedProfile) {
                 setProfiles(prev => prev.map(p => p.id === id ? updatedProfile : p));
             }
-            recordHistory(id, prevData, normalizedData, 'update');
+            refreshHistory(id);
             setSaveError(null);
             return updatedProfile || { id, data: normalizedData, aiInsights: null };
         } catch (err) {
             console.error('Error updating profile:', err);
             setSaveError('Failed to update profile.');
-            setProfiles(prevProfiles);
             throw err;
         }
-    }, [uid, recordHistory]);
+    }, [uid, resolveHistoryLimit]);
 
     const renameProfile = useCallback((id, newName) => {
         if (!uid) return;

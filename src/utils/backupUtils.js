@@ -143,8 +143,10 @@ export async function importFullAccountBackup(uid, backup, {
         }
         // Reuse the same identifiers if any write has to be retried.
         const newId = 'backup-' + importId + '-' + index;
+        let existing;
         try {
-            if (!(await getProfile(uid, newId))) {
+            existing = await getProfile(uid, newId);
+            if (!existing) {
                 await dbSaveProfile(uid, {
                     id: newId,
                     name: profile.name,
@@ -159,10 +161,25 @@ export async function importFullAccountBackup(uid, backup, {
             continue;
         }
         const history = Array.isArray(profile.history) ? profile.history : [];
-        for (const [historyIndex, entry] of history.entries()) {
-            if (!entry?.data) continue;
+        const restored = new Set();
+        if (existing && history.length) {
             try {
-                await appendProfileHistory(uid, newId, { ...entry, id: 'backup-' + historyIndex }, null);
+                const rows = await getProfileHistory(uid, newId);
+                for (const row of rows) restored.add(row.id);
+            } catch {
+                historyFailed = true;
+                continue;
+            }
+        }
+        for (const [historyIndex, entry] of history.entries()) {
+            const id = 'backup-' + historyIndex;
+            if (restored.has(id)) continue;
+            if (!entry?.data) {
+                historyFailed = true;
+                continue;
+            }
+            try {
+                await appendProfileHistory(uid, newId, { ...entry, id }, null);
             } catch {
                 historyFailed = true;
             }

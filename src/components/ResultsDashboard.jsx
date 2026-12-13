@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
-import { getProfileHistory } from '../utils/db';
+import { useProfileHistory } from '../hooks/useProfileHistory';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { applyChartScenarioInput } from '../utils/chartScenarioInputs';
 import { applyResolvedWithdrawalTarget } from '../utils/calculators/goalSeek';
@@ -71,31 +71,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
     const [showLeversModal, setShowLeversModal] = useState(false);
     const [showHistoricalBacktestModal, setShowHistoricalBacktestModal] = useState(false);
     const [showActualTrend, setShowActualTrend] = useState(false);
-    const [profileHistoryState, setProfileHistoryState] = useState({ entries: [], fetchedAt: 0 });
-    const [historyRefreshTick, setHistoryRefreshTick] = useState(0);
-
-    useEffect(() => {
-        const onUpdated = () => setHistoryRefreshTick((n) => n + 1);
-        window.addEventListener('rc-profile-history-updated', onUpdated);
-        return () => window.removeEventListener('rc-profile-history-updated', onUpdated);
-    }, []);
-
-    useEffect(() => {
-        const uid = currentUser?.uid;
-        if (!uid || !activeProfileId) {
-            setProfileHistoryState({ entries: [], fetchedAt: 0 });
-            return undefined;
-        }
-        let cancelled = false;
-        getProfileHistory(uid, activeProfileId)
-            .then((entries) => {
-                if (!cancelled) setProfileHistoryState({ entries: Array.isArray(entries) ? entries : [], fetchedAt: Date.now() });
-            })
-            .catch(() => {
-                if (!cancelled) setProfileHistoryState({ entries: [], fetchedAt: 0 });
-            });
-        return () => { cancelled = true; };
-    }, [currentUser?.uid, activeProfileId, historyRefreshTick]);
+    const profileHistoryState = useProfileHistory(currentUser?.uid, activeProfileId);
 
     const showAiLoadingSpinner = useDelayedFlag(aiLoading);
 
@@ -500,6 +476,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
             {activeTab === 'summary' ? (
                 <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-7 w-7 border-b-2 border-indigo-400" /></div>}>
                     <RetirementSummaryView
+                        profileHistoryState={profileHistoryState}
                         profileName={profiles?.find(profile => profile.id === activeProfileId)?.name}
                         purchasingPowerView={purchasingPowerView}
                         inputs={inputs}

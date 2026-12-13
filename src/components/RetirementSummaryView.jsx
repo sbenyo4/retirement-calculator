@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
-import { getBudgetItems, getChecklistState, getProfileHistory } from '../utils/db';
+import { getBudgetItems, getChecklistState } from '../utils/db';
 import { formatCurrency } from '../utils/formatters';
 import { MonthlyBreakEven } from './MonthlyBreakEven';
 import { RetirementIncomeCoverageStatus, RetirementStatusBadge } from './RetirementIncomeCoverageStatus';
@@ -565,6 +565,7 @@ export default function RetirementSummaryView({
     onOpenScenario,
     onOpenChecklist,
     activeProfileId,
+    profileHistoryState,
     onOpenProfileHistory,
     onOpenLifeEvents,
     valueViewEnabled = true,
@@ -597,16 +598,8 @@ export default function RetirementSummaryView({
 
     const [budgetRaw, setBudgetRaw] = useState(null);
     const [checklistRaw, setChecklistRaw] = useState(null);
-    const [historyRaw, setHistoryRaw] = useState([]);
     const [loadingExternal, setLoadingExternal] = useState(Boolean(uid));
     const [showReport, setShowReport] = useState(false);
-    const [historyRefreshTick, setHistoryRefreshTick] = useState(0);
-
-    useEffect(() => {
-        const onUpdated = () => setHistoryRefreshTick((n) => n + 1);
-        window.addEventListener('rc-profile-history-updated', onUpdated);
-        return () => window.removeEventListener('rc-profile-history-updated', onUpdated);
-    }, []);
 
     useEffect(() => {
         if (!uid) {
@@ -618,17 +611,15 @@ export default function RetirementSummaryView({
         const promises = [
             getBudgetItems(uid),
             getChecklistState(uid),
-            activeProfileId ? getProfileHistory(uid, activeProfileId) : Promise.resolve([]),
         ];
-        Promise.allSettled(promises).then(([bRes, cRes, hRes]) => {
+        Promise.allSettled(promises).then(([bRes, cRes]) => {
             if (cancelled) return;
             if (bRes.status === 'fulfilled') setBudgetRaw(bRes.value);
             if (cRes.status === 'fulfilled') setChecklistRaw(cRes.value);
-            if (hRes.status === 'fulfilled') setHistoryRaw(Array.isArray(hRes.value) ? hRes.value : []);
             setLoadingExternal(false);
         });
         return () => { cancelled = true; };
-    }, [uid, activeProfileId, historyRefreshTick]);
+    }, [uid, activeProfileId]);
 
     // Heavy analyses (crash sweep, one-more-year, Monte Carlo, historical backtest) run in a worker so the tab renders immediately
     const summaryAnalytics = useSummaryAnalytics(inputs, results);
@@ -936,8 +927,8 @@ export default function RetirementSummaryView({
 
     // Plan vs Actual progress from profile history
     const planVsActual = useMemo(
-        () => summarizePlanVsActual(historyRaw, inputs),
-        [historyRaw, inputs]
+        () => summarizePlanVsActual(profileHistoryState?.entries, inputs, profileHistoryState?.fetchedAt),
+        [profileHistoryState, inputs]
     );
 
     // Top sensitivity drivers (Tornado)
@@ -2431,8 +2422,12 @@ export default function RetirementSummaryView({
                     </div>
 
                     <div className="flex-1 flex flex-col justify-center">
-                        {loadingExternal ? (
+                        {profileHistoryState?.loading ? (
                             <div className={`text-xs ${textMuted}`}>{isHe ? 'טוען היסטוריית ביצוע...' : 'Loading history...'}</div>
+                        ) : profileHistoryState?.failed ? (
+                            <button className="text-sm underline" onClick={() => window.dispatchEvent(new CustomEvent('rc-profile-history-updated', { detail: activeProfileId }))}>
+                                {isHe ? 'טעינת ההיסטוריה נכשלה. נסה שוב' : 'History unavailable. Retry'}
+                            </button>
                         ) : planVsActual.hasData ? (
                             <div className="grid grid-cols-3 gap-2 text-xs">
                                 <div className={`${subCardCls} rounded-lg px-2.5 py-1.5`}>

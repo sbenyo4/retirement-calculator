@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { exportFullAccountBackup, importFullAccountBackup } from './backupUtils';
-import { appendProfileHistory, getBudgetItems, getProfile, getProfiles, saveProfile, setBudgetItems } from './db';
+import { appendProfileHistory, getBudgetItems, getProfile, getProfileHistory, getProfiles, saveProfile, setBudgetItems } from './db';
 
 vi.mock('./db', () => Object.fromEntries([
     'getUserSettings', 'setUserSettings', 'getPensionSources', 'setPensionSources', 'getProfiles',
@@ -30,6 +30,7 @@ describe('full account backup', () => {
         const data = { currentAge: 50, retirementStartAge: 65 };
         const backup = { profiles: [{ id: 'old', name: 'Saved plan', data, history: [{ id: 'version', data }] }] };
         getProfile.mockResolvedValueOnce(null).mockResolvedValueOnce({ data });
+        getProfileHistory.mockResolvedValueOnce([]);
         appendProfileHistory.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(undefined);
 
         const first = await importFullAccountBackup('target', backup);
@@ -38,5 +39,16 @@ describe('full account backup', () => {
         expect(second).toMatchObject({ profiles: 1, failed: [] });
         expect(saveProfile).toHaveBeenCalledTimes(1);
         expect(appendProfileHistory.mock.calls[0]).toEqual(appendProfileHistory.mock.calls[1]);
+    });
+
+    it('fills missing rows on retry without overwriting a corrected history point', async () => {
+        const data = { currentSavings: 1000 };
+        const backup = { profiles: [{ id: 'old', name: 'Plan', data, history: [{ data }, { data }] }] };
+        getProfile.mockResolvedValueOnce({ data });
+        getProfileHistory.mockResolvedValueOnce([{ id: 'backup-0', data: { currentSavings: 1200 } }]);
+        appendProfileHistory.mockClear();
+        await importFullAccountBackup('target', backup);
+        expect(appendProfileHistory).toHaveBeenCalledOnce();
+        expect(appendProfileHistory.mock.calls[0][2].id).toBe('backup-1');
     });
 });
