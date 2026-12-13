@@ -2,6 +2,15 @@
 
 A modern, intelligent retirement planning application built with React and Vite. This tool goes beyond simple math by integrating AI models (Gemini, OpenAI, Anthropic) and Monte Carlo simulations to provide a robust financial outlook.
 
+## Browser tests
+
+After installing dependencies, run `npm run test:e2e` with Node.js 22.
+Playwright uses Edge on Windows. On other platforms, install Chromium once with
+`npx playwright install chromium`. The tests start a temporary Vite server on
+`127.0.0.1:5189` and exercise the probability map, strategy comparison and report
+preview with synthetic data and the application workers. They skip sign-in and
+Firebase. Failed tests save screenshots under `test-results/`.
+
 ## 🚀 Installation & Setup
 
 ### Prerequisites

@@ -537,8 +537,10 @@ function ProgressRing({ pct, size = 56, stroke = 5, colorClass, trackClass, labe
 }
 
 const EMPTY_CRASH_SUMMARY = { crashes: [], survivedCount: 0, totalCount: 0, worstCrash: null };
+const ReportPreview = React.lazy(() => import('./results/ReportPreview'));
 
 export default function RetirementSummaryView({
+    profileName,
     inputs: configuredInputs,
     results,
     // Account amounts (results may be in today's purchasing power); the computed score always uses these
@@ -597,6 +599,7 @@ export default function RetirementSummaryView({
     const [checklistRaw, setChecklistRaw] = useState(null);
     const [historyRaw, setHistoryRaw] = useState([]);
     const [loadingExternal, setLoadingExternal] = useState(Boolean(uid));
+    const [showReport, setShowReport] = useState(false);
     const [historyRefreshTick, setHistoryRefreshTick] = useState(0);
 
     useEffect(() => {
@@ -1085,14 +1088,22 @@ export default function RetirementSummaryView({
                     )}
                     <button
                         type="button"
-                        onClick={() => window.print()}
-                        className={`${shortcutBtnCls} print:hidden`}
+                        onClick={() => setShowReport(true)}
+                        disabled={!results?.history?.length || summaryAnalytics.isLoading}
+                        className={`${shortcutBtnCls} print:hidden disabled:opacity-50`}
                         title={isHe ? 'הדפס / שמור כ-PDF' : 'Print / Save as PDF'}
                         aria-label={isHe ? 'הדפס / שמור כ-PDF' : 'Print / Save as PDF'}
                     >
                         <Printer size={13} />
-                        <span className="hidden sm:inline">{isHe ? 'הדפסה / PDF' : 'Print / PDF'}</span>
+                        <span className="hidden sm:inline">{isHe ? 'דוח PDF' : 'PDF report'}</span>
                     </button>
+                    {showReport && (
+                        <React.Suspense fallback={<span role="status">…</span>}>
+                            <ReportPreview language={language} light={isLight} onClose={() => setShowReport(false)}
+                                inputs={inputs} results={results} profileName={profileName} strategy={withdrawalStrategyLabel}
+                                analytics={summaryAnalytics} score={loadingExternal ? null : codeScore?.score} />
+                        </React.Suspense>
+                    )}
                 </div>
             </div>
             {/* Parameters line: full width so all items stay on a single line whenever there is room */}

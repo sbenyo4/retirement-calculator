@@ -28,7 +28,8 @@ export function createWorkerChannel(createWorker) {
     const spawn = () => {
         try {
             worker = createWorker();
-        } catch {
+        } catch (error) {
+            reportFailure('worker', error);
             worker = null;
             return null;
         }
@@ -42,8 +43,10 @@ export function createWorkerChannel(createWorker) {
             }
             const job = pending;
             pending = null;
-            if (error) job.onError(error);
-            else job.onResult(result);
+            if (error) {
+                reportFailure('worker', error);
+                job.onError(error);
+            } else job.onResult(result);
         };
         worker.onerror = (e) => {
             reportFailure('worker', e);
@@ -74,6 +77,7 @@ export function createWorkerChannel(createWorker) {
             try {
                 worker.postMessage({ ...message, requestId: id });
             } catch (err) {
+                reportFailure('worker', err);
                 pending = null;
                 onError(err?.message || 'Failed to post to worker');
             }

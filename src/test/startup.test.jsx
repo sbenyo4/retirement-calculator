@@ -20,7 +20,6 @@ vi.mock('../components/ReminderBell', () => ({ ReminderBell: () => null }));
 vi.mock('../components/ReminderAlert', () => ({ ReminderAlert: () => null }));
 vi.mock('../components/GlobalRemindersSync', () => ({ GlobalRemindersSync: () => null }));
 vi.mock('../components/BudgetRemindersSync', () => ({ BudgetRemindersSync: () => null }));
-vi.mock('../components/CommandPalette', () => ({ default: () => null }));
 vi.mock('../utils/cape', () => ({ fetchCurrentCAPE: async () => ({ value: 33.5, live: false }) }));
 vi.mock('../utils/db', () => ({
     getProfiles: vi.fn(), getPensionSources: vi.fn(), getUserSettings: vi.fn(),
@@ -55,6 +54,23 @@ beforeEach(() => {
     }));
 });
 afterEach(() => { cleanup(); sessionStorage.clear(); });
+
+it('opens diagnostics via search, updates live and clears only the counters', async () => {
+    const { reportFailure, clearFailures } = await import('../utils/logger');
+    clearFailures();
+    render(<App />);
+    await screen.findByText('Balance 12345');
+    fireEvent.keyDown(window, { ctrlKey: true, key: '/' });
+    fireEvent.change(await screen.findByPlaceholderText('חפש פונקציה...'), { target: { value: 'אבחון' } });
+    fireEvent.click(await screen.findByText('אבחון תקלות'));
+    const panel = await screen.findByRole('dialog', { name: 'אבחון תקלות' });
+    expect(panel).toHaveTextContent('לא נרשמו תקלות');
+    act(() => reportFailure('worker'));
+    expect(panel).toHaveTextContent('חישוב ברקע');
+    fireEvent.click(screen.getByText('ניקוי סיכום התקלות'));
+    expect(panel).toHaveTextContent('לא נרשמו תקלות');
+    expect(screen.getByText('Balance 12345')).toBeVisible();
+});
 
 it.each([
     ['profiles', onProfilesSnapshot, 'טעינת הפרופילים נכשלה'],

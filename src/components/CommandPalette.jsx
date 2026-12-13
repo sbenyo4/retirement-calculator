@@ -50,6 +50,7 @@ const COMMANDS = [
     // ── App-level ──────────────────────────────────────────────────────────────
     { id: 'open:chat', en: 'AI Chat Assistant', he: 'עוזר צ׳אט AI', kw: 'chat צאט assistant עוזר ai שאלות' },
     { id: 'open:models', en: 'Settings / AI Models', he: 'הגדרות / מודלי AI', kw: 'settings הגדרות models מודלים ai manager claude gpt' },
+    { id: 'open:diagnostics', en: 'Diagnostics', he: 'אבחון תקלות', kw: 'diagnostics errors log ניטור שגיאות תקלות אבחון' },
 ];
 
 export default function CommandPalette({ language }) {

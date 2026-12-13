@@ -23,6 +23,7 @@ import { useDelayedFlag } from '../hooks/useDelayedFlag';
 import { Line } from 'react-chartjs-2';
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler } from 'chart.js';
 import { BalanceFanChart, BalanceFanLegend } from './BalanceFanChart';
+import { strategyChart } from '../utils/strategyChart';
 import { EndBalanceTargetModal } from './results/EndBalanceTargetModal';
 import { RetirementTargetModal } from './results/RetirementTargetModal';
 import { ProfileDifferences } from './results/ProfileDifferences';
@@ -35,6 +36,7 @@ const SensitivityRangeModal = React.lazy(() => import('./SensitivityRangeChart')
 const SensitivityHeatmapModal = React.lazy(() => import('./SensitivityHeatmap').then(m => ({ default: m.SensitivityHeatmapModal })));
 const InflationModal = React.lazy(() => import('./InflationRealityCheck').then(m => ({ default: m.InflationModal })));
 const HistoricalBacktestModal = React.lazy(() => import('./HistoricalBacktestModal'));
+const StrategyComparison = React.lazy(() => import('./results/StrategyComparison'));
 const AIInsightsView = React.lazy(() => import('./AIInsightsView'));
 const BudgetPlanner = React.lazy(() => import('./BudgetPlanner'));
 const TaxEfficiencyModal = React.lazy(() => import('./TaxEfficiencyModal'));
@@ -146,6 +148,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
     const pensionAiCacheRef = useRef(new Map());
     const [activeTab, setActiveTab] = useState('numerical'); // 'numerical' | 'insights' | 'budget'
     const [showStrategyComparison, setShowStrategyComparison] = useState(false);
+    const [strategyTable, setStrategyTable] = useState(false);
     const [fanSelected, setFanSelected] = useState(false);
     const [showRetirementTargetModal, setShowRetirementTargetModal] = useState(false);
     const [showEndBalanceTargetModal, setShowEndBalanceTargetModal] = useState(false);
@@ -713,25 +716,14 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
     const deferredStrategyInputs = useDeferredValue(showStrategyComparison ? analysisInputs : null);
     const strategyComparisonData = useMemo(() => {
         if (!deferredStrategyInputs) return null;
-        const labels = results?.history?.map(h => `${language === 'he' ? 'גיל' : 'Age'} ${Math.floor(h.age)}`) || [];
-        const datasets = STRATEGY_LINES.map(({ key, label, color }) => {
+        const series = STRATEGY_LINES.map(({ key, label, color }) => {
             try {
-                const res = calculateRetirementProjection({ ...deferredStrategyInputs, withdrawalStrategy: key });
-                return {
-                    label,
-                    data: res.history?.map(h => h.balance) || [],
-                    borderColor: color,
-                    backgroundColor: 'transparent',
-                    fill: false,
-                    tension: 0.4,
-                    pointRadius: 0,
-                    pointHitRadius: 10,
-                    borderWidth: 2,
-                };
+                const res = calculateRetirementProjection({ ...deferredStrategyInputs, withdrawalStrategy: key }, null, { skipRequiredCapitalSearch: true });
+                return { label, color, history: res.history };
             } catch { return null; }
         }).filter(Boolean);
-        return { labels, datasets };
-    }, [deferredStrategyInputs, results?.history, STRATEGY_LINES, language]);
+        return strategyChart(series, language);
+    }, [deferredStrategyInputs, STRATEGY_LINES, language]);
 
     // Growth split (deposits / interest / life events) from the engine's own month-by-month accumulation
     const accumulationSummary = useMemo(
@@ -1111,6 +1103,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
             {activeTab === 'summary' ? (
                 <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-7 w-7 border-b-2 border-indigo-400" /></div>}>
                     <RetirementSummaryView
+                        profileName={profiles?.find(profile => profile.id === activeProfileId)?.name}
                         purchasingPowerView={purchasingPowerView}
                         inputs={inputs}
                         valueViewEnabled={calculationMode !== 'compare'}
@@ -1878,6 +1871,14 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                 >
                                     {language === 'he' ? 'השוואת אסטרטגיות' : 'Compare strategies'}
                                 </button>
+                                {showStrategyComparison && (
+                                    <button type="button" onClick={() => setStrategyTable(true)}
+                                        className={`flex items-center gap-1 rounded-lg px-2 py-1 border text-[10px] font-medium whitespace-nowrap ${isLight
+                                            ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
+                                            : 'bg-blue-500/15 border-blue-400/40 text-blue-200 hover:bg-blue-500/25'}`}>
+                                        <Table2 size={13} />{language === 'he' ? 'השוואת סיכויים' : 'Compare probabilities'}
+                                    </button>
+                                )}
                                 {!isCompareMode && (
                                     <HistoricalBacktestButton
                                         onClick={() => setShowHistoricalBacktestModal(true)}
@@ -1971,6 +1972,12 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                 </div >
             )}
             {/* Modals — outside the tab ternary so they work from any tab */}
+            {strategyTable && (
+                <Suspense fallback={null}>
+                    <StrategyComparison inputs={analysisInputs} strategies={STRATEGY_LINES} language={language}
+                        light={isLight} formatCurrency={formatCurrency} onClose={() => setStrategyTable(false)} />
+                </Suspense>
+            )}
             {showAmortizationModal && (
                 <Suspense fallback={null}>
                     <AmortizationTableModal

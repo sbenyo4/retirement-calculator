@@ -8,7 +8,7 @@ import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
  * The app's standard window frame: dimmed backdrop, centred, draggable by the header, Esc (top window only),
  * ✕ or a click outside closes it. Same look as the other modals (e.g. AgeHorizonModal).
  */
-export function DraggableWindow({ title, subtitle, icon: Icon, iconClass, isLight, dir = 'rtl', maxWidthClass = 'max-w-lg', bodyClassName, onClose, closeLabel = 'סגור', testId, children }) {
+export function DraggableWindow({ title, subtitle, icon: Icon, iconClass, isLight, dir = 'rtl', maxWidthClass = 'max-w-lg', height, bodyClassName, onClose, closeLabel = 'סגור', testId, children }) {
     useBodyScrollLock(true);
     const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(true, {
         constrainToViewport: true,
@@ -28,7 +28,7 @@ export function DraggableWindow({ title, subtitle, icon: Icon, iconClass, isLigh
                 role="dialog"
                 aria-label={typeof title === 'string' ? title : undefined}
                 aria-modal="true"
-                style={dragStyle}
+                style={height ? { ...dragStyle, height } : dragStyle}
                 dir={dir}
                 onClick={(e) => e.stopPropagation()}
                 className={`relative w-full ${maxWidthClass} max-h-[90vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden ${isLight

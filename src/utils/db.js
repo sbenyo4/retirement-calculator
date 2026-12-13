@@ -322,7 +322,11 @@ export function onProfilesSnapshot(uid, callback, onError) {
     // A cache-only first snapshot can be empty even when saved profiles exist.
     // Include metadata so an identical server snapshot still unlocks startup.
     let ready = false;
-    const timeout = setTimeout(() => onError?.(new Error('Profile sync timed out')), 20000);
+    const fail = error => {
+        reportFailure('database', error);
+        onError?.(error);
+    };
+    const timeout = setTimeout(() => fail(new Error('Profile sync timed out')), 20000);
     const unsubscribe = onSnapshot(profilesCollection(uid), { includeMetadataChanges: true }, snap => {
         if (!ready && snap.metadata.fromCache) return;
         if (ready && !snap.docChanges().length) return;
@@ -331,7 +335,7 @@ export function onProfilesSnapshot(uid, callback, onError) {
         callback(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     }, error => {
         clearTimeout(timeout);
-        onError?.(error);
+        fail(error);
     });
     return () => {
         clearTimeout(timeout);
@@ -359,7 +363,7 @@ export function onBudgetItemsSnapshot(uid, callback) {
             yearAmounts: data.yearAmounts ?? null,
             retirementModeByYear: data.retirementModeByYear ?? null,
         });
-    });
+    }, error => reportFailure('database', error));
 }
 
 // ─── Budget Items ──────────────────────────────────────────────────

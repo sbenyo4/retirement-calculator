@@ -25,6 +25,7 @@ const ResultsDashboard = React.lazy(() => import('./components/ResultsDashboard'
 const ModelsManager = React.lazy(() => import('./components/ModelsManager').then(m => ({ default: m.ModelsManager })));
 const RetirementChecklist = React.lazy(() => import('./components/RetirementChecklist'));
 const ProfileHistoryModal = React.lazy(() => import('./components/ProfileHistoryModal'));
+const Diagnostics = React.lazy(() => import('./components/Diagnostics'));
 const ChatWidget = React.lazy(() => import('./components/ChatWidget').then(m => ({ default: m.ChatWidget })));
 const ScreenLockOverlay = React.lazy(() => import('./components/ScreenLockOverlay').then(m => ({ default: m.ScreenLockOverlay })));
 const IdleWarningModal = React.lazy(() => import('./components/IdleWarningModal').then(m => ({ default: m.IdleWarningModal })));
@@ -397,6 +398,7 @@ function MainApp({ onRetry }) {
   // UI State
   const [showModelsManager, setShowModelsManager] = useState(false);
   const [showProfileHistory, setShowProfileHistory] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [profileHistoryStartAdding, setProfileHistoryStartAdding] = useState(false);
   // Close settings when user session changes (login/logout)
   useEffect(() => { setShowModelsManager(false); }, [currentUser?.uid]);
@@ -482,6 +484,7 @@ function MainApp({ onRetry }) {
       if (id === 'open:models')       setShowModelsManager(true);
       if (id === 'open:chat')         setChatOpen(true);
       if (id === 'open:profileHistory') setShowProfileHistory(true);
+      if (id === 'open:diagnostics') setShowDiagnostics(true);
     };
     window.addEventListener('app:command', handler);
     return () => window.removeEventListener('app:command', handler);
@@ -1293,8 +1296,15 @@ function MainApp({ onRetry }) {
         </div>
       )}
 
-      {/* Command Palette (Ctrl+K) */}
+      {/* Command Palette (Ctrl+/) */}
       {!screenLocked && <CommandPalette language={language} />}
+      {!screenLocked && showDiagnostics && (
+        <ErrorBoundary t={t}>
+          <Suspense fallback={null}>
+            <Diagnostics language={language} light={theme === 'light'} onClose={() => setShowDiagnostics(false)} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
 
       {/* Chat Widget — lazy-loaded on first open, kept mounted afterward to preserve conversation */}
       {(chatOpen || chatMountedRef.current) && (

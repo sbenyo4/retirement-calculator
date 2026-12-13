@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Dices, Loader2, RefreshCw } from 'lucide-react';
 import { runSafeBucketMonteCarlo } from '../utils/safeBucketRecommendation';
+import { reportFailure } from '../utils/logger';
 
 export default function SafeBucketMonteCarloCard({
     inputs,
@@ -72,18 +73,21 @@ export default function SafeBucketMonteCarloCard({
                 const reqId = Date.now();
                 worker.onmessage = (ev) => {
                     if (ev.data?.requestId !== reqId) return;
+                    if (ev.data.error) reportFailure('worker', ev.data.error);
                     if (!ev.data.error && ev.data.result) {
                         setResults(ev.data.result);
                         setIsStale(false);
                     }
                     setIsRunning(false);
                 };
-                worker.onerror = () => {
+                worker.onerror = error => {
+                    reportFailure('worker', error);
                     setIsRunning(false);
                 };
                 worker.postMessage({ requestId: reqId, type: 'safeBucketMC', payload });
                 return;
-            } catch {
+            } catch (error) {
+                reportFailure('worker', error);
                 // Fall back to synchronous execution below
             }
         }

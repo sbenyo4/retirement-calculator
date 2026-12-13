@@ -143,7 +143,7 @@ function createBalanceFan(inputs, iterations) {
  *
  * Returns compact path summaries and a replay function for retrieving a full projection.
  */
-export function runMonteCarloPaths(inputs, { iterations = MONTE_CARLO_ITERATIONS, seed = MONTE_CARLO_SEED, onProgress, collectFan = false } = {}) {
+export function runMonteCarloPaths(inputs, { iterations = MONTE_CARLO_ITERATIONS, seed = MONTE_CARLO_SEED, onProgress, collectFan = false, onPath } = {}) {
     // Validates inputs (throws on invalid) and provides deterministic NI context fields
     const baseResult = calculateRetirementProjection(inputs);
 
@@ -190,6 +190,7 @@ export function runMonteCarloPaths(inputs, { iterations = MONTE_CARLO_ITERATIONS
     for (let i = 0; i < iterations; i++) {
         const checkpoint = rand.checkpoint();
         const path = projectPath(rand);
+        onPath?.(path);
         fan?.add(path, i);
         const { balanceAtEnd, ranOutAtAge, hasRetirementFundingShortfall, retirementIncomeCoverage } = path;
         results.push({ checkpoint, balanceAtEnd, ranOutAtAge, hasRetirementFundingShortfall, retirementIncomeCoverage });

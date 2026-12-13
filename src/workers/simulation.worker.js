@@ -1,4 +1,5 @@
 import { compareProjections } from '../utils/compareProjections';
+import { compareWithdrawalStrategies } from '../utils/strategyComparison';
 import { explainGap, previewChange } from '../utils/planImpact';
 import { calculateSimulation } from '../utils/simulation-calculator';
 import { runProjectionWithGoalSeek } from '../utils/calculators/goalSeek';
@@ -15,6 +16,9 @@ self.onmessage = function (e) {
             result = explainGap(payload.from, payload.to);
         } else if (type === 'preview') {
             result = previewChange(payload.from, payload.to, progress =>
+                self.postMessage({ requestId, type, progress }));
+        } else if (type === 'strategies') {
+            result = compareWithdrawalStrategies(inputs, progress =>
                 self.postMessage({ requestId, type, progress }));
         } else if (type === 'compare') {
             result = compareProjections(payload);
