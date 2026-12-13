@@ -661,11 +661,30 @@ describe('screens render without errors', () => {
         expect(latest().withdrawalStrategy).toBe('guardrails');
     });
 
-    it('PensionIncomeModal', async () => {
+    it('PensionIncomeModal preserves an open editor and undo history across tabs without saving', async () => {
         const { PensionIncomeModal } = await import('../components/PensionIncomeModal');
+        const save = vi.fn();
         await renderSettled(
-            <PensionIncomeModal inputs={inputs} results={results} onClose={noop} onSave={noop} onToggleIncludeInProjection={noop} t={t} language={language} familyStatus="single" />
+            <PensionIncomeModal inputs={inputs} results={results} onClose={noop} onSave={save} onToggleIncludeInProjection={noop} t={t} language={language} familyStatus="single" />
         );
+        const openSources = () => fireEvent.click(screen.getByRole('button', { name: /מקורות הכנסה/ }));
+        openSources();
+        fireEvent.click(screen.getByText(t('addCapital')));
+        fireEvent.click(screen.getByText('פנסיה קיימת'));
+        const balance = () => screen.getByLabelText('יתרה בתאריך');
+        fireEvent.change(balance(), { target: { value: '123456' } });
+        const edited = balance().value;
+        expect(edited.replace(/,/g, '')).toBe('123456');
+        fireEvent.click(screen.getByText('מסלקה'));
+        expect(screen.getByText('סיכום קובץ מסלקה')).toBeVisible();
+        fireEvent.click(screen.getByText('קיבוע 161ד'));
+        openSources();
+        expect(balance()).toHaveValue(edited);
+        fireEvent.click(screen.getByTitle('Undo (Ctrl+Z)'));
+        expect(screen.getByTitle('Redo (Ctrl+Y)')).toBeEnabled();
+        fireEvent.click(screen.getByTitle('Redo (Ctrl+Y)'));
+        expect(screen.getByTitle('Undo (Ctrl+Z)')).toBeEnabled();
+        expect(save).not.toHaveBeenCalled();
     });
 
     it('ResultsDashboard keeps pension edits after failure and applies them only after retry succeeds', async () => {
