@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect, useRef, useDeferredValue, Suspense } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { getProfileHistory } from '../utils/db';
@@ -6,30 +6,20 @@ import { calculateRetirementProjection } from '../utils/calculator';
 import { applyChartScenarioInput } from '../utils/chartScenarioInputs';
 import { applyResolvedWithdrawalTarget } from '../utils/calculators/goalSeek';
 import { getProjectedYear } from '../utils/dateUtils';
-import { isPlanFunded } from '../utils/calculators/helpers';
-import { computeEndBalanceRange, getAvailableEndBalanceRangeModes, readSavedEndBalanceRangeMode, saveEndBalanceRangeMode, getDisplayedRangeMin } from '../utils/endBalanceRange';
-import { summarizeAccumulation } from '../utils/accumulationSummary';
-import { summarizePlanVsActual } from '../utils/retirementSummary';
-import { AmortizationTableButton, SensitivityRangeButton, SensitivityHeatmapButton, InflationButton, HistoricalBacktestButton } from './ResultsToolbarButtons';
-import { PensionIncomeButton } from './PensionIncomeButton';
-import { MonthlyBreakEven } from './MonthlyBreakEven';
-import { RetirementIncomeCoverageStatus } from './RetirementIncomeCoverageStatus';
+import { computeEndBalanceRange, getAvailableEndBalanceRangeModes, readSavedEndBalanceRangeMode, saveEndBalanceRangeMode } from '../utils/endBalanceRange';
 import { WITHDRAWAL_STRATEGIES } from '../constants';
-import { LayoutDashboard, BrainCircuit, Wallet, TrendingUp, Table2, ReceiptText, ArrowUpDown, Activity, ShieldCheck, CalendarRange, ClipboardList, GripVertical, BookmarkCheck } from 'lucide-react';
+import { LayoutDashboard, BrainCircuit, Wallet, ClipboardList } from 'lucide-react';
 import { canShowPurchasingPower, toPurchasingPower } from '../utils/valueView';
 import { useDisplayPref } from '../utils/displayPrefs';
-import { ValueViewToggle } from './common/ValueViewToggle';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
-import { Line } from 'react-chartjs-2';
-import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler } from 'chart.js';
-import { BalanceFanChart, BalanceFanLegend } from './BalanceFanChart';
-import { strategyChart } from '../utils/strategyChart';
 import { EndBalanceTargetModal } from './results/EndBalanceTargetModal';
 import { RetirementTargetModal } from './results/RetirementTargetModal';
-import { ProfileDifferences } from './results/ProfileDifferences';
 import { Assumptions } from './results/Assumptions';
 import { AccumulationBreakdownModal } from './results/AccumulationBreakdownModal';
-import { SummaryCard } from './results/SummaryCard';
+import { BalanceChart } from './results/BalanceChart';
+import { FundingSummary } from './results/FundingSummary';
+import { ComparisonTable } from './results/ComparisonTable';
+import { PlanSummaryCards } from './results/PlanSummaryCards';
 
 const AmortizationTableModal = React.lazy(() => import('./AmortizationTable').then(m => ({ default: m.AmortizationTableModal })));
 const SensitivityRangeModal = React.lazy(() => import('./SensitivityRangeChart').then(m => ({ default: m.SensitivityRangeModal })));
@@ -45,82 +35,6 @@ const PensionIncomeModal = React.lazy(() => import('./PensionIncomeModal'));
 const FiscalUpdateModal = React.lazy(() => import('./FiscalUpdateModal').then(m => ({ default: m.FiscalUpdateModal })));
 const AgeHorizonModal = React.lazy(() => import('./AgeHorizonModal'));
 const RetirementSummaryView = React.lazy(() => import('./RetirementSummaryView'));
-
-ChartJS.register(
-    CategoryScale,
-    LinearScale,
-    PointElement,
-    LineElement,
-    Title,
-    Tooltip,
-    Legend,
-    Filler
-);
-
-const makeAreaGradient = (topRgba, bottomRgba) => (context) => {
-    const { ctx, chartArea } = context.chart;
-    if (!chartArea) return topRgba;
-    const gradient = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
-    gradient.addColorStop(0, topRgba);
-    gradient.addColorStop(1, bottomRgba);
-    return gradient;
-};
-
-const retirementMarkerPlugin = {
-    id: 'retirementMarker',
-    afterDatasetsDraw(chart) {
-        const cfg = chart.options?.plugins?.retirementMarker;
-        if (!cfg || cfg.index == null || cfg.index < 0) return;
-        const { ctx, chartArea, scales: { x } } = chart;
-        if (!chartArea || !x) return;
-
-        const floorIdx = Math.floor(cfg.index);
-        const ceilIdx = Math.ceil(cfg.index);
-        const frac = cfg.index - floorIdx;
-        const x1 = x.getPixelForValue(floorIdx);
-        const x2 = x.getPixelForValue(ceilIdx);
-        if (!Number.isFinite(x1)) return;
-        const xPos = Number.isFinite(x2) ? x1 + (x2 - x1) * frac : x1;
-        if (xPos < chartArea.left || xPos > chartArea.right) return;
-
-        ctx.save();
-        // Dashed vertical line
-        ctx.beginPath();
-        ctx.setLineDash([4, 4]);
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = cfg.isLight ? 'rgba(234, 88, 12, 0.55)' : 'rgba(251, 146, 60, 0.65)';
-        ctx.moveTo(xPos, chartArea.top + 20);
-        ctx.lineTo(xPos, chartArea.bottom);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Top pill badge
-        if (cfg.label) {
-            ctx.font = '600 10px system-ui, -apple-system, sans-serif';
-            const textW = ctx.measureText(cfg.label).width;
-            const padX = 7;
-            const pillW = textW + padX * 2;
-            const pillH = 18;
-            const pillX = Math.max(chartArea.left + 2, Math.min(chartArea.right - pillW - 2, xPos - pillW / 2));
-            const pillY = chartArea.top + 1;
-            const r = 6;
-
-            ctx.beginPath();
-            ctx.roundRect(pillX, pillY, pillW, pillH, r);
-            ctx.fillStyle = cfg.isLight ? 'rgba(255, 247, 237, 0.95)' : 'rgba(124, 45, 18, 0.75)';
-            ctx.fill();
-            ctx.lineWidth = 1;
-            ctx.strokeStyle = cfg.isLight ? 'rgba(234, 88, 12, 0.4)' : 'rgba(251, 146, 60, 0.55)';
-            ctx.stroke();
-
-            ctx.fillStyle = cfg.isLight ? '#c2410c' : '#fdba74';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(cfg.label, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
-        }
-        ctx.restore();
-    }
-};
 
 export const ResultsDashboard = React.memo(function ResultsDashboard({ results: rawResults, inputs, setInputs, t, language, calculationMode, aiResults, simulationResults, aiLoading, aiError, profiles, selectedProfileIds, setSelectedProfileIds, profileResults, showInterestSensitivity, setShowInterestSensitivity, showIncomeSensitivity, setShowIncomeSensitivity, showAgeSensitivity, setShowAgeSensitivity, aiProvider, aiModel, apiKeyOverride, aiInsightsData, setAiInsightsData, fiscalParameters, fiscalParametersUpdatedAt, familyStatus, onUpdateFiscalData, saveGlobalPension, geminiApiKey, onFullWidthChange, activeProfileId, onOpenActualsCheckIn, onOpenProfileHistory, onOpenLifeEvents }) {
     // ALL HOOKS MUST BE AT THE TOP - React rules of hooks
@@ -284,51 +198,6 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
     const wantsSimulation = calculationMode === 'simulations' || isDynamicInMathMode;
     const isSimMode = wantsSimulation && Boolean(simulationResults);
 
-    // Toggle function that maintains order AND syncs selectedProfileIds for profiles
-    const toggleSelection = (type) => {
-        const isProfileType = type.startsWith('profile_');
-        const profileId = isProfileType ? type.replace('profile_', '') : null;
-        const isCurrentlySelected = isProfileType
-            ? selectedProfileIds.includes(profileId)
-            : orderedSelections.includes(type);
-
-        // Update orderedSelections
-        if (isCurrentlySelected) {
-            setOrderedSelections(prev => prev.filter(t => t !== type));
-        } else {
-            setOrderedSelections(prev => [...prev, type]);
-        }
-
-        // Sync selectedProfileIds for profiles (outside the setState callback)
-        if (isProfileType) {
-            if (isCurrentlySelected) {
-                setSelectedProfileIds(ids => ids.filter(id => id !== profileId));
-            } else {
-                setSelectedProfileIds(ids => (ids.includes(profileId) ? ids : [...ids, profileId]));
-            }
-        }
-    };
-
-    // Check if a type is selected
-    const isSelected = (type) => orderedSelections.includes(type);
-
-    // Drag a comparison column header onto another to reorder the columns
-    const [draggedColumn, setDraggedColumn] = useState(null);
-    const [dragOverColumn, setDragOverColumn] = useState(null);
-    const columnToken = (col) => (col.type === 'profile' ? `profile_${col.id}` : col.type);
-    const moveColumn = (fromToken, toToken) => {
-        if (!fromToken || !toToken || fromToken === toToken) return;
-        setOrderedSelections(prev => {
-            const from = prev.indexOf(fromToken);
-            const to = prev.indexOf(toToken);
-            if (from === -1 || to === -1) return prev;
-            const next = [...prev];
-            next.splice(from, 1);
-            next.splice(to, 0, fromToken);
-            return next;
-        });
-    };
-
     // Get ordered columns for display (combines basic selections and profile selections)
     const orderedColumns = useMemo(() => {
         try {
@@ -366,31 +235,6 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
             return [];
         }
     }, [orderedSelections, results, simulationResults, aiResults, profileResults, profiles, t]);
-
-    // Sensitivity toggle handlers (for compare mode)
-    const handleInterestToggle = (checked) => {
-        setShowInterestSensitivity(checked);
-        if (checked) {
-            setShowIncomeSensitivity(false);
-            setShowAgeSensitivity(false);
-        }
-    };
-
-    const handleIncomeToggle = (checked) => {
-        setShowIncomeSensitivity(checked);
-        if (checked) {
-            setShowInterestSensitivity(false);
-            setShowAgeSensitivity(false);
-        }
-    };
-
-    const handleAgeToggle = (checked) => {
-        setShowAgeSensitivity(checked);
-        if (checked) {
-            setShowInterestSensitivity(false);
-            setShowIncomeSensitivity(false);
-        }
-    };
 
     // When a target end balance is set, the main projection uses the goal-seek resolved
     // withdrawal (FIXED strategy). Side analyses must start from the same base.
@@ -480,8 +324,6 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
     // In compare mode, we stick with 'results' (Math) as the primary active set for the summary cards (if shown) 
     // or just use all 3 for the table/chart.
 
-    const fanAvailable = !isCompareMode && isSimMode && activeResults?.isMonteCarlo && activeResults.balanceFan?.length > 1;
-    const showFan = fanAvailable && fanSelected && !showStrategyComparison;
     // IMPORTANT: All hooks must be called BEFORE any early returns!
     // Memoized currency formatter for performance
     const currencyFormatter = useMemo(() => {
@@ -497,211 +339,6 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
         return currencyFormatter.format(value);
     }, [currencyFormatter]);
 
-    const actualsChartSeries = useMemo(() => {
-        const hist = activeResults?.history;
-        const { entries: profileHistoryEntries, fetchedAt: nowTs } = profileHistoryState;
-        if (!Array.isArray(hist) || hist.length === 0 || !Array.isArray(profileHistoryEntries) || profileHistoryEntries.length === 0) {
-            return { data: null, count: 0 };
-        }
-        const curAge = parseFloat(inputs?.currentAge);
-        const MS_PER_YEAR = 365.25 * 24 * 60 * 60 * 1000;
-        const asc = [...profileHistoryEntries]
-            .filter((e) => e && Number.isFinite(parseFloat(e.data?.currentSavings)))
-            .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-
-        const series = new Array(hist.length).fill(null);
-        let count = 0;
-        for (const entry of asc) {
-            const bal = Math.round(parseFloat(entry.data.currentSavings));
-            const storedAge = parseFloat(entry.data.currentAge);
-            const snapAge = Number.isFinite(storedAge)
-                ? storedAge
-                : (Number.isFinite(curAge) && entry.createdAt && nowTs
-                    ? curAge - Math.max(0, (nowTs - entry.createdAt) / MS_PER_YEAR)
-                    : NaN);
-            if (!Number.isFinite(snapAge)) continue;
-
-            let bestIdx = -1;
-            let bestDiff = Infinity;
-            for (let i = 0; i < hist.length; i++) {
-                const diff = Math.abs((hist[i].age ?? 0) - snapAge);
-                if (diff < bestDiff) {
-                    bestDiff = diff;
-                    bestIdx = i;
-                }
-            }
-            if (bestIdx !== -1 && bestDiff <= 0.75) {
-                if (series[bestIdx] === null) count += 1;
-                series[bestIdx] = bal;
-            }
-        }
-        return count > 0 ? { data: series, count } : { data: null, count: 0 };
-    }, [activeResults?.history, profileHistoryState, inputs?.currentAge]);
-
-    const actualTrendMeta = useMemo(() => {
-        const { entries, fetchedAt } = profileHistoryState;
-        if (!Array.isArray(entries) || entries.length < 2) return null;
-        const summary = summarizePlanVsActual(entries, inputs, fetchedAt || undefined);
-        if (!summary?.hasData || summary.annualizedActualPct == null || !(summary.monthsTracked >= 1)) return null;
-        const rawRate = summary.annualizedActualPct;
-        const clampedRate = Math.round(Math.max(0, Math.min(12, rawRate)) * 10) / 10;
-        return {
-            rawRate,
-            clampedRate,
-            wasClamped: Math.abs(rawRate - clampedRate) >= 0.05,
-            monthsTracked: summary.monthsTracked,
-            shortWindow: summary.monthsTracked < 6,
-        };
-    }, [profileHistoryState, inputs]);
-
-    const actualTrendProjection = useMemo(() => {
-        if (!showActualTrend || !actualTrendMeta || !analysisInputs || isCompareMode) return null;
-        try {
-            const trendInputs = {
-                ...analysisInputs,
-                variableRatesEnabled: false,
-                scenarioEnabled: false,
-                annualReturnRate: actualTrendMeta.clampedRate,
-                ...(analysisInputs.enableBuckets ? { bucketSurplusRate: actualTrendMeta.clampedRate } : {}),
-            };
-            const raw = calculateRetirementProjection(trendInputs);
-            return purchasingPowerView ? toPurchasingPower(raw, trendInputs) : raw;
-        } catch {
-            return null;
-        }
-    }, [showActualTrend, actualTrendMeta, analysisInputs, isCompareMode, purchasingPowerView]);
-
-    // Memoized Chart Data for performance
-    const chartData = useMemo(() => {
-        try {
-            return {
-                labels: activeResults?.history?.map(h => `${language === 'he' ? 'גיל' : 'Age'} ${Math.floor(h.age)}`) || [],
-                datasets: [
-                    // In compare mode, use orderedColumns for datasets
-                    ...(isCompareMode ? orderedColumns.map((col, i) => ({
-                        label: col.name,
-                        data: col.data?.history?.map(h => h.balance) || [],
-                        borderColor: col.color,
-                        borderWidth: i === 0 ? 2.5 : 2,
-                        borderDash: col.type !== 'math' ? [2, 2] : undefined,
-                        backgroundColor: i === 0 ? makeAreaGradient('rgba(96, 165, 250, 0.25)', 'rgba(96, 165, 250, 0.0)') : 'transparent',
-                        fill: i === 0,
-                        tension: 0.4,
-                        pointRadius: 0,
-                        pointHoverRadius: 5,
-                        pointHoverBackgroundColor: isLight ? '#ffffff' : '#0f172a',
-                        pointHoverBorderWidth: 2.5,
-                        pointHoverBorderColor: col.color,
-                        pointHitRadius: 10,
-                        clip: 10,
-                    })) : [{
-                        // Non-compare mode: single line
-                        label: t('wealthProjection'),
-                        data: activeResults?.history?.map(h => h.balance) || [],
-                        borderColor: isAiMode ? '#a78bfa' : (isSimMode ? '#f472b6' : '#60a5fa'),
-                        borderWidth: 2.5,
-                        backgroundColor: isAiMode
-                            ? makeAreaGradient('rgba(167, 139, 250, 0.28)', 'rgba(167, 139, 250, 0.0)')
-                            : (isSimMode
-                                ? makeAreaGradient('rgba(244, 114, 182, 0.28)', 'rgba(244, 114, 182, 0.0)')
-                                : makeAreaGradient('rgba(96, 165, 250, 0.28)', 'rgba(96, 165, 250, 0.0)')),
-                        fill: true,
-                        tension: 0.4,
-                        pointRadius: 0,
-                        pointHoverRadius: 5,
-                        pointHoverBackgroundColor: isLight ? '#ffffff' : '#0f172a',
-                        pointHoverBorderWidth: 2.5,
-                        pointHoverBorderColor: isLight
-                            ? (isAiMode ? '#7c3aed' : (isSimMode ? '#db2777' : '#2563eb'))
-                            : (isAiMode ? '#c4b5fd' : (isSimMode ? '#f9a8d4' : '#93c5fd')),
-                        pointHitRadius: 10,
-                        clip: 10,
-                    }]),
-
-                    // Sensitivity Datasets
-                    ...(sensitivityResults?.minus?.history && sensitivityResults?.plus?.history ? [
-                        {
-                            label: `${sensitivityResults.baseName} (${sensitivityResults.minusLabel})`,
-                            data: sensitivityResults.minus.history.map(h => h.balance),
-                            borderColor: sensitivityResults.color,
-                            borderDash: [5, 5],
-                            backgroundColor: 'transparent',
-                            fill: false,
-                            tension: 0.4,
-                            pointRadius: 0,
-                            pointHitRadius: 10,
-                            borderWidth: 1
-                        },
-                        {
-                            label: `${sensitivityResults.baseName} (${sensitivityResults.plusLabel})`,
-                            data: sensitivityResults.plus.history.map(h => h.balance),
-                            borderColor: sensitivityResults.color,
-                            borderDash: [10, 5],
-                            backgroundColor: 'transparent',
-                            fill: false,
-                            tension: 0.4,
-                            pointRadius: 0,
-                            pointHitRadius: 10,
-                            borderWidth: 1
-                        }
-                    ] : []),
-
-                    {
-                        label: t('accumulatedWithdrawals'),
-                        data: activeResults?.history?.map(h => h.accumulatedWithdrawals) || [],
-                        borderColor: '#facc15',
-                        borderWidth: 2,
-                        backgroundColor: makeAreaGradient('rgba(250, 204, 21, 0.18)', 'rgba(250, 204, 21, 0.0)'),
-                        fill: true,
-                        tension: 0.4,
-                        pointRadius: 0,
-                        pointHoverRadius: 5,
-                        pointHoverBackgroundColor: isLight ? '#ffffff' : '#0f172a',
-                        pointHoverBorderWidth: 2.5,
-                        pointHoverBorderColor: isLight ? '#d97706' : '#fb923c',
-                        pointHitRadius: 10,
-                        clip: 10,
-                    },
-                    ...(!isCompareMode && actualTrendProjection?.history ? [{
-                        label: language === 'he'
-                            ? `מגמה בפועל (${actualTrendMeta?.clampedRate}%/שנה)`
-                            : `Actual trend (${actualTrendMeta?.clampedRate}%/yr)`,
-                        data: actualTrendProjection.history.map((h) => h.balance),
-                        borderColor: '#10b981',
-                        backgroundColor: 'transparent',
-                        borderWidth: 2,
-                        borderDash: [6, 4],
-                        fill: false,
-                        tension: 0.4,
-                        pointRadius: 0,
-                        pointHoverRadius: 5,
-                        pointHitRadius: 10,
-                        clip: 10,
-                    }] : []),
-                    ...(!isCompareMode && actualsChartSeries.data ? [{
-                        label: language === 'he' ? 'בפועל (תיעוד)' : 'Actual (Check-ins)',
-                        data: actualsChartSeries.data,
-                        borderColor: '#10b981',
-                        backgroundColor: '#10b981',
-                        borderWidth: 2,
-                        borderDash: [3, 3],
-                        fill: false,
-                        spanGaps: true,
-                        pointRadius: 5,
-                        pointHoverRadius: 7,
-                        pointStyle: 'rectRot',
-                        pointBorderColor: isLight ? '#ffffff' : '#0f172a',
-                        pointBorderWidth: 1.5,
-                        pointHitRadius: 12,
-                    }] : [])
-                ]
-            };
-        } catch {
-            // Silently handle expected errors during profile loading
-            return { labels: [], datasets: [] };
-        }
-    }, [activeResults?.history, isCompareMode, isAiMode, isSimMode, orderedColumns, sensitivityResults, actualsChartSeries.data, actualTrendProjection?.history, actualTrendMeta?.clampedRate, t, isLight, language]);
-
     const STRATEGY_LINES = useMemo(() => [
         { key: WITHDRAWAL_STRATEGIES.FIXED,         label: language === 'he' ? 'לפי היעד'    : 'Target',         color: '#60a5fa' },
         { key: WITHDRAWAL_STRATEGIES.FOUR_PERCENT,  label: language === 'he' ? 'כלל 4%'      : '4% Rule',       color: '#34d399' },
@@ -713,53 +350,6 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
         { key: WITHDRAWAL_STRATEGIES.CAPE,          label: 'CAPE',                                              color: '#f87171' },
     ], [language]);
 
-    const deferredStrategyInputs = useDeferredValue(showStrategyComparison ? analysisInputs : null);
-    const strategyComparisonData = useMemo(() => {
-        if (!deferredStrategyInputs) return null;
-        const series = STRATEGY_LINES.map(({ key, label, color }) => {
-            try {
-                const res = calculateRetirementProjection({ ...deferredStrategyInputs, withdrawalStrategy: key }, null, { skipRequiredCapitalSearch: true });
-                return { label, color, history: res.history };
-            } catch { return null; }
-        }).filter(Boolean);
-        return strategyChart(series, language);
-    }, [deferredStrategyInputs, STRATEGY_LINES, language]);
-
-    // Growth split (deposits / interest / life events) from the engine's own month-by-month accumulation
-    const accumulationSummary = useMemo(
-        () => (activeResults ? summarizeAccumulation(activeResults, inputs) : null),
-        [activeResults, inputs]
-    );
-
-    // CoastFIRE: today's amount that grows (no further deposits) to the required capital,
-    // over the same months and per-year rates the projection uses.
-    const coastFireNumber = useMemo(() => {
-        const target = activeResults?.requiredCapitalAtRetirement;
-        if (!target || !accumulationSummary || accumulationSummary.months <= 0) return null;
-        if (!(accumulationSummary.growthFactor > 0)) return null;
-        return target / accumulationSummary.growthFactor;
-    }, [activeResults?.requiredCapitalAtRetirement, accumulationSummary]);
-
-    const fiAgeInfo = useMemo(() => {
-        const target = activeResults?.requiredCapitalAtRetirement;
-        const hist = activeResults?.history;
-        if (!target || target <= 0 || !Array.isArray(hist) || hist.length === 0) return null;
-        const curAge = parseFloat(inputs?.currentAge) || 0;
-        const curSav = parseFloat(inputs?.currentSavings) || 0;
-        if (curSav >= target) return { reached: true, already: true, age: curAge };
-
-        const accumPts = hist.filter((h) => h.phase === 'accumulation');
-        for (let i = 1; i < accumPts.length; i++) {
-            const prev = accumPts[i - 1];
-            const curr = accumPts[i];
-            if (prev.balance < target && curr.balance >= target) {
-                const span = curr.balance - prev.balance;
-                const frac = span > 0 ? (target - prev.balance) / span : 0;
-                return { reached: true, already: false, age: prev.age + frac * (curr.age - prev.age) };
-            }
-        }
-        return { reached: false };
-    }, [activeResults?.requiredCapitalAtRetirement, activeResults?.history, inputs?.currentAge, inputs?.currentSavings]);
     // In comparison mode, use the first selected profile/scenario. Fallback to current inputs.
     const sensitivityInputs = useMemo(() => {
         if (!isCompareMode) return inputs;
@@ -792,174 +382,6 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
         return t('currentInputs') || 'Current Inputs';
     }, [isCompareMode, orderedColumns, t]);
 
-    const retirementMarkerIndex = useMemo(() => {
-        const hist = activeResults?.history;
-        const retAge = parseFloat(inputs?.retirementStartAge);
-        if (!Array.isArray(hist) || hist.length < 2 || !Number.isFinite(retAge)) return null;
-        if (retAge <= hist[0].age || retAge >= hist[hist.length - 1].age) return null;
-        for (let i = 0; i < hist.length - 1; i++) {
-            const a0 = hist[i].age;
-            const a1 = hist[i + 1].age;
-            if (retAge >= a0 && retAge <= a1) {
-                return a1 === a0 ? i : i + (retAge - a0) / (a1 - a0);
-            }
-        }
-        return null;
-    }, [activeResults?.history, inputs?.retirementStartAge]);
-
-    const options = useMemo(() => ({
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-            legend: {
-                display: false
-            },
-            datalabels: {
-                display: false
-            },
-            retirementMarker: {
-                index: showStrategyComparison ? null : retirementMarkerIndex,
-                label: inputs?.retirementStartAge != null
-                    ? (language === 'he' ? `פרישה · ${inputs.retirementStartAge}` : `Retire · ${inputs.retirementStartAge}`)
-                    : '',
-                isLight
-            },
-            tooltip: {
-                mode: 'index',
-                intersect: false,
-                rtl: language === 'he',
-                textDirection: language === 'he' ? 'rtl' : 'ltr',
-                backgroundColor: isLight ? 'rgba(255, 255, 255, 0.96)' : 'rgba(15, 23, 42, 0.94)',
-                titleColor: isLight ? '#0f172a' : '#f8fafc',
-                bodyColor: isLight ? '#334155' : '#cbd5e1',
-                borderColor: isLight ? 'rgba(148, 163, 184, 0.45)' : 'rgba(255, 255, 255, 0.16)',
-                borderWidth: 1,
-                cornerRadius: 10,
-                padding: 10,
-                boxPadding: 5,
-                usePointStyle: true,
-                titleFont: { size: 12, weight: '700' },
-                bodyFont: { size: 11, weight: '500' },
-                callbacks: {
-                    label: (context) => {
-                        let label = context.dataset.label || '';
-                        if (label) {
-                            label += ': ';
-                        }
-                        if (context.parsed.y !== null) {
-                            label += formatCurrency(context.parsed.y);
-                        }
-                        return label;
-                    },
-                    afterBody: (items) => {
-                        if (showStrategyComparison || !items?.length) return '';
-                        const idx = items[0].dataIndex;
-                        const hist = activeResults?.history;
-                        const entry = Array.isArray(hist) ? hist[idx] : null;
-                        if (!entry || entry.phase !== 'decumulation') return '';
-                        const yearlyGross = entry.yearlyGrossWithdrawal ?? entry.withdrawal ?? 0;
-                        const startOfYearBal = (idx > 0 ? hist[idx - 1]?.balance : null) ?? activeResults?.balanceAtRetirement ?? 0;
-                        if (yearlyGross <= 0 || startOfYearBal <= 0) return '';
-                        const yearRatePct = (yearlyGross / startOfYearBal) * 100;
-                        return language === 'he'
-                            ? `שיעור משיכה שנתי: ${yearRatePct.toFixed(2)}%`
-                            : `Annual withdrawal rate: ${yearRatePct.toFixed(2)}%`;
-                    }
-                }
-            }
-        },
-        scales: {
-            x: {
-                grid: { display: false },
-                ticks: { color: isLight ? '#475569' : '#9ca3af', maxTicksLimit: 8 }
-            },
-            y: {
-                grid: { color: isLight ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.1)' },
-                ticks: {
-                    color: isLight ? '#475569' : '#9ca3af',
-                    callback: (val) => {
-                        const abs = Math.abs(val);
-                        const sign = val < 0 ? '-' : '';
-                        if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(abs % 1_000_000 === 0 ? 0 : 1)}M`;
-                        if (abs >= 1_000) return `${sign}${Math.round(abs / 1_000)}K`;
-                        return `${sign}${Math.round(abs)}`;
-                    }
-                }
-            }
-        },
-        interaction: {
-            mode: 'nearest',
-            axis: 'x',
-            intersect: false
-        }
-    }), [formatCurrency, isLight, language, retirementMarkerIndex, showStrategyComparison, inputs?.retirementStartAge, activeResults?.history, activeResults?.balanceAtRetirement]);
-
-    // Break-even fixes when the plan depletes / ends at 0:
-    // 1) Minimum monthly contribution to end with a positive balance
-    // 2) Maximum sustainable monthly withdrawal to end with a positive balance
-    const breakEvenFix = useMemo(() => {
-        if (!activeResults || isCompareMode) return null;
-        const depleted = !isPlanFunded(activeResults) || (activeResults.balanceAtEnd ?? 0) <= 0;
-        if (!depleted || !inputs) return null;
-
-        const isBalanced = (modInputs) => {
-            try {
-                const res = calculateRetirementProjection(modInputs);
-                return Boolean(res && !res.ranOutAtAge && (res.balanceAtEnd ?? 0) > 0);
-            } catch {
-                return false;
-            }
-        };
-
-        const currentAge = parseFloat(inputs.currentAge) || 0;
-        const retStartAge = parseFloat(inputs.retirementStartAge) || 0;
-        const currentContrib = Math.max(0, parseFloat(inputs.monthlyContribution) || 0);
-        const currentDesired = Math.max(0, parseFloat(inputs.monthlyNetIncomeDesired) || 0);
-
-        let minContribution = null;
-        if (retStartAge > currentAge + 0.05) {
-            let lo = currentContrib;
-            let hi = Math.max(currentContrib * 2, 10000);
-            while (!isBalanced({ ...inputs, monthlyContribution: hi }) && hi < 500000) {
-                hi *= 2;
-            }
-            if (isBalanced({ ...inputs, monthlyContribution: hi })) {
-                for (let i = 0; i < 16; i++) {
-                    const mid = (lo + hi) / 2;
-                    if (isBalanced({ ...inputs, monthlyContribution: mid })) hi = mid;
-                    else lo = mid;
-                }
-                minContribution = Math.ceil(hi / 50) * 50;
-            }
-        }
-
-        let balancedWithdrawal = null;
-        if (currentDesired > 0) {
-            const testWithdraw = (m) => isBalanced({
-                ...applyChartScenarioInput(inputs, 'monthlyNetIncomeDesired', m),
-                withdrawalStrategy: 'fixed',
-            });
-            if (testWithdraw(1)) {
-                let lo = 1;
-                let hi = currentDesired;
-                for (let i = 0; i < 16; i++) {
-                    const mid = (lo + hi) / 2;
-                    if (testWithdraw(mid)) lo = mid;
-                    else hi = mid;
-                }
-                balancedWithdrawal = Math.floor(lo / 50) * 50;
-            }
-        }
-
-        if (minContribution === null && balancedWithdrawal === null) return null;
-        return {
-            minContribution,
-            contribDelta: minContribution !== null ? Math.max(0, minContribution - currentContrib) : null,
-            balancedWithdrawal,
-            withdrawalDelta: balancedWithdrawal !== null ? Math.max(0, currentDesired - balancedWithdrawal) : null,
-        };
-    }, [activeResults, isCompareMode, inputs]);
-
     // NOW we can have early returns (after all hooks are called)
     // Loading State
     if (showAiLoadingSpinner) {
@@ -983,38 +405,13 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
 
     if (!activeResults) return null;
 
-    const {
-        history,
-        balanceAtRetirement,
-        balanceAtEnd,
-        ranOutAtAge,
-        requiredCapitalAtRetirement,
-        requiredCapitalForPerpetuity,
-        surplus,
-        pvOfDeficit,
-        initialGrossWithdrawal,
-        initialNetWithdrawal,
-        averageGrossWithdrawal,
-        averageNetWithdrawal,
-        simulationRange, // Only present in Monte Carlo
-    } = activeResults;
-
-    const grossMonthlyWithdrawal = averageGrossWithdrawal ?? initialGrossWithdrawal ?? 0;
+    const { history } = activeResults;
     const explain = metric => <Assumptions inputs={inputs} result={activeResults} language={language}
         light={isLight} ai={isAiMode && !!aiResults} today={purchasingPowerView && activeResults === results}
         metric={metric} name={metric === 'funding' ? (language === 'he' ? 'כיסוי המשיכות' : 'Funding') : t(metric)}
         fiscalUpdatedAt={fiscalParametersUpdatedAt} />;
-    const planFunded = isPlanFunded(activeResults);
-    const zeroTarget = activeResults.withdrawalAtZero;
-    const withdrawalTarget = zeroTarget?.averageNetWithdrawal;
-    const withdrawalTargetHint = zeroTarget
-        ? (language === 'he'
-            ? `משיכה חודשית ממוצעת מהחיסכון לפי יעד אפס. יתרה צפויה בסוף התקופה: ${formatCurrency(zeroTarget.balanceAtEnd)}`
-            : `Average monthly portfolio withdrawal for a zero target. Projected end balance: ${formatCurrency(zeroTarget.balanceAtEnd)}`)
-        : (language === 'he' ? 'אין יעד חודשי שמאזן את התוכנית בהגדרות הנוכחיות' : 'No monthly target balances the plan with the current settings');
 
     const startYear = getProjectedYear(inputs.retirementStartAge, inputs.currentAge, inputs.birthdate, inputs.manualAge);
-    const endYear = getProjectedYear(inputs.retirementEndAge, inputs.currentAge, inputs.birthdate, inputs.manualAge);
 
     return (
         <div className="space-y-3 flex flex-col lg:flex-1 lg:min-h-0">
@@ -1177,797 +574,66 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                 <div className="space-y-3">
                     {/* Funding and income coverage */}
                     {!isCompareMode && (
-                        <div className={`mx-1 md:mx-0 px-3 md:px-4 py-3 rounded-xl border shadow-lg min-h-[72px] flex items-center ${planFunded ? 'bg-green-500/20 border-green-500/50' : 'bg-red-500/20 border-red-500/50'}`}>
-                            <div className="flex justify-between items-center w-full gap-4">
-                                <div className="flex flex-col gap-1">
-                                    <div className="flex items-center gap-2">
-                                        <span className={`text-sm md:text-lg font-bold ${planFunded ? (isLight ? 'text-green-700' : 'text-green-200') : (isLight ? 'text-red-700' : 'text-red-200')}`}>
-                                            {planFunded
-                                                ? (language === 'he' ? '✓ המשיכות לפי האסטרטגיה מכוסות' : '✓ Strategy withdrawals are funded')
-                                                : `⚠️ ${t('warningFundingShortfall')}${ranOutAtAge == null ? '' : ` ${t('age')} ${ranOutAtAge.toFixed(1)}`}`}
-                                        </span>
-                                        {(isAiMode || isSimMode) && (
-                                            <span className={`text-[10px] px-1.5 py-0.5 rounded-full border ${isAiMode ? 'bg-purple-500/20 border-purple-500/50 text-purple-200' : 'bg-pink-500/20 border-pink-500/50 text-pink-200'}`}>
-                                                {isAiMode ? 'AI' : 'SIM'}
-                                            </span>
-                                        )}
-                                        {explain('funding')}
-                                        <ValueViewToggle inputs={inputs} language={language} isLight={isLight} />
-                                    </div>
-                                    <RetirementIncomeCoverageStatus
-                                        coverage={activeResults.retirementIncomeCoverage}
-                                        isHe={language === 'he'}
-                                        isLight={isLight}
-                                        formatCurrency={formatCurrency}
-                                    />
-                                </div>
-                                <div className={`relative px-4 py-2 rounded-lg border ${isLight ? 'bg-white/50 border-slate-200' : 'bg-black/20 border-white/10'}`}>
-                                    {parseFloat(inputs.targetEndBalance) > 0 && (
-                                        <button
-                                            onClick={() => setShowEndBalanceTargetModal(true)}
-                                            className={`absolute top-1 end-1 p-0.5 rounded transition-colors ${isLight ? 'text-slate-300 hover:text-emerald-500 hover:bg-emerald-50' : 'text-white/20 hover:text-emerald-400 hover:bg-emerald-500/15'}`}
-                                            title={language === 'he' ? 'איך להגיע ליעד' : 'How to reach the target'}
-                                        >
-                                            <TrendingUp size={12} />
-                                        </button>
-                                    )}
-                                    <div className="flex items-baseline gap-2">
-                                        {explain('balanceAtEnd')}
-                                        <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>{t('balanceAtEnd')}:</span>
-                                        <span
-                                            className={`text-2xl font-bold ${!planFunded ? (isLight ? 'text-red-600' : 'text-red-300') : purchasingPowerView ? (isLight ? 'text-amber-700' : 'text-amber-300') : (isLight ? 'text-slate-900' : 'text-white')}`}
-                                            title={purchasingPowerView ? (language === 'he' ? `בכוח קנייה של היום (אינפלציה ${inputs.inflationRate}%, הערכה). בחשבון: ${formatCurrency(rawResults?.balanceAtEnd)}` : `In today's purchasing power (${inputs.inflationRate}% inflation, estimate). In the account: ${formatCurrency(rawResults?.balanceAtEnd)}`) : undefined}
-                                        >
-                                            {formatCurrency(balanceAtEnd)}
-                                        </span>
-                                    </div>
-                                    {!simulationRange && variableRatesBounds ? (() => {
-                                        const isMarketMode = variableRatesBounds.mode === 'market';
-                                        const isBucketMode = variableRatesBounds.mode === 'bucket';
-                                        const canCycleModes = availableRangeModes.length > 1;
-                                        const dispMin = getDisplayedRangeMin(variableRatesBounds, balanceAtEnd);
-                                        const dispMax = isMarketMode
-                                            ? variableRatesBounds.maxBal
-                                            : Math.max(variableRatesBounds.maxBal, balanceAtEnd ?? variableRatesBounds.maxBal);
-                                        const avgLabel = `${(variableRatesBounds.avgRate ?? 0).toFixed(1)}%`;
-                                        const fmtYrs = (y) => (Number.isInteger(y) ? String(y) : Number(y || 0).toFixed(1));
-
-                                        const modeLabel = (m) => {
-                                            if (m === 'bucket') return language === 'he' ? 'טווח דלי בטוח (0 עד מקסימום)' : 'Safe Bucket range (0 to Max)';
-                                            if (m === 'market') return language === 'he' ? 'טווח שוק מלא (רע מול אידיאלי)' : 'Market volatility range';
-                                            return language === 'he' ? 'טווח סדר הריביות שלך' : 'Your rates order range';
-                                        };
-                                        const nextMode = canCycleModes
-                                            ? availableRangeModes[(availableRangeModes.indexOf(variableRatesBounds.mode) + 1) % availableRangeModes.length]
-                                            : null;
-
-                                        const rangeTooltip = isBucketMode
-                                            ? (() => {
-                                                const scNote = variableRatesBounds.isScenarioActive
-                                                    ? (language === 'he' ? ' (כולל תרחיש פעיל)' : ' (incl. active scenario)')
-                                                    : '';
-                                                return language === 'he'
-                                                    ? `טווח דלי בטוח (0 עד מקסימום)${scNote}\n• 0 שנים: ${formatCurrency(variableRatesBounds.zeroBal)}\n• שיא (${fmtYrs(variableRatesBounds.maxYears)} שנים): ${formatCurrency(variableRatesBounds.maxBal)}\n• מקסימום נדרש (${fmtYrs(variableRatesBounds.autoYears)} שנים): ${formatCurrency(variableRatesBounds.autoBal)}\nלחץ לפתיחת הגדרות הדלי הבטוח`
-                                                    : `Safe Bucket range (0 to Max)${scNote}\n• 0 yrs: ${formatCurrency(variableRatesBounds.zeroBal)}\n• Peak (${fmtYrs(variableRatesBounds.maxYears)} yrs): ${formatCurrency(variableRatesBounds.maxBal)}\n• Max required (${fmtYrs(variableRatesBounds.autoYears)} yrs): ${formatCurrency(variableRatesBounds.autoBal)}\nClick to open Safe Bucket settings`;
-                                            })()
-                                            : isMarketMode
-                                                ? (language === 'he'
-                                                    ? `טווח שוק בתנודתיות מלאה בממוצע ${avgLabel}: כתום = רצף שוק רע בתחילת הפרישה ותיקון בסוף, תכלת = רצף אידיאלי בתחילת הפרישה וירידות בסוף${inputs.enableBuckets ? ' (הדלי הבטוח ללא שינוי)' : ''}\nלחץ לפתיחת הגדרות הריבית המשתנה`
-                                                    : `Full market-volatility sequence range at ${avgLabel} avg: amber = bad early years + late rally, cyan = ideal early rally + late drop${inputs.enableBuckets ? ' (safe bucket unchanged)' : ''}\nClick to open Variable Rates settings`)
-                                                : (language === 'he'
-                                                    ? `טווח סדר הריביות שלך (ממוצע ${avgLabel}): אדום = הריביות הנמוכות שלך בהתחלה, ירוק = הריביות הגבוהות שלך בהתחלה\nלחץ לפתיחת הגדרות הריבית המשתנה`
-                                                    : `Your variable rates order range (${avgLabel} avg): red = your lowest rates first, green = your highest rates first\nClick to open Variable Rates settings`);
-
-                                        const toggleTooltip = canCycleModes
-                                            ? (language === 'he'
-                                                ? `מוצג: ${modeLabel(variableRatesBounds.mode)} · לחץ להחלפה ל${modeLabel(nextMode)}`
-                                                : `Showing: ${modeLabel(variableRatesBounds.mode)} · Click to switch to ${modeLabel(nextMode)}`)
-                                            : (language === 'he' ? `טווח שוק מלא בממוצע ${avgLabel} (מצב רע מול אידיאלי)` : `Full market volatility range at ${avgLabel} avg`);
-
-                                        const minColorCls = isBucketMode
-                                            ? (isLight ? 'text-slate-600' : 'text-slate-300')
-                                            : isMarketMode
-                                                ? (isLight ? 'text-amber-600' : 'text-amber-400')
-                                                : (isLight ? 'text-red-600' : 'text-red-400');
-                                        const maxColorCls = isBucketMode
-                                            ? (isLight ? 'text-emerald-600 font-semibold' : 'text-emerald-400 font-semibold')
-                                            : isMarketMode
-                                                ? (isLight ? 'text-cyan-600' : 'text-cyan-400')
-                                                : (isLight ? 'text-emerald-600' : 'text-green-400');
-                                        const toggleBtnCls = isBucketMode
-                                            ? (isLight ? 'text-emerald-600 hover:bg-emerald-100' : 'text-emerald-400 hover:bg-emerald-500/20')
-                                            : isMarketMode
-                                                ? (isLight ? 'text-cyan-600 hover:bg-cyan-100' : 'text-cyan-400 hover:bg-cyan-500/20')
-                                                : (isLight ? 'text-slate-500 hover:bg-slate-200' : 'text-gray-400 hover:bg-white/10');
-
-                                        return (
-                                            <div className="text-[10px] font-mono mt-0.5 flex items-center gap-1" dir="ltr">
-                                                {canCycleModes ? (
-                                                    <button
-                                                        type="button"
-                                                        onClick={toggleEndBalanceRangeMode}
-                                                        title={toggleTooltip}
-                                                        aria-label={toggleTooltip}
-                                                        className={`p-0.5 rounded transition-colors ${toggleBtnCls}`}
-                                                    >
-                                                        {isBucketMode ? <ShieldCheck size={11} /> : isMarketMode ? <Activity size={11} /> : <ArrowUpDown size={11} />}
-                                                    </button>
-                                                ) : (
-                                                    <span
-                                                        title={toggleTooltip}
-                                                        className={`p-0.5 ${isLight ? 'text-cyan-600/80' : 'text-cyan-400/80'}`}
-                                                    >
-                                                        <Activity size={11} />
-                                                    </span>
-                                                )}
-                                                <button
-                                                    type="button"
-                                                    onClick={() => window.dispatchEvent(new CustomEvent(isBucketMode ? 'rc-open-safe-bucket-modal' : 'rc-open-variable-rates-modal'))}
-                                                    title={rangeTooltip}
-                                                    className="inline-flex items-center gap-1 cursor-pointer hover:underline"
-                                                >
-                                                    <bdi className={minColorCls}>{formatCurrency(dispMin)}</bdi>
-                                                    <span className="opacity-40">–</span>
-                                                    <bdi className={maxColorCls}>{formatCurrency(dispMax)}</bdi>
-                                                </button>
-                                            </div>
-                                        );
-                                    })() : (
-                                        <div className={`text-[10px] text-gray-400 mt-0.5 ${!simulationRange ? 'invisible' : ''}`}>
-                                            {simulationRange
-                                                ? `${t('range')}: ${formatCurrency(simulationRange.p25Balance)} - ${formatCurrency(simulationRange.p75Balance)}`
-                                                : '\u00A0'
-                                            }
-                                            {activeResults.simulationFundingRatePct != null && (
-                                                <div className={isLight ? 'text-slate-600' : 'text-slate-300'}>
-                                                    {language === 'he' ? 'מימון משיכות' : 'Withdrawals funded'} <bdi>{activeResults.simulationFundingRatePct}%</bdi>
-                                                    {activeResults.simulationIncomeTargetCoverageRatePct != null && (
-                                                        <> · {language === 'he' ? 'כיסוי יעד הכנסה' : 'Income target covered'} <bdi>{activeResults.simulationIncomeTargetCoverageRatePct}%</bdi></>
-                                                    )}
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
+                        <FundingSummary
+                            activeResults={activeResults} isLight={isLight} language={language} t={t}
+                            isAiMode={isAiMode} isSimMode={isSimMode} explain={explain} inputs={inputs}
+                            formatCurrency={formatCurrency}
+                            setShowEndBalanceTargetModal={setShowEndBalanceTargetModal}
+                            purchasingPowerView={purchasingPowerView} rawResults={rawResults}
+                            variableRatesBounds={variableRatesBounds} availableRangeModes={availableRangeModes}
+                            toggleEndBalanceRangeMode={toggleEndBalanceRangeMode}
+                        />
                     )}
 
                     {/* Comparison View or Standard Summary Cards */}
                     {isCompareMode ? (
-                        <div className={orderedColumns.length > 1 ? "overflow-x-auto" : "overflow-x-hidden"}>
-                            <div className={`mb-2 p-3 rounded-xl border ${isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-white/5 border-white/10'}`}>
-                                <div className="flex flex-col gap-3">
-                                    {/* Controls Column */}
-                                    <div className="flex flex-col gap-2 w-full">
-                                        {/* Basic Scenarios */}
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <span className={`${isLight ? 'text-slate-500' : 'text-gray-400'} text-xs font-medium uppercase tracking-wider whitespace-nowrap`}>{t('basicScenarios')}</span>
-
-                                            <button
-                                                onClick={() => toggleSelection('math')}
-                                                className={`px-2 py-1.5 rounded-lg text-xs transition-colors border ${isSelected('math')
-                                                    ? 'bg-blue-600 border-blue-500 text-white'
-                                                    : (isLight ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' : 'bg-white/5 border-white/20 text-gray-300 hover:bg-white/10')
-                                                    }`}
-                                            >
-                                                {t('mathematical')}
-                                            </button>
-                                            <button
-                                                onClick={() => toggleSelection('sim')}
-                                                className={`px-2 py-1.5 rounded-lg text-xs transition-colors border ${isSelected('sim')
-                                                    ? 'bg-pink-600 border-pink-500 text-white'
-                                                    : (isLight ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' : 'bg-white/5 border-white/20 text-gray-300 hover:bg-white/10')
-                                                    }`}
-                                            >
-                                                {t('simulations')}
-                                            </button>
-                                            <button
-                                                onClick={() => toggleSelection('ai')}
-                                                disabled={!aiResults}
-                                                className={`px-2 py-1.5 rounded-lg text-xs transition-colors border ${isSelected('ai')
-                                                    ? 'bg-purple-600 border-purple-500 text-white'
-                                                    : (isLight ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' : 'bg-white/5 border-white/20 text-gray-300 hover:bg-white/10')
-                                                    } ${!aiResults ? 'opacity-40 cursor-not-allowed' : ''}`}
-                                            >
-                                                {t('aiMode')}
-                                            </button>
-
-                                            {/* Sensitivity Icons - Pushed to the end (Left in RTL) */}
-                                            <div className="flex gap-1 ms-auto">
-                                                <SensitivityRangeButton
-                                                    onClick={() => setShowSensitivityModal(true)}
-                                                    t={t}
-                                                />
-                                                <SensitivityHeatmapButton
-                                                    onClick={() => setShowHeatmapModal(true)}
-                                                    t={t}
-                                                />
-                                                <InflationButton
-                                                    onClick={() => setShowInflationModal(true)}
-                                                    t={t}
-                                                />
-                                                <PensionIncomeButton
-                                                    onClick={() => setShowPensionModal(true)}
-                                                    t={t}
-                                                />
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setShowAgeHorizonModal(true)}
-                                                    title={language === 'he' ? 'יתרה והכנסה בכל גיל (עד 100)' : 'Balance & income by age (to 100)'}
-                                                    className={`p-2 rounded-lg transition-all flex items-center gap-1.5 text-xs font-medium ${isLight
-                                                        ? 'bg-white border border-slate-200 text-slate-700 hover:bg-cyan-50 hover:border-cyan-300 hover:text-cyan-700 shadow-sm'
-                                                        : 'bg-cyan-600/20 border border-cyan-500/30 text-cyan-300 hover:bg-cyan-600/40 hover:text-cyan-200'}`}
-                                                >
-                                                    <CalendarRange size={14} />
-                                                    <span className="hidden sm:inline">{language === 'he' ? 'לפי גיל' : 'By Age'}</span>
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        {/* Sensitivity Toggles - Disabled if AI is first in comparison */}
-                                        {orderedSelections[0] !== 'ai' && (
-                                            <div className="flex flex-wrap gap-x-4 gap-y-2 mt-1">
-                                                <label className="flex items-center gap-2 cursor-pointer group">
-                                                    <div className="relative">
-                                                        <input
-                                                            type="checkbox"
-                                                            className="sr-only peer"
-                                                            checked={showInterestSensitivity}
-                                                            onChange={(e) => handleInterestToggle(e.target.checked)}
-                                                        />
-                                                        <div className={`w-9 h-5 ${isLight ? 'bg-slate-200' : 'bg-white/10'} peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600`}></div>
-                                                    </div>
-                                                    <span className={`text-xs ${isLight ? 'text-slate-700 group-hover:text-slate-900' : 'text-gray-400 group-hover:text-gray-200'} transition-colors whitespace-nowrap`}>
-                                                        {t('interestSensitivity')}
-                                                    </span>
-                                                </label>
-
-                                                {/* Income Sensitivity Toggle */}
-                                                <label className="flex items-center gap-2 cursor-pointer group">
-                                                    <div className="relative">
-                                                        <input
-                                                            type="checkbox"
-                                                            className="sr-only peer"
-                                                            checked={showIncomeSensitivity}
-                                                            onChange={(e) => handleIncomeToggle(e.target.checked)}
-                                                        />
-                                                        <div className={`w-9 h-5 ${isLight ? 'bg-slate-200' : 'bg-white/10'} peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600`}></div>
-                                                    </div>
-                                                    <span className={`text-xs ${isLight ? 'text-slate-700 group-hover:text-slate-900' : 'text-gray-400 group-hover:text-gray-200'} transition-colors whitespace-nowrap`}>
-                                                        {t('incomeSensitivity')}
-                                                    </span>
-                                                </label>
-
-                                                {/* Age Sensitivity Toggle */}
-                                                <label className="flex items-center gap-2 cursor-pointer group">
-                                                    <div className="relative">
-                                                        <input
-                                                            type="checkbox"
-                                                            className="sr-only peer"
-                                                            checked={showAgeSensitivity}
-                                                            onChange={(e) => handleAgeToggle(e.target.checked)}
-                                                        />
-                                                        <div className={`w-9 h-5 ${isLight ? 'bg-slate-200' : 'bg-white/10'} peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600`}></div>
-                                                    </div>
-                                                    <span className={`text-xs ${isLight ? 'text-slate-700 group-hover:text-slate-900' : 'text-gray-400 group-hover:text-gray-200'} transition-colors whitespace-nowrap`}>
-                                                        {t('ageSensitivity')}
-                                                    </span>
-                                                </label>
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    {/* Horizontal Divider */}
-                                    <div className={`border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`} />
-
-                                    {/* Saved Profiles */}
-                                    <div className="w-full">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <span className={`${isLight ? 'text-slate-500' : 'text-gray-400'} text-xs font-medium uppercase tracking-wider`}>{t('selectProfiles')}</span>
-                                            <div className="flex flex-wrap gap-1">
-                                                {profiles && profiles.map(profile => (
-                                                    <button
-                                                        key={profile.id}
-                                                        onClick={() => toggleSelection(`profile_${profile.id}`)}
-                                                        title={profile.name}
-                                                        className={`px-2 py-1 rounded text-xs transition-colors border max-w-[150px] truncate ${isSelected(`profile_${profile.id}`)
-                                                            ? 'bg-emerald-600 border-emerald-500 text-white'
-                                                            : (isLight ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' : 'bg-white/5 border-white/20 text-gray-300 hover:bg-white/10')
-                                                            }`}
-                                                    >
-                                                        {profile.name}
-                                                    </button>
-                                                ))}
-                                                {(!profiles || profiles.length === 0) && (
-                                                    <span className={`${isLight ? 'text-slate-400' : 'text-gray-500'} text-xs italic`}>{t('noSavedProfiles')}</span>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <ProfileDifferences columns={orderedColumns} inputs={inputs} language={language} t={t} light={isLight} />
-                            <table className={`w-full border-collapse ${language === 'he' ? 'text-right' : 'text-left'}`}>
-                                <thead>
-                                    <tr>
-                                        <th className={`p-2 text-sm font-semibold border-b ${isLight ? 'text-slate-600 border-slate-200' : 'text-gray-400 border-white/10'}`}>{t('metric')}</th>
-                                        {orderedColumns.map((col, i) => (
-                                            <React.Fragment key={col.type === 'profile' ? col.id : col.type}>
-                                                {/* Sensitivity -1 (Only for first column and if canShowMinus) */}
-                                                {i === 0 && sensitivityResults && sensitivityResults.canShowMinus && sensitivityResults.minus && (
-                                                    <th className="p-2 text-sm font-semibold border-b border-white/10 bg-white/5 rounded-t-lg opacity-70" style={{ color: sensitivityResults.color }}>
-                                                        {sensitivityResults.minusLabel}
-                                                    </th>
-                                                )}
-
-                                                {/* Column Header */}
-                                                <th
-                                                    draggable={orderedColumns.length > 1}
-                                                    onDragStart={(e) => {
-                                                        e.dataTransfer.effectAllowed = 'move';
-                                                        e.dataTransfer.setData('text/plain', columnToken(col));
-                                                        setDraggedColumn(columnToken(col));
-                                                    }}
-                                                    onDragOver={(e) => {
-                                                        if (!draggedColumn) return;
-                                                        e.preventDefault();
-                                                        e.dataTransfer.dropEffect = 'move';
-                                                        if (dragOverColumn !== columnToken(col)) setDragOverColumn(columnToken(col));
-                                                    }}
-                                                    onDragLeave={() => setDragOverColumn(prev => (prev === columnToken(col) ? null : prev))}
-                                                    onDrop={(e) => {
-                                                        e.preventDefault();
-                                                        moveColumn(draggedColumn, columnToken(col));
-                                                        setDraggedColumn(null);
-                                                        setDragOverColumn(null);
-                                                    }}
-                                                    onDragEnd={() => { setDraggedColumn(null); setDragOverColumn(null); }}
-                                                    title={orderedColumns.length > 1 ? (language === 'he' ? 'גרור כדי לשנות את סדר העמודות' : 'Drag to reorder columns') : undefined}
-                                                    className={`p-2 text-sm font-semibold border-b ${isLight ? 'border-slate-200' : 'border-white/10'} ${col.bgClass} rounded-t-lg ${orderedColumns.length > 1 ? 'cursor-grab active:cursor-grabbing select-none' : ''} ${draggedColumn === columnToken(col) ? 'opacity-40' : ''} ${dragOverColumn === columnToken(col) && draggedColumn !== columnToken(col) ? (isLight ? 'ring-2 ring-inset ring-blue-400' : 'ring-2 ring-inset ring-blue-400/70') : ''}`}
-                                                    style={{ color: col.color }}
-                                                >
-                                                    <span className="inline-flex items-center gap-1">
-                                                        {orderedColumns.length > 1 && <GripVertical size={12} className="opacity-40 shrink-0" />}
-                                                        {col.name}
-                                                        <Assumptions inputs={col.profileData ?? inputs} result={col.data} language={language}
-                                                            light={isLight} name={col.name} ai={col.type === 'ai'} fiscalUpdatedAt={fiscalParametersUpdatedAt} />
-                                                    </span>
-                                                </th>
-
-                                                {/* Sensitivity +1% (Only for first column) */}
-                                                {i === 0 && sensitivityResults && (
-                                                    <th className="p-2 text-sm font-semibold border-b border-white/10 bg-white/5 rounded-t-lg opacity-70" style={{ color: sensitivityResults.color }}>
-                                                        {sensitivityResults.plusLabel}
-                                                    </th>
-                                                )}
-                                            </React.Fragment>
-                                        ))}
-                                    </tr>
-                                </thead>
-                                <tbody className={`divide-y ${isLight ? 'divide-slate-200' : 'divide-white/5'}`}>
-                                    {[
-                                        { label: t('balanceAtRetirement'), key: 'balanceAtRetirement' },
-                                        { label: t('requiredCapital'), key: 'requiredCapitalAtRetirement' },
-                                        { label: t('surplus') + '/' + t('deficit'), key: 'surplus' },
-                                        { label: t('neededToday'), key: 'pvOfDeficit', highlightColor: 'orange' },
-                                        { label: t('balanceAtEnd'), key: 'balanceAtEnd', highlightColor: 'emerald' },
-                                        { label: t('capitalPreservation'), key: 'requiredCapitalForPerpetuity', highlightColor: 'cyan' },
-                                        { label: t('neededToday'), key: 'pvOfCapitalPreservation', highlightColor: 'orange' },
-                                    ].map((row, idx) => {
-                                        const getRowStyles = (color) => {
-                                            if (color === 'orange') return { bg: isLight ? 'bg-orange-50' : 'bg-orange-500/10', text: isLight ? 'text-orange-700 font-bold' : 'text-orange-300 font-bold' };
-                                            if (color === 'emerald') return { bg: isLight ? 'bg-emerald-50' : 'bg-emerald-500/10', text: isLight ? 'text-emerald-700 font-bold' : 'text-emerald-300 font-bold' };
-                                            if (color === 'cyan') return { bg: isLight ? 'bg-cyan-50' : 'bg-cyan-500/10', text: isLight ? 'text-cyan-700 font-bold' : 'text-cyan-300 font-bold' };
-                                            // Zebra striping for light mode
-                                            const zebraBg = isLight ? (idx % 2 === 0 ? 'bg-white hover:bg-slate-50' : 'bg-slate-50 hover:bg-slate-100') : 'hover:bg-white/5';
-                                            return { bg: zebraBg, text: isLight ? 'text-slate-700' : 'text-gray-300' };
-                                        };
-                                        const styles = getRowStyles(row.highlightColor);
-                                        const valueTextClass = row.highlightColor ? styles.text : (isLight ? 'text-slate-900' : 'text-white');
-
-                                        return (
-                                            <tr key={idx} className={`transition-colors ${styles.bg}`}>
-                                                <td className={`p-2 text-sm ${styles.text}`}>{row.label}</td>
-
-                                                {orderedColumns.map((col, i) => (
-                                                    <React.Fragment key={col.type === 'profile' ? col.id : col.type}>
-                                                        {/* Sensitivity -1 (Only for first column and if canShowMinus) */}
-                                                        {i === 0 && sensitivityResults && sensitivityResults.canShowMinus && sensitivityResults.minus && (
-                                                            <td className={`p-2 text-sm font-medium ${row.key === 'surplus' ? (sensitivityResults.minus[row.key] >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-red-600' : 'text-red-400')) : valueTextClass} bg-white/5 opacity-70`} dir="ltr">
-                                                                {formatCurrency(sensitivityResults.minus[row.key])}
-                                                            </td>
-                                                        )}
-
-                                                        {/* Column Data */}
-                                                        <td className={`p-2 text-sm font-medium ${row.key === 'surplus' && col.data ? (col.data[row.key] >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-red-600' : 'text-red-400')) : valueTextClass} ${col.bgClass}`} dir="ltr">
-                                                            {col.data ? (
-                                                                formatCurrency(col.data[row.key])
-                                                            ) : (
-                                                                <span className="opacity-70">{col.pending ? '...' : '-'}</span>
-                                                            )}
-                                                        </td>
-
-                                                        {/* Sensitivity +1% (Only for first column) */}
-                                                        {i === 0 && sensitivityResults && (
-                                                            <td className={`p-2 text-sm font-medium ${row.key === 'surplus' ? (sensitivityResults.plus[row.key] >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-red-600' : 'text-red-400')) : valueTextClass} bg-white/5 opacity-70`} dir="ltr">
-                                                                {formatCurrency(sensitivityResults.plus[row.key])}
-                                                            </td>
-                                                        )}
-                                                    </React.Fragment>
-                                                ))}
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
-                        </div>
+                        <ComparisonTable
+                            selectedProfileIds={selectedProfileIds} orderedSelections={orderedSelections}
+                            setOrderedSelections={setOrderedSelections}
+                            setSelectedProfileIds={setSelectedProfileIds}
+                            setShowInterestSensitivity={setShowInterestSensitivity}
+                            setShowIncomeSensitivity={setShowIncomeSensitivity}
+                            setShowAgeSensitivity={setShowAgeSensitivity} orderedColumns={orderedColumns}
+                            isLight={isLight} t={t} aiResults={aiResults}
+                            setShowSensitivityModal={setShowSensitivityModal}
+                            setShowHeatmapModal={setShowHeatmapModal}
+                            setShowInflationModal={setShowInflationModal}
+                            setShowPensionModal={setShowPensionModal}
+                            setShowAgeHorizonModal={setShowAgeHorizonModal} language={language}
+                            showInterestSensitivity={showInterestSensitivity}
+                            showIncomeSensitivity={showIncomeSensitivity}
+                            showAgeSensitivity={showAgeSensitivity} profiles={profiles} inputs={inputs}
+                            sensitivityResults={sensitivityResults}
+                            fiscalParametersUpdatedAt={fiscalParametersUpdatedAt}
+                            formatCurrency={formatCurrency}
+                        />
                     ) : (
-                        <div
-                            className="grid grid-cols-2 lg:grid-cols-3 gap-2"
-                        >
-                            <SummaryCard
-                                label={(() => {
-                                    const yearsLeft = Math.max(0, parseFloat(inputs.retirementStartAge || 67) - parseFloat(inputs.currentAge || 30));
-                                    const formattedYears = Number.isInteger(yearsLeft) ? yearsLeft : Number(yearsLeft.toFixed(1));
-                                    return (
-                                        <span className="inline-flex items-baseline gap-1.5 max-w-full pe-5">
-                                            <span className="truncate">{t('balanceAtRetirement')}</span>
-                                            {yearsLeft > 0 && (
-                                                <span className="text-[10px] md:text-xs opacity-75 shrink-0">
-                                                    ({language === 'he'
-                                                        ? (formattedYears === 1 ? 'עוד שנה' : `עוד ${formattedYears} שנים`)
-                                                        : (formattedYears === 1 ? '1 yr' : `${formattedYears} yrs`)})
-                                                </span>
-                                            )}
-                                        </span>
-                                    );
-                                })()}
-                                value={formatCurrency(balanceAtRetirement)}
-                                subtext={t('projectedSavings')}
-                                color="text-blue-400"
-                                onInfoClick={() => setShowRetirementTargetModal(true)}
-                                extraContent={(() => {
-                                    const accumulatedFromToday = accumulationSummary?.accumulated ?? 0;
-                                    const totalContributions = accumulationSummary?.contributions ?? 0;
-                                    const interestEarned = accumulationSummary?.interest ?? 0;
-                                    const eventsNet = accumulationSummary?.events ?? 0;
-
-                                    return (
-                                        <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
-                                            <div className="flex items-center justify-between gap-1">
-                                                <div className="flex items-baseline gap-1 flex-wrap min-w-0">
-                                                    <span className={`text-xs font-medium ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`}>{t('accumulatedFromToday') || 'נצבר מהיום'}:</span>
-                                                    <span className={`text-sm font-bold ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`}>{formatCurrency(accumulatedFromToday)}</span>
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setShowAccumulationBreakdownModal(true)}
-                                                    title={language === 'he' ? 'פירוט צבירה לפי שנים' : 'Yearly accumulation breakdown'}
-                                                    aria-label={language === 'he' ? 'פירוט צבירה לפי שנים' : 'Yearly accumulation breakdown'}
-                                                    className={`p-1 -me-1.5 rounded-md transition-colors shrink-0 ${isLight ? 'text-slate-300 hover:text-cyan-600 hover:bg-cyan-50' : 'text-white/25 hover:text-cyan-300 hover:bg-cyan-500/15'}`}
-                                                >
-                                                    <Table2 size={13} />
-                                                </button>
-                                            </div>
-                                            <div className="text-[9px] text-gray-400">
-                                                ({t('deposits') || 'הפקדות'}: {formatCurrency(totalContributions)} | {t('interest') || 'ריבית'}: {formatCurrency(interestEarned)}
-                                                {Math.abs(eventsNet) >= 1 && (
-                                                    <> | {language === 'he' ? 'אירועים' : 'Events'}: {formatCurrency(eventsNet)}</>
-                                                )})
-                                            </div>
-                                        </div>
-                                    );
-                                })()}
-                            />
-                            <SummaryCard
-                                assumptions={explain('requiredCapital')}
-                                label={t('requiredCapital')}
-                                value={formatCurrency(requiredCapitalAtRetirement)}
-                                subtext={t('toEndWithZero')}
-                                color="text-purple-400"
-                                extraContent={(coastFireNumber != null || fiAgeInfo != null) ? (
-                                    <div className="mt-1 pt-1 border-t border-white/10 flex items-end justify-between gap-2">
-                                        {coastFireNumber != null ? (
-                                            <div>
-                                                <span className={`text-xs font-medium block ${isLight ? 'text-teal-600' : 'text-teal-400'}`}>
-                                                    {language === 'he' ? 'CoastFIRE היום:' : 'CoastFIRE today:'}
-                                                </span>
-                                                <span className={`text-lg font-bold ${isLight ? 'text-teal-600' : 'text-teal-400'}`}>
-                                                    {formatCurrency(Math.round(coastFireNumber))}
-                                                </span>
-                                            </div>
-                                        ) : <div />}
-                                        {fiAgeInfo && (
-                                            <div className="text-end">
-                                                <span className={`text-[10px] font-medium block ${isLight ? 'text-purple-600' : 'text-purple-300'}`}>
-                                                    {language === 'he' ? 'עצמאות פיננסית:' : 'FI Age:'}
-                                                </span>
-                                                <span className={`text-xs font-bold tabular-nums ${fiAgeInfo.reached
-                                                    ? (isLight ? 'text-emerald-600' : 'text-emerald-400')
-                                                    : (isLight ? 'text-slate-500' : 'text-gray-400')}`}
-                                                >
-                                                    {fiAgeInfo.reached
-                                                        ? (fiAgeInfo.already
-                                                            ? (language === 'he' ? '✓ הושג' : '✓ Reached')
-                                                            : (language === 'he' ? `גיל ${fiAgeInfo.age.toFixed(1)}` : `Age ${fiAgeInfo.age.toFixed(1)}`))
-                                                        : (language === 'he' ? 'לא עד פרישה' : 'After ret.')}
-                                                </span>
-                                            </div>
-                                        )}
-                                    </div>
-                                ) : null}
-                            />
-                            <SummaryCard
-                                assumptions={explain('capitalPreservation')}
-                                label={t('capitalPreservation')}
-                                value={formatCurrency(requiredCapitalForPerpetuity)}
-                                subtext={t('preservePrincipal')}
-                                color="text-emerald-400"
-                                extraContent={
-                                    <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
-                                        <span className={`text-xs font-medium block ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>{t('neededToday')}:</span>
-                                        <span className={`text-lg font-bold ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>{formatCurrency(activeResults.pvOfCapitalPreservation)}</span>
-                                    </div>
-                                }
-                            />
-                            <SummaryCard
-                                assumptions={explain('surplus')}
-                                label={surplus >= 0 ? t('surplus') : t('deficit')}
-                                value={formatCurrency(Math.abs(surplus))}
-                                subtext={surplus < 0 ? t('capitalNeeded') : null}
-                                color={surplus >= 0 ? "text-green-400" : "text-red-400"}
-                                extraContent={(surplus < 0 || activeResults.monthlyBreakEven || breakEvenFix) && (
-                                    <>
-                                        {surplus < 0 && !activeResults.monthlyBreakEven && (
-                                            <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
-                                                <span className={`text-xs font-medium block ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>{t('neededToday')}:</span>
-                                                <div className="flex flex-wrap items-baseline gap-x-1">
-                                                    <bdi className={`text-base font-bold tabular-nums ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>
-                                                        {formatCurrency(pvOfDeficit)}
-                                                    </bdi>
-                                                    <span className={`text-xs ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
-                                                        ({language === 'he' ? 'סה״כ היום' : 'Total today'}: <bdi>{formatCurrency((parseFloat(inputs.currentSavings) || 0) + pvOfDeficit)}</bdi>)
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        )}
-                                        <MonthlyBreakEven
-                                            amounts={activeResults.monthlyBreakEven}
-                                            isHe={language === 'he'}
-                                            isLight={isLight}
-                                            formatCurrency={formatCurrency}
-                                        />
-                                        {breakEvenFix && (
-                                            <div className={`mt-1.5 pt-1.5 border-t space-y-1 text-xs tabular-nums ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
-                                                {breakEvenFix.minContribution !== null && (
-                                                    <div className="flex items-baseline justify-between gap-1.5 flex-wrap">
-                                                        <span className={`font-medium ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`}>
-                                                            {language === 'he' ? 'הפקדה מינ׳ לאיזון:' : 'Min contrib. to balance:'}
-                                                        </span>
-                                                        <span className={`font-bold ${isLight ? 'text-cyan-800' : 'text-cyan-200'}`}>
-                                                            <bdi>{formatCurrency(breakEvenFix.minContribution)}</bdi>
-                                                            {breakEvenFix.contribDelta > 0 && (
-                                                                <span className={`text-[10px] font-normal ms-1 ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-                                                                    (+<bdi>{formatCurrency(breakEvenFix.contribDelta)}</bdi>)
-                                                                </span>
-                                                            )}
-                                                        </span>
-                                                    </div>
-                                                )}
-                                                {breakEvenFix.balancedWithdrawal !== null && (
-                                                    <div className="flex items-baseline justify-between gap-1.5 flex-wrap">
-                                                        <span className={`font-medium ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
-                                                            {language === 'he' ? 'משיכה מקס׳ לאיזון:' : 'Max balanced draw:'}
-                                                        </span>
-                                                        <span className={`font-bold ${isLight ? 'text-amber-800' : 'text-amber-200'}`}>
-                                                            <bdi>{formatCurrency(breakEvenFix.balancedWithdrawal)}</bdi>
-                                                            {breakEvenFix.withdrawalDelta > 0 && (
-                                                                <span className={`text-[10px] font-normal ms-1 ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-                                                                    (-<bdi>{formatCurrency(breakEvenFix.withdrawalDelta)}</bdi>)
-                                                                </span>
-                                                            )}
-                                                        </span>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        )}
-                                    </>
-                                )}
-                            />
-                            <SummaryCard
-                                assumptions={explain('estGrossWithdrawal')}
-                                label={t('estGrossWithdrawal')}
-                                value={formatCurrency(grossMonthlyWithdrawal)}
-                                color="text-yellow-400"
-                                extraContent={
-                                    <div className={`mt-1 pt-1 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
-                                        {balanceAtRetirement > 0 && (
-                                            <div className="flex items-center justify-between gap-1">
-                                                <div className="flex items-baseline gap-1 flex-wrap">
-                                                    <span className={`text-xs font-medium ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
-                                                        {t('withdrawalRateFromPortfolio')}:
-                                                    </span>
-                                                    <span className={`text-sm font-bold ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
-                                                        {((grossMonthlyWithdrawal * 12 / balanceAtRetirement) * 100).toFixed(1)}%
-                                                    </span>
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setShowTaxEfficiencyModal(true)}
-                                                    className={`p-0.5 rounded transition-colors shrink-0 ${isLight ? 'text-slate-400 hover:text-amber-600 hover:bg-amber-50' : 'text-gray-400 hover:text-amber-300 hover:bg-white/10'}`}
-                                                    title={language === 'he' ? 'דוח מס מצטבר ויעילות משיכות' : 'Cumulative Tax & Withdrawal Efficiency'}
-                                                >
-                                                    <ReceiptText size={13} />
-                                                </button>
-                                            </div>
-                                        )}
-                                        <div className="flex items-baseline gap-1 flex-wrap">
-                                            <span className={`text-xs font-medium ${isLight ? 'text-emerald-700' : 'text-green-300'}`}>
-                                                {t('netWithdrawal')} {language === 'he' ? '(ממוצע)' : '(Avg)'}:
-                                            </span>
-                                            <span className={`text-sm font-bold ${isLight ? 'text-emerald-700' : 'text-green-300'}`}>{formatCurrency(averageNetWithdrawal ?? initialNetWithdrawal ?? 0)}</span>
-                                        </div>
-                                        {zeroTarget !== undefined && (
-                                            <div className={`flex items-baseline gap-1 flex-wrap ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`} title={withdrawalTargetHint}>
-                                                <span className="text-xs font-medium">{t('maxSustainableWithdrawal')}:</span>
-                                                <span className="text-sm font-bold">
-                                                    {withdrawalTarget == null ? (language === 'he' ? 'לא זמין' : 'Unavailable') : formatCurrency(withdrawalTarget)}
-                                                </span>
-                                            </div>
-                                        )}
-                                    </div>
-                                }
-                            />
-                            <SummaryCard
-                                assumptions={explain('timeHorizon')}
-                                label={t('timeHorizon')}
-                                value={`${(inputs.retirementStartAge - inputs.currentAge).toFixed(1)} / ${(inputs.retirementEndAge - inputs.retirementStartAge).toFixed(1)}`}
-                                subtext={`${t('yearsUntilRetirement')} / ${t('yearsOfRetirement')}`}
-                                color="text-orange-400"
-                                extraContent={
-                                    <div className="mt-1 pt-1 border-t border-white/10">
-                                        <span className="text-xs text-orange-300 font-medium block">{t('years')}:</span>
-                                        <span className="text-lg font-bold text-orange-300">{startYear} - {endYear}</span>
-                                    </div>
-                                }
-                            />
-                        </div>
-                    )
-                    }
+                        <PlanSummaryCards
+                            activeResults={activeResults} inputs={inputs} language={language}
+                            formatCurrency={formatCurrency} t={t}
+                            setShowRetirementTargetModal={setShowRetirementTargetModal} isLight={isLight}
+                            setShowAccumulationBreakdownModal={setShowAccumulationBreakdownModal}
+                            explain={explain} setShowTaxEfficiencyModal={setShowTaxEfficiencyModal}
+                            startYear={startYear}
+                        />
+                    )}
 
                     {/* Chart */}
-                    <div className={`backdrop-blur-md border rounded-2xl p-4 shadow-xl ${isLight ? 'bg-white border-slate-300 shadow-md' : 'bg-white/10 border-white/40'}`}>
-                        {/* Chart Title with Custom Legend */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                            <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                                <h3 className={`text-lg font-semibold whitespace-nowrap shrink-0 ${isLight ? 'text-slate-900' : 'text-white'}`}>{t('wealthProjection')}</h3>
-                                {/* Year-by-Year Progress Button */}
-                                {!isCompareMode && !showStrategyComparison && history && (
-                                    <AmortizationTableButton
-                                        onClick={() => setShowAmortizationModal(true)}
-                                        t={t}
-                                    />
-                                )}
-                                {fanAvailable && (
-                                    <button type="button" aria-pressed={showFan}
-                                        title={language === 'he' ? 'האחוזונים מחושבים בנפרד בכל גיל מכל התרחישים. עברו על הגרף להצגת היתרות ושיעור התרחישים שהגיעו לאפס.' : 'Percentiles are calculated independently at each age across all runs. Hover for balances and the share that hit zero.'}
-                                        onClick={() => { setShowStrategyComparison(false); setFanSelected(!showFan); }}
-                                        className={`px-2 py-1 rounded-lg text-[10px] font-medium whitespace-nowrap transition-colors border ${showFan
-                                            ? (isLight ? 'bg-blue-100 border-blue-300 text-blue-800' : 'bg-blue-500/25 border-blue-400/60 text-blue-200')
-                                            : (isLight ? 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-blue-50' : 'bg-white/5 border-white/10 text-gray-300 hover:bg-blue-500/15')}`}
-                                    >
-                                        {language === 'he' ? 'טווחי יתרה בפרישה' : 'Retirement ranges'}
-                                    </button>
-                                )}
-                                {/* Strategy Comparison Toggle */}
-                                <button
-                                    onClick={() => { setFanSelected(false); setShowStrategyComparison(v => !v); }}
-                                    className={`px-2 py-1 rounded-lg text-[10px] font-medium whitespace-nowrap shrink-0 transition-all border ${showStrategyComparison
-                                        ? (isLight ? 'bg-indigo-100 border-indigo-300 text-indigo-700' : 'bg-indigo-500/30 border-indigo-400/50 text-indigo-300')
-                                        : (isLight ? 'bg-slate-100 border-slate-200 text-slate-500 hover:bg-slate-200' : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10')
-                                    }`}
-                                >
-                                    {language === 'he' ? 'השוואת אסטרטגיות' : 'Compare strategies'}
-                                </button>
-                                {showStrategyComparison && (
-                                    <button type="button" onClick={() => setStrategyTable(true)}
-                                        className={`flex items-center gap-1 rounded-lg px-2 py-1 border text-[10px] font-medium whitespace-nowrap ${isLight
-                                            ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
-                                            : 'bg-blue-500/15 border-blue-400/40 text-blue-200 hover:bg-blue-500/25'}`}>
-                                        <Table2 size={13} />{language === 'he' ? 'השוואת סיכויים' : 'Compare probabilities'}
-                                    </button>
-                                )}
-                                {!isCompareMode && (
-                                    <HistoricalBacktestButton
-                                        onClick={() => setShowHistoricalBacktestModal(true)}
-                                        language={language}
-                                    />
-                                )}
-                                {!isCompareMode && actualTrendMeta && !showStrategyComparison && !showFan && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowActualTrend((v) => !v)}
-                                        title={language === 'he'
-                                            ? `תחזית לפי קצב התשואה בפועל מהיסטוריית השינויים (${actualTrendMeta.rawRate}%/שנה על פני ${actualTrendMeta.monthsTracked} חודשים${actualTrendMeta.wasClamped ? `, הוגבל ל-${actualTrendMeta.clampedRate}% לשפיות` : ''}${actualTrendMeta.shortWindow ? ' · תקופת מעקב קצרה' : ''})`
-                                            : `Projection at your actual annualized return from history (${actualTrendMeta.rawRate}%/yr over ${actualTrendMeta.monthsTracked}m${actualTrendMeta.wasClamped ? `, capped at ${actualTrendMeta.clampedRate}%` : ''}${actualTrendMeta.shortWindow ? ' · short window' : ''})`}
-                                        className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium whitespace-nowrap shrink-0 transition-all border ${
-                                            showActualTrend
-                                                ? (isLight ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-emerald-500/30 border-emerald-400 text-emerald-200')
-                                                : (isLight ? 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700' : 'bg-white/5 border-white/10 text-gray-300 hover:bg-emerald-500/15 hover:text-emerald-300')
-                                        }`}
-                                    >
-                                        <TrendingUp size={12} />
-                                        <span>
-                                            {language === 'he' ? 'מגמה בפועל' : 'Actual trend'}{' '}
-                                            <bdi dir="ltr">({actualTrendMeta.clampedRate}%)</bdi>
-                                        </span>
-                                    </button>
-                                )}
-                                {!isCompareMode && activeProfileId && onOpenActualsCheckIn && (
-                                    <button
-                                        type="button"
-                                        onClick={onOpenActualsCheckIn}
-                                        title={language === 'he' ? 'הוסף נקודת תיעוד בהיסטוריית השינויים להצגה על הגרף' : 'Add a snapshot in Change History to plot on chart'}
-                                        className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium whitespace-nowrap shrink-0 transition-all border ${
-                                            isLight
-                                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
-                                                : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300 hover:bg-emerald-500/25'
-                                        }`}
-                                    >
-                                        <BookmarkCheck size={12} />
-                                        <span>{language === 'he' ? 'תעד מצב' : 'Check-in'}</span>
-                                    </button>
-                                )}
-                            </div>
-                            {showFan ? <BalanceFanLegend isLight={isLight} language={language} /> : showStrategyComparison ? (
-                                <div className="flex flex-wrap gap-x-3 gap-y-1">
-                                    {STRATEGY_LINES.map(({ key, label, color }) => (
-                                        <div key={key} className="flex items-center gap-1">
-                                            <span className="w-3 h-0.5 inline-block rounded" style={{ backgroundColor: color, display: 'inline-block', height: 2, width: 12 }}></span>
-                                            <span className={`text-[10px] ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>{label}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : (
-                                <div className="flex gap-6">
-                                    <div className="flex items-center gap-1.5">
-                                        <span className={`w-3 h-3 inline-block ${isAiMode ? 'bg-[#a78bfa]' : (isSimMode ? 'bg-[#f472b6]' : 'bg-[#60a5fa]')}`}></span>
-                                        <span className={`text-sm ${isLight ? 'text-slate-700' : 'text-white'}`}>{t('wealthProjection')}</span>
-                                    </div>
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="w-3 h-3 bg-[#facc15] inline-block"></span>
-                                        <span className={`text-sm ${isLight ? 'text-slate-700' : 'text-white'}`}>{t('accumulatedWithdrawals')}</span>
-                                    </div>
-                                    {!isCompareMode && actualTrendProjection && actualTrendMeta && (
-                                        <div className="flex items-center gap-1.5">
-                                            <span className="w-3.5 h-0.5 inline-block border-t-2 border-dashed border-emerald-500"></span>
-                                            <span className={`text-sm ${isLight ? 'text-emerald-700' : 'text-emerald-300'}`}>
-                                                {language === 'he' ? 'מגמה בפועל' : 'Actual trend'}{' '}
-                                                <bdi dir="ltr">({actualTrendMeta.clampedRate}%)</bdi>
-                                            </span>
-                                        </div>
-                                    )}
-                                    {!isCompareMode && actualsChartSeries.count > 0 && (
-                                        <div className="flex items-center gap-1.5">
-                                            <span className="w-2.5 h-2.5 bg-emerald-500 inline-block rotate-45"></span>
-                                            <span className={`text-sm ${isLight ? 'text-slate-700' : 'text-white'}`}>
-                                                {language === 'he' ? 'בפועל' : 'Actual'}
-                                            </span>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-                        </div>
-                        <div className="h-52">
-                            {showFan ? <BalanceFanChart rows={activeResults.balanceFan} isLight={isLight} language={language} formatCurrency={formatCurrency} /> : <Line
-                                data={showStrategyComparison && strategyComparisonData ? strategyComparisonData : chartData}
-                                options={options}
-                                plugins={[retirementMarkerPlugin]}
-                            />}
-                        </div>
-                    </div>
+                    <BalanceChart
+                        isCompareMode={isCompareMode} isSimMode={isSimMode} activeResults={activeResults}
+                        fanSelected={fanSelected} showStrategyComparison={showStrategyComparison}
+                        profileHistoryState={profileHistoryState} inputs={inputs}
+                        showActualTrend={showActualTrend} analysisInputs={analysisInputs}
+                        purchasingPowerView={purchasingPowerView} language={language}
+                        orderedColumns={orderedColumns} isLight={isLight} t={t} isAiMode={isAiMode}
+                        sensitivityResults={sensitivityResults} strategies={STRATEGY_LINES}
+                        formatCurrency={formatCurrency} setShowAmortizationModal={setShowAmortizationModal}
+                        setShowStrategyComparison={setShowStrategyComparison} setFanSelected={setFanSelected}
+                        setStrategyTable={setStrategyTable}
+                        setShowHistoricalBacktestModal={setShowHistoricalBacktestModal}
+                        setShowActualTrend={setShowActualTrend} activeProfileId={activeProfileId}
+                        onOpenActualsCheckIn={onOpenActualsCheckIn}
+                    />
 
                 </div >
             )}

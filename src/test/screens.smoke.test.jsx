@@ -177,6 +177,17 @@ describe('screens render without errors', () => {
         }
         // The summary tab really mounted (lazy chunk loaded)
         expect((await screen.findAllByText(/יתרה בגיל/, {}, { timeout: 10_000 })).length).toBeGreaterThan(0);
+        // The numerical chart unmounts on other tabs, but its display choices survive.
+        const switchTab = detail => act(async () => {
+            window.dispatchEvent(new CustomEvent('app:command', { detail }));
+        });
+        await switchTab('tab:results');
+        fireEvent.click(await screen.findByRole('button', { name: 'השוואת אסטרטגיות' }));
+        await switchTab('tab:summary');
+        expect(screen.queryByText('השוואת סיכויים')).toBeNull();
+        await switchTab('tab:results');
+        expect(await screen.findByRole('button', { name: 'השוואת אסטרטגיות' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText('השוואת סיכויים')).toBeVisible();
     }, 30_000);
 
     it('RetirementChecklist', async () => {
