@@ -217,8 +217,11 @@ describe('retirementSummary utilities', () => {
         expect(metrics.fireNumber).toBe(25000 * 12 * 25);
         expect(metrics.swrGrossPct).toBeGreaterThan(0);
         expect(metrics.fourPctMonthlyGross).toBeGreaterThan(0);
-        // balanceAtEnd is already in today's real shekels (Fisher real return), so realEndBalance must not double-deflate
-        expect(metrics.realEndBalance).toBe(Math.round(base.balanceAtEnd));
+        // In the default nominal model, realEndBalance deflates nominal balanceAtEnd back to today's purchasing power
+        const expectedRealEnd = Math.round(
+            base.balanceAtEnd / Math.pow(1 + sampleInputs.inflationRate / 100, sampleInputs.retirementEndAge - sampleInputs.currentAge)
+        );
+        expect(metrics.realEndBalance).toBe(expectedRealEnd);
         expect(metrics.nominalDesiredAtEnd).toBeGreaterThan(sampleInputs.monthlyNetIncomeDesired);
         expect(metrics.breakEvenReturn).not.toBeNull();
         expect(metrics.pensionCoversFixedPct).toBe(125);

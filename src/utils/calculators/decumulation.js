@@ -87,15 +87,37 @@ export function calculateDecumulation({
         const schedule = buildProjectedPensionSchedule(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement);
         pensionByMonth = schedule.byMonth;
         // Pension amounts are in today's money and CPI-linked: in the nominal model they grow with the CPI
-        if (basisMonthlyIndex && Array.isArray(pensionByMonth)) {
-            pensionByMonth = pensionByMonth.map((amt, m) => (amt ? amt * Math.pow(1 + basisMonthlyIndex, startMonthIndex + m) : amt));
-        }
-        Object.entries(schedule.byYear).forEach(([yr, amt]) => {
-            const y = parseInt(yr, 10);
-            if (y > 0 && amt > 0) {
-                prePassAdditionalIncomeByYear[y] = (prePassAdditionalIncomeByYear[y] || 0) + amt;
+        const isPensionSeries = Array.isArray(pensionByMonth) || ArrayBuffer.isView(pensionByMonth);
+        if (basisMonthlyIndex && isPensionSeries) {
+            const indexed = new Float64Array(pensionByMonth.length);
+            const indexedYearSums = {};
+            const indexedYearCounts = {};
+            for (let m = 0; m < pensionByMonth.length; m++) {
+                const amt = pensionByMonth[m];
+                const val = amt ? amt * Math.pow(1 + basisMonthlyIndex, startMonthIndex + m) : amt;
+                indexed[m] = val;
+                if (m >= 1 && val > 0) {
+                    const y = startYear + Math.floor((startMonth - 1 + startMonthIndex + m) / 12);
+                    indexedYearSums[y] = (indexedYearSums[y] || 0) + val;
+                    indexedYearCounts[y] = (indexedYearCounts[y] || 0) + 1;
+                }
             }
-        });
+            pensionByMonth = indexed;
+            Object.entries(indexedYearSums).forEach(([yr, sum]) => {
+                const y = parseInt(yr, 10);
+                const avg = Math.round(sum / (indexedYearCounts[yr] || 1));
+                if (y > 0 && avg > 0) {
+                    prePassAdditionalIncomeByYear[y] = (prePassAdditionalIncomeByYear[y] || 0) + avg;
+                }
+            });
+        } else {
+            Object.entries(schedule.byYear).forEach(([yr, amt]) => {
+                const y = parseInt(yr, 10);
+                if (y > 0 && amt > 0) {
+                    prePassAdditionalIncomeByYear[y] = (prePassAdditionalIncomeByYear[y] || 0) + amt;
+                }
+            });
+        }
     }
     const hasAdditionalIncome = Object.keys(additionalIncomeByYear).length > 0 || (pensionByMonth !== null && pensionByMonth.length > 0);
 

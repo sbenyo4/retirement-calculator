@@ -6,11 +6,10 @@ import { useDraggable } from '../hooks/useDraggable';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { calculateRetirementProjection } from '../utils/calculator';
 import {
-    projectCurrentPensionSource,
-    getIncomeSourcesWithProvidentAnnuities,
+    buildPensionProjectionModel,
     calculateIncomeAtAge,
     calculateNationalInsurance,
-    getNationalInsuranceSourceParameters,
+    getClampedForm161dCommutation,
     resolveContributionYears,
 } from '../utils/pensionCalculator';
 import { formatCurrency as formatCurrencyUtil } from '../utils/formatters';
@@ -59,42 +58,17 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
     // Pre-project pension / manager insurance / NI sources once for exact per-age breakdown
     const pensionModel = useMemo(() => {
         if (!hasPensionSources) return null;
-        const officialAge = parseFloat(inputs.pensionOfficialRetirementAge) || 67;
-        const nominalPensionRate = parseFloat(inputs.pensionInterestRate ?? inputs.annualReturnRate) || 0;
-        const contribYears = resolveContributionYears(inputs.contributionYears);
-        const familyStatus = inputs.familyStatus || 'single';
-        const ignoreIncomeTest = Boolean(inputs.fiscalParameters?.ignoreIncomeTest);
-        const form161d = inputs.pensionForm161d || null;
-        const baseParams = inputs.fiscalParameters
-            ? { ...inputs.fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest, ...(form161d ? { form161d } : {}) }
-            : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest, ...(form161d ? { form161d } : {}) };
-
-        const projected = inputs.pensionIncomeSources
-            .filter(s => s && s.enabled !== false)
-            .map(s => projectCurrentPensionSource(s, currentAge, officialAge, nominalPensionRate));
-
-        const annuitySources = getIncomeSourcesWithProvidentAnnuities(projected);
-        const nonNISources = annuitySources.filter(s => s.type !== 'nationalInsurance');
-        const niSource = annuitySources.find(s => s.type === 'nationalInsurance') || null;
-        const niParams = getNationalInsuranceSourceParameters(niSource, baseParams);
-
+        const model = buildPensionProjectionModel(inputs, { deflateReturns: false });
         const startAges = new Set();
-        annuitySources.forEach(s => {
+        model.annuitySources.forEach(s => {
             const sa = Math.round(parseFloat(s.startAge));
             if (Number.isFinite(sa) && sa >= minAge && sa <= maxAge) startAges.add(sa);
         });
-
         return {
-            annuitySources,
-            nonNISources,
-            niSource,
-            niParams,
-            baseParams,
-            contribYears,
-            familyStatus,
+            ...model,
             startAges: [...startAges].sort((a, b) => a - b),
         };
-    }, [hasPensionSources, inputs, currentAge, minAge, maxAge]);
+    }, [hasPensionSources, inputs, minAge, maxAge]);
 
     // Build full age-by-age timeline (Phase 1: exact bridge plan up to currentEndAge; Phase 2: post-bridge growth - optional % withdrawal)
     const timelineByAge = useMemo(() => {
@@ -134,10 +108,15 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
         let principalRatio = Math.max(0, Math.min(1, initPrincipal / initBalAtRet));
 
         const inflationRate = parseFloat(inputs?.inflationRate) || 0;
-        const toReal = (nom) => (inflationRate !== 0 ? ((1 + nom / 100) / (1 + inflationRate / 100)) - 1 : nom / 100);
-        const realSafe = toReal(parseFloat(inputs?.bucketSafeRate) || 0);
-        const realSurplus = toReal(parseFloat(inputs?.bucketSurplusRate) || parseFloat(inputs?.annualReturnRate) || 0);
-        const realGeneral = toReal(parseFloat(inputs?.annualReturnRate) || 0);
+        const nominalModel = inputs?.inflationModel !== 'real';
+        const toPhase2Rate = (nom) => (
+            nominalModel || inflationRate === 0
+                ? nom / 100
+                : ((1 + nom / 100) / (1 + inflationRate / 100)) - 1
+        );
+        const realSafe = toPhase2Rate(parseFloat(inputs?.bucketSafeRate) || 0);
+        const realSurplus = toPhase2Rate(parseFloat(inputs?.bucketSurplusRate) || parseFloat(inputs?.annualReturnRate) || 0);
+        const realGeneral = toPhase2Rate(parseFloat(inputs?.annualReturnRate) || 0);
 
         const taxExemptRatio = baseProjection?.taxExemptRatio || 0;
         const generalTaxDecimal = ((parseFloat(inputs?.taxRate) || 0) / 100) * (1 - taxExemptRatio);
@@ -150,7 +129,9 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
         const lastBridgeAge = lastHistRow ? Math.round(lastHistRow.age) : bridgeEndAgeInt;
         const lastBridgeYear = lastHistRow?.calendarYear ?? Math.round(nowYear + (lastBridgeAge - currentAge));
         const officialAgeInt = Math.round(parseFloat(inputs?.pensionOfficialRetirementAge) || 67);
-        const commutationLumpSum = Math.max(0, parseFloat(inputs?.pensionForm161d?.commutationAmount) || 0);
+        const commutationLumpSum = inputs?.pensionForm161d?.enabled
+            ? getClampedForm161dCommutation({ ...(inputs?.fiscalParameters || {}), form161d: inputs.pensionForm161d })
+            : 0;
         // When pension sources are included in the main projection and the commutation happens within
         // its horizon, the money is already in the projected balance ('pension' source: injected as a
         // lump sum; 'provident' source: part of the provident capital source) — don't add it again.

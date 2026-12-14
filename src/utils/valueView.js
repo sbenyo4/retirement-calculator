@@ -91,8 +91,9 @@ export function toPurchasingPower(results, inputs, now = new Date()) {
         requiredCapitalForPerpetuity: scale(results.requiredCapitalForPerpetuity, atRet),
         safeBucketAutoRequired: scale(results.safeBucketAutoRequired, atRet),
         surplus: scale(results.surplus, atRet),
-        pvOfDeficit: scale(results.pvOfDeficit, atRet),
-        pvOfCapitalPreservation: scale(results.pvOfCapitalPreservation, atRet),
+        // pvOfDeficit & pvOfCapitalPreservation are already discounted back to T=0 (today) in statistics.js
+        pvOfDeficit: results.pvOfDeficit,
+        pvOfCapitalPreservation: results.pvOfCapitalPreservation,
         initialGrossWithdrawal: scale(results.initialGrossWithdrawal, atRet),
         initialNetWithdrawal: scale(results.initialNetWithdrawal, atRet),
         maxSustainableNetWithdrawal: scale(results.maxSustainableNetWithdrawal, atRet),

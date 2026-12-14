@@ -301,8 +301,13 @@ export function computeOneMoreYearAnalysis(inputs, baselineResults, baseCrashSum
     const endBalanceGain = delayedEnd - baseEnd;
     const endBalanceGainPct = baseEnd > 0 ? (endBalanceGain / baseEnd) * 100 : null;
     const interestRate = parseFloat(inputs.pensionInterestRate) || 4;
-    // balanceAtEnd from calculateRetirementProjection is already in today's real shekels (Fisher real return)
-    const monthlyPerpetualGain = Math.round((endBalanceGain * (interestRate / 100)) / 12);
+    const totalYearsToEnd = Math.max(0, retEnd - (parseFloat(inputs.currentAge) || 0));
+    const inflationPct = parseFloat(inputs.inflationRate) || 0;
+    // Deflate nominal endBalanceGain to today's real shekels when in the nominal model so monthlyPerpetualGain is real
+    const endBalanceGainReal = (inputs.inflationModel !== 'real' && inflationPct > 0 && baselineResults?.valueView !== 'today')
+        ? endBalanceGain / Math.pow(1 + inflationPct / 100, totalYearsToEnd)
+        : endBalanceGain;
+    const monthlyPerpetualGain = Math.round((endBalanceGainReal * (interestRate / 100)) / 12);
 
     const baseCrash = baseCrashSummary || computeCrashResilienceSummary(inputs);
     const delayedCrash = computeCrashResilienceSummary(delayedInputs);
@@ -380,13 +385,15 @@ export function computeFireAndSafetyMetrics(inputs, results, budgetSummary = nul
     else swrStatus = 'aggressive';
 
     // 2. Real Purchasing Power (today's shekels) at retirement & at bridge end
-    // calculateRetirementProjection already uses Fisher real returns, so balanceAtRetirement and
-    // endBalance are already in today's real purchasing power (do not deflate a second time).
+    // In the nominal model (when results are in account view, not already deflated to 'today'),
+    // deflate balanceAtRetirement and endBalance by CPI to today's real purchasing power.
+    const needsDeflation = inputs.inflationModel !== 'real' && inflationRate > 0 && results.valueView !== 'today';
+    const deflatorToRet = Math.pow(1 + inflationRate / 100, yearsToRetire);
     const deflatorToEnd = Math.pow(1 + inflationRate / 100, totalYearsToEnd);
-    const realBalanceAtRetirement = Math.round(balanceAtRetirement);
-    const realEndBalance = Math.round(endBalance);
-    const realPreservationPct = balanceAtRetirement > 0
-        ? Math.round((endBalance / balanceAtRetirement) * 100)
+    const realBalanceAtRetirement = Math.round(needsDeflation ? balanceAtRetirement / deflatorToRet : balanceAtRetirement);
+    const realEndBalance = Math.round(needsDeflation ? endBalance / deflatorToEnd : endBalance);
+    const realPreservationPct = realBalanceAtRetirement > 0
+        ? Math.round((realEndBalance / realBalanceAtRetirement) * 100)
         : 0;
     const nominalDesiredAtEnd = Math.round(desiredMonthly * deflatorToEnd);
 

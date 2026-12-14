@@ -536,9 +536,11 @@ export function runInflationSensitivity(inputs, candidateRates = [0, 1.5, 2.0, 2
             });
             const hist = proj?.history || [];
             const endMonth = hist.length ? hist[hist.length - 1].month : horizonYears * 12;
-            const endBalanceNominal = Math.round(proj?.balanceAtEnd ?? 0);
-            const deflator = Math.pow(1 + rate / 100, -Math.max(0, endMonth) / 12);
-            const endBalanceReal = Math.round(endBalanceNominal * deflator);
+            const isLegacyReal = inputs.inflationModel === 'real';
+            const rawEnd = Math.round(proj?.balanceAtEnd ?? 0);
+            const inflFactor = Math.pow(1 + rate / 100, Math.max(0, endMonth) / 12);
+            const endBalanceNominal = isLegacyReal ? Math.round(rawEnd * inflFactor) : rawEnd;
+            const endBalanceReal = isLegacyReal ? rawEnd : Math.round(rawEnd / inflFactor);
             const totalTaxPaid = Math.round(proj?.totalTaxPaid ?? 0);
             rows.push({
                 rate,

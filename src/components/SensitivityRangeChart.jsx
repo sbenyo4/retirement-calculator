@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../contexts/ThemeContext';
+import { useAuth } from '../contexts/AuthContext';
 import { useDraggable } from '../hooks/useDraggable';
 import { Bar } from 'react-chartjs-2';
 import {
@@ -16,7 +17,8 @@ import ChartDataLabels from 'chartjs-plugin-datalabels';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { applyChartScenarioInput, calculateChartScenarioProjection } from '../utils/chartScenarioInputs';
 import { findGoalSeekResultForTargetEndBalance } from '../utils/calculators/goalSeek';
-import { computeYearsAheadReadinessScores } from '../utils/readinessScore';
+import { runYearsAheadReadinessScores } from '../utils/readinessWorker';
+import { getBudgetItems } from '../utils/db';
 import { X, Sparkles, Loader2, ChevronDown, ChevronUp, AlertCircle, WifiOff, KeyRound, CreditCard, FileX, BarChart3 } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
 import { getRangeAIInsights, getGlobalRangeAIInsights, classifyAiError } from '../utils/ai-insights';
@@ -177,6 +179,7 @@ export function SensitivityRangeButton({ onClick, t }) {
 // Modal component
 export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, aiProvider, aiModel, apiKeyOverride }) {
     const { theme } = useTheme();
+    const { currentUser } = useAuth();
     const isLight = theme === 'light';
     const { dragStyle, overlayStyle, onDragMouseDown } = useDraggable(isOpen, { constrainToViewport: true, viewportMargin: 16, onEscape: onClose });
     const [aiInsights, setAiInsights] = useState({}); // keyed by parameterType
@@ -237,23 +240,27 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
         const controller = new AbortController();
         setIsLoadingYearsAhead(true);
         setYearsAheadRows([]);
-        computeYearsAheadReadinessScores(inputs, {
-            signal: controller.signal,
-            onProgress: (partial) => setYearsAheadRows(partial),
-        })
-            .then((rows) => {
-                if (!controller.signal.aborted) {
-                    setYearsAheadRows(rows);
-                    setIsLoadingYearsAhead(false);
-                }
-            })
-            .catch((err) => {
-                if (err?.name !== 'AbortError') {
-                    setIsLoadingYearsAhead(false);
-                }
+        (async () => {
+            let budgetData = null;
+            if (currentUser?.uid) {
+                try { budgetData = await getBudgetItems(currentUser.uid); } catch { budgetData = null; }
+            }
+            if (controller.signal.aborted) return;
+            const rows = await runYearsAheadReadinessScores(inputs, budgetData, {
+                signal: controller.signal,
+                onProgress: (partial) => setYearsAheadRows(partial),
             });
+            if (!controller.signal.aborted) {
+                setYearsAheadRows(rows);
+                setIsLoadingYearsAhead(false);
+            }
+        })().catch((err) => {
+            if (err?.name !== 'AbortError') {
+                setIsLoadingYearsAhead(false);
+            }
+        });
         return () => controller.abort();
-    }, [isOpen, isScoreMode, inputs]);
+    }, [isOpen, isScoreMode, inputs, currentUser?.uid]);
 
     // Dynamic range based on current input value (preserve explicit 0%)
     const parsedCurInput = parseFloat(inputs[config.inputKey]);

@@ -20,6 +20,7 @@ import { BalanceChart } from './results/BalanceChart';
 import { FundingSummary } from './results/FundingSummary';
 import { ComparisonTable } from './results/ComparisonTable';
 import { PlanSummaryCards } from './results/PlanSummaryCards';
+import ErrorBoundary from './common/ErrorBoundary';
 
 const AmortizationTableModal = React.lazy(() => import('./AmortizationTable').then(m => ({ default: m.AmortizationTableModal })));
 const SensitivityRangeModal = React.lazy(() => import('./SensitivityRangeChart').then(m => ({ default: m.SensitivityRangeModal })));
@@ -518,13 +519,10 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                         <div className="lg:absolute lg:inset-0">
                         <AIInsightsView
                             inputs={inputs}
-                            results={results}
+                            results={rawResults}
                             aiProvider={aiProvider}
                             aiModel={aiModel}
                             apiKeyOverride={apiKeyOverride}
-                            fiscalParameters={fiscalParameters}
-                            familyStatus={familyStatus}
-                            onUpdateFiscalData={onUpdateFiscalData}
                             language={language}
                             t={t}
                             insightsData={aiInsightsData}
@@ -633,6 +631,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                 </Suspense>
             )}
 
+            <ErrorBoundary t={t}>
             {showSensitivityModal && (
                 <Suspense fallback={null}>
                     <SensitivityRangeModal
@@ -801,6 +800,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                     />
                 </Suspense>
             )}
+            </ErrorBoundary>
         </div>
     );
 });

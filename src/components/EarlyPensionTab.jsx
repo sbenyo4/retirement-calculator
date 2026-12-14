@@ -12,6 +12,8 @@ import {
     Legend,
 } from 'chart.js';
 import { Landmark, Sparkles, Info, TrendingUp, X, ChevronDown, ChevronUp } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { getUserSettings, setUserSettings } from '../utils/db';
 import { ValueViewToggle } from './common/ValueViewToggle';
 import { useDisplayPref } from '../utils/displayPrefs';
 import { canShowPurchasingPower } from '../utils/valueView';
@@ -60,6 +62,9 @@ function fmtSignedShort(val, isHe) {
 }
 
 export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency }) {
+    const { currentUser } = useAuth() || {};
+    const uid = currentUser?.uid || null;
+    const cloudHydratedRef = useRef(false);
     const eligibleSources = useMemo(() => getEligibleEarlyPensionSources(inputs), [inputs]);
     const [initialPrefs] = useState(() => loadEarlyPensionPrefs());
     const [sourceFractions, setSourceFractions] = useState(() => {
@@ -87,17 +92,47 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
     const purchasingPowerView = valueView === 'today' && canShowPurchasingPower(inputs);
 
     useEffect(() => {
+        if (!uid || cloudHydratedRef.current) return;
+        cloudHydratedRef.current = true;
+        getUserSettings(uid)
+            .then((settings) => {
+                const saved = settings?.earlyPensionPrefs;
+                if (!saved || typeof saved !== 'object') return;
+                if (saved.sourceFractions && typeof saved.sourceFractions === 'object') {
+                    setSourceFractions((prev) => {
+                        const next = { ...prev };
+                        for (const s of eligibleSources) {
+                            const v = Number(saved.sourceFractions[s.id]);
+                            if (Number.isFinite(v) && v >= 0 && v <= 1) next[s.id] = v;
+                        }
+                        return next;
+                    });
+                }
+                if (typeof saved.matchSpending === 'boolean') setMatchSpending(saved.matchSpending);
+                if (TARGET_AGES.includes(saved.targetWealthAge)) setTargetWealthAge(saved.targetWealthAge);
+                if (saved.chartMetric === 'income' || saved.chartMetric === 'netWorth') setChartMetric(saved.chartMetric);
+                if (saved.highlightedAge === null || Number.isFinite(saved.highlightedAge)) setHighlightedAge(saved.highlightedAge);
+                if (typeof saved.showAllPathYears === 'boolean') setShowAllPathYears(saved.showAllPathYears);
+            })
+            .catch(() => { cloudHydratedRef.current = false; });
+    }, [uid, eligibleSources]);
+
+    useEffect(() => {
+        const payload = {
+            sourceFractions,
+            matchSpending,
+            targetWealthAge,
+            chartMetric,
+            highlightedAge,
+            showAllPathYears,
+        };
         try {
-            localStorage.setItem(EARLY_PENSION_PREFS_KEY, JSON.stringify({
-                sourceFractions,
-                matchSpending,
-                targetWealthAge,
-                chartMetric,
-                highlightedAge,
-                showAllPathYears,
-            }));
+            localStorage.setItem(EARLY_PENSION_PREFS_KEY, JSON.stringify(payload));
         } catch { /* storage unavailable */ }
-    }, [sourceFractions, matchSpending, targetWealthAge, chartMetric, highlightedAge, showAllPathYears]);
+        if (uid && cloudHydratedRef.current) {
+            setUserSettings(uid, { earlyPensionPrefs: payload }).catch(() => {});
+        }
+    }, [uid, sourceFractions, matchSpending, targetWealthAge, chartMetric, highlightedAge, showAllPathYears]);
 
     const openPathForAge = (age) => {
         setHighlightedAge((prev) => {

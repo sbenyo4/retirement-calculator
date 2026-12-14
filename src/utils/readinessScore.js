@@ -321,34 +321,35 @@ export function describeReadinessRubric(goalPct = 75) {
  * (the end-balance target dropped, as in findRecommendedRetirementAge): how one year of delay moves each criterion.
  * @returns {{ age, delayedAge, now: object, delayed: object } | null}
  */
-export function computeOneYearDelayCriteria(inputs, results, budgetData = null) {
+export function computeOneYearDelayCriteria(inputs, results, budgetData = null, precomputedNow = null) {
     const startAge = parseFloat(inputs?.retirementStartAge);
     const endAge = parseFloat(inputs?.retirementEndAge);
     if (!Number.isFinite(startAge) || !Number.isFinite(endAge) || startAge + 1 >= endAge) return null;
     const base = { ...applyResolvedWithdrawalTarget(inputs, results?.goalSeekBaseWithdrawal), targetEndBalance: '' };
+    const formatCriteria = (c, res) => ({
+        crashesSurvived: c.crashSummary ? c.crashSummary.survivedCount : null,
+        crashesTotal: c.crashSummary ? c.crashSummary.totalCount : null,
+        monteCarloPct: c.monteCarlo?.successRatePct ?? null,
+        historicalPct: c.historicalBacktest?.successRate ?? null,
+        swrGrossPct: Number.isFinite(c.fireMetrics?.swrGrossPct) ? Math.round(c.fireMetrics.swrGrossPct * 100) / 100 : null,
+        bufferMonths: c.endBalanceMonthsOfSpending,
+        returnMargin: c.fireMetrics?.returnMarginOfSafety ?? null,
+        fundingGap: Math.round(c.fundingGap),
+        ranOut: Boolean(res?.ranOutAtAge) || (Number(res?.balanceAtEnd) || 0) <= 0,
+        deficitYears: c.budgetSummary?.hasData ? c.budgetSummary.deficitYearsCount : null,
+        overGoalYears: c.budgetSummary?.hasData ? c.budgetSummary.ratioOverYearsCount : null,
+        budgetYears: c.budgetSummary?.hasData ? c.budgetSummary.yearsCount : null,
+    });
     const pick = (candidate) => {
         const res = calculateRetirementProjection(candidate);
-        const c = computeReadinessCriteria(candidate, res, budgetData);
-        return {
-            crashesSurvived: c.crashSummary ? c.crashSummary.survivedCount : null,
-            crashesTotal: c.crashSummary ? c.crashSummary.totalCount : null,
-            monteCarloPct: c.monteCarlo?.successRatePct ?? null,
-            historicalPct: c.historicalBacktest?.successRate ?? null,
-            swrGrossPct: Number.isFinite(c.fireMetrics?.swrGrossPct) ? Math.round(c.fireMetrics.swrGrossPct * 100) / 100 : null,
-            bufferMonths: c.endBalanceMonthsOfSpending,
-            returnMargin: c.fireMetrics?.returnMarginOfSafety ?? null,
-            fundingGap: Math.round(c.fundingGap),
-            ranOut: Boolean(res?.ranOutAtAge) || (Number(res?.balanceAtEnd) || 0) <= 0,
-            deficitYears: c.budgetSummary?.hasData ? c.budgetSummary.deficitYearsCount : null,
-            overGoalYears: c.budgetSummary?.hasData ? c.budgetSummary.ratioOverYearsCount : null,
-            budgetYears: c.budgetSummary?.hasData ? c.budgetSummary.yearsCount : null,
-        };
+        return formatCriteria(computeReadinessCriteria(candidate, res, budgetData), res);
     };
+    const canReuseNow = Boolean(precomputedNow) && !(parseFloat(inputs?.targetEndBalance) > 0);
     const delayedAge = Math.round((startAge + 1) * 100) / 100;
     return {
         age: startAge,
         delayedAge,
-        now: pick({ ...base, retirementStartAge: startAge }),
+        now: canReuseNow ? formatCriteria(precomputedNow, results) : pick({ ...base, retirementStartAge: startAge }),
         delayed: pick({ ...base, retirementStartAge: delayedAge }),
     };
 }
@@ -365,13 +366,27 @@ function shiftYearMap(map, yearsAhead, minSourceYear) {
     return out;
 }
 
-function shiftDateStringByYears(dateStr, yearsAhead) {
-    if (typeof dateStr !== 'string' || !dateStr) return dateStr;
-    const m = /^(\d{4})(.*)$/.exec(dateStr.trim());
-    if (!m) return dateStr;
+function getEventDateYear(d) {
+    if (!d) return null;
+    if (typeof d === 'object') {
+        const y = parseInt(d.year, 10);
+        return Number.isFinite(y) && y > 0 ? y : null;
+    }
+    const m = /^(\d{4})/.exec(String(d).trim());
+    return m ? parseInt(m[1], 10) : null;
+}
+
+function shiftEventDate(d, yearsAhead) {
+    if (!d) return d;
+    if (typeof d === 'object') {
+        const y = parseInt(d.year, 10);
+        if (!Number.isFinite(y)) return d;
+        return { ...d, year: y - yearsAhead };
+    }
+    const m = /^(\d{4})(.*)$/.exec(String(d).trim());
+    if (!m) return d;
     const yr = parseInt(m[1], 10);
-    if (!Number.isFinite(yr)) return dateStr;
-    return `${yr - yearsAhead}${m[2]}`;
+    return Number.isFinite(yr) ? `${yr - yearsAhead}${m[2]}` : d;
 }
 
 function interpolateHistoryBalance(history, targetAge, fallbackBalance) {
@@ -436,24 +451,29 @@ export function buildFutureYearPlanInputs(inputs, baseProjection, yearsAhead, no
         ? inputs.lifeEvents
             .map((ev) => {
                 if (!ev) return null;
-                const startM = /^(\d{4})/.exec(String(ev.startDate || ''));
-                const endM = /^(\d{4})/.exec(String(ev.endDate || ''));
-                const startYr = startM ? parseInt(startM[1], 10) : null;
-                const endYr = endM ? parseInt(endM[1], 10) : startYr;
+                const startYr = getEventDateYear(ev.startDate);
+                const endYr = getEventDateYear(ev.endDate) ?? startYr;
                 if (endYr !== null && endYr < minSourceYear) return null;
                 return {
                     ...ev,
-                    ...(ev.startDate ? { startDate: shiftDateStringByYears(ev.startDate, yearsAhead) } : {}),
-                    ...(ev.endDate ? { endDate: shiftDateStringByYears(ev.endDate, yearsAhead) } : {}),
+                    ...(ev.startDate ? { startDate: shiftEventDate(ev.startDate, yearsAhead) } : {}),
+                    ...(ev.endDate ? { endDate: shiftEventDate(ev.endDate, yearsAhead) } : {}),
                 };
             })
             .filter(Boolean)
         : inputs?.lifeEvents;
 
+    const origSavings = parseFloat(inputs?.currentSavings) || 0;
+    const origTaxExempt = parseFloat(inputs?.taxExemptSavings) || 0;
+    const scaledTaxExempt = origSavings > 0 && origTaxExempt > 0
+        ? Math.min(futureBalance, Math.round(origTaxExempt * (futureBalance / origSavings)))
+        : origTaxExempt;
+
     return {
         ...base,
         currentAge: futureAge,
         currentSavings: futureBalance,
+        ...(origTaxExempt > 0 ? { taxExemptSavings: scaledTaxExempt } : {}),
         retirementStartAge: Math.max(futureAge, retStartAge),
         monthlyNetIncomeDesired: Math.round(baseDesired * inflFactor),
         yearlyIncomeOverrides: shiftYearMap(inputs?.yearlyIncomeOverrides, yearsAhead, minSourceYear),

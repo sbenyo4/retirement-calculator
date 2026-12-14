@@ -538,6 +538,7 @@ function ProgressRing({ pct, size = 56, stroke = 5, colorClass, trackClass, labe
 
 const EMPTY_CRASH_SUMMARY = { crashes: [], survivedCount: 0, totalCount: 0, worstCrash: null };
 const ReportPreview = React.lazy(() => import('./results/ReportPreview'));
+const RetirementJourneyView = React.lazy(() => import('./RetirementJourneyView'));
 
 export default function RetirementSummaryView({
     profileName,
@@ -600,6 +601,7 @@ export default function RetirementSummaryView({
     const [checklistRaw, setChecklistRaw] = useState(null);
     const [loadingExternal, setLoadingExternal] = useState(Boolean(uid));
     const [showReport, setShowReport] = useState(false);
+    const [showJourneyView, setShowJourneyView] = useState(false);
 
     useEffect(() => {
         if (!uid) {
@@ -621,12 +623,15 @@ export default function RetirementSummaryView({
         return () => { cancelled = true; };
     }, [uid, activeProfileId]);
 
-    // Heavy analyses (crash sweep, one-more-year, Monte Carlo, historical backtest) run in a worker so the tab renders immediately
-    const summaryAnalytics = useSummaryAnalytics(inputs, results);
+    // Heavy analyses (crash sweep, one-more-year, Monte Carlo, historical backtest) run in a worker on nominal accountResults
+    // so toggling purchasing-power view never mixes deflated results with fresh nominal re-projections
+    const nominalResults = accountResults || results;
+    const summaryAnalytics = useSummaryAnalytics(inputs, nominalResults);
     const { monteCarlo, oneMoreYear, historicalBacktest } = summaryAnalytics;
     const analyticsPending = summaryAnalytics.isLoading && !summaryAnalytics.hasData;
     const deferredInputs = useDeferredValue(inputs);
     const deferredResults = useDeferredValue(results);
+    const deferredNominalResults = useDeferredValue(nominalResults);
     const deferredBudgetRaw = useDeferredValue(budgetRaw);
 
     const fmt = (v) => formatCurrency(Math.round(v || 0), language);
@@ -858,6 +863,7 @@ export default function RetirementSummaryView({
             capital: Math.max(0, endBalance),
             monthlyExpenses: desiredMonthly,
             capitalReturnRate,
+            capitalGainsTaxRate: parseFloat(inputs?.taxRate) || 0,
             parameters: pensionParams,
         });
         const findMilestone = (targetAge) =>
@@ -891,7 +897,7 @@ export default function RetirementSummaryView({
             commutationAmount: f161?.enabled ? Math.round(f161.commutationAmount || 0) : 0,
             form161dEnabled: Boolean(f161?.enabled),
         };
-    }, [inputs?.pensionIncomeSources, inputs?.pensionForm161d, inputs?.pensionCapitalReturnRate, inputs?.pensionInterestRate, inputs?.annualReturnRate, retStartAge, retEndAge, officialAge, endBalance, desiredMonthly, fiscalParameters, familyStatus, pensionInterestRate, inputs?.includePensionInProjection, inputs?.currentAge]);
+    }, [inputs?.pensionIncomeSources, inputs?.pensionForm161d, inputs?.pensionCapitalReturnRate, inputs?.pensionInterestRate, inputs?.annualReturnRate, inputs?.taxRate, retStartAge, retEndAge, officialAge, endBalance, desiredMonthly, fiscalParameters, familyStatus, pensionInterestRate, inputs?.includePensionInProjection, inputs?.currentAge]);
 
     // Crash resilience summary (4 historical crashes) — computed in the worker
     const crashSummary = summaryAnalytics.crashSummary || EMPTY_CRASH_SUMMARY;
@@ -904,9 +910,9 @@ export default function RetirementSummaryView({
     const fireMetrics = useMemo(
         () => {
             if (!inputsValid) return null;
-            try { return computeFireAndSafetyMetrics(inputs, results, budgetSummary, pensionSummary.atOfficial); } catch { return null; }
+            try { return computeFireAndSafetyMetrics(inputs, nominalResults, budgetSummary, pensionSummary.atOfficial); } catch { return null; }
         },
-        [inputsValid, inputs, results, budgetSummary, pensionSummary.atOfficial]
+        [inputsValid, inputs, nominalResults, budgetSummary, pensionSummary.atOfficial]
     );
 
     // Safe / Surplus bucket allocation & health verdict
@@ -914,9 +920,9 @@ export default function RetirementSummaryView({
     const bucketHealth = useMemo(
         () => {
             if (!inputsValid || !summaryAnalytics.crashSummary) return null;
-            try { return computeBucketHealthSummary(inputs, results, summaryAnalytics.crashSummary); } catch { return null; }
+            try { return computeBucketHealthSummary(inputs, nominalResults, summaryAnalytics.crashSummary); } catch { return null; }
         },
-        [inputsValid, inputs, results, summaryAnalytics.crashSummary]
+        [inputsValid, inputs, nominalResults, summaryAnalytics.crashSummary]
     );
 
     // Life events summary (total expenses, total income, net impact)
@@ -935,9 +941,9 @@ export default function RetirementSummaryView({
     const topDrivers = useMemo(
         () => {
             if (!inputsValid) return [];
-            try { return computeTopSensitivityDrivers(deferredInputs, deferredResults?.balanceAtEnd ?? endBalance); } catch { return []; }
+            try { return computeTopSensitivityDrivers(deferredInputs, deferredNominalResults?.balanceAtEnd ?? nominalResults?.balanceAtEnd ?? endBalance); } catch { return []; }
         },
-        [inputsValid, deferredInputs, deferredResults?.balanceAtEnd, endBalance]
+        [inputsValid, deferredInputs, deferredNominalResults?.balanceAtEnd, nominalResults?.balanceAtEnd, endBalance]
     );
     const maxDriverAbs = useMemo(
         () => Math.max(1, ...topDrivers.map((d) => Math.max(Math.abs(d.upside), Math.abs(d.downside)))),
@@ -972,21 +978,28 @@ export default function RetirementSummaryView({
     // Deterministic score from the same criteria the AI gets (account amounts, so the value-view switch does not move it)
     const codeScore = useMemo(() => {
         if (!summaryAnalytics.crashSummary) return null;
-        const scoreResults = accountResults || results;
-        let scoreFire = null;
-        try { scoreFire = computeFireAndSafetyMetrics(inputs, scoreResults, budgetSummary, null); } catch { scoreFire = null; }
-        const monthly = Math.max(0, parseFloat(inputs?.monthlyNetIncomeDesired) || 0);
+        const scoreResults = nominalResults;
+        const baseDesired = Math.max(0, parseFloat(inputs?.monthlyNetIncomeDesired) || 0);
+        const monthly = (() => {
+            if (budgetSummary?.targetAvg > 0) return budgetSummary.targetAvg;
+            const overrides = inputs?.yearlyIncomeOverrides;
+            if (overrides && typeof overrides === 'object' && Object.keys(overrides).length > 0) {
+                const vals = Object.values(overrides).map((v) => parseFloat(v)).filter((v) => Number.isFinite(v) && v > 0);
+                if (vals.length > 0) return vals.reduce((s, v) => s + v, 0) / vals.length;
+            }
+            return baseDesired;
+        })();
         const end = Number(scoreResults?.balanceAtEnd) || 0;
         return computeReadinessScore({
             crashSummary: summaryAnalytics.crashSummary,
             monteCarlo,
             historicalBacktest,
-            fireMetrics: scoreFire,
+            fireMetrics,
             budgetSummary,
             endBalanceMonthsOfSpending: monthly > 0 ? Math.round((end / monthly) * 10) / 10 : null,
             fundingGap: (Number(scoreResults?.balanceAtRetirement) || 0) - (Number(scoreResults?.requiredCapitalAtRetirement) || 0),
         }, scoreResults);
-    }, [summaryAnalytics.crashSummary, monteCarlo, historicalBacktest, accountResults, results, inputs, budgetSummary]);
+    }, [summaryAnalytics.crashSummary, monteCarlo, historicalBacktest, nominalResults, inputs, budgetSummary, fireMetrics]);
     const codeScoreStatus = codeScore ? (codeScore.score >= STRONG_SCORE ? 'pass' : codeScore.score >= 60 ? 'partial' : 'fail') : null;
     const [showScoreCompare, setShowScoreCompare] = useState(false);
     const compareTitle = isHe ? 'לחץ להשוואת הקריטריונים: מחושב מול AI' : 'Click to compare the criteria: computed vs AI';
@@ -1019,6 +1032,28 @@ export default function RetirementSummaryView({
                         : 'Fix the values in the form and the summary is recalculated. If the current age comes from the birth date, it grows over time and can pass the retirement age.'}
                 </p>
             </div>
+        );
+    }
+
+    if (showJourneyView) {
+        return (
+            <React.Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-7 w-7 border-b-2 border-indigo-400" /></div>}>
+                <RetirementJourneyView
+                    inputs={inputs}
+                    results={results}
+                    budgetData={budgetRaw}
+                    fiscalParameters={fiscalParameters}
+                    familyStatus={familyStatus}
+                    purchasingPowerView={purchasingPowerView}
+                    budgetInflationRatePct={budgetInflationPct}
+                    budgetTargetRatio={budgetTargetRatio}
+                    valueViewEnabled={valueViewEnabled}
+                    language={language}
+                    isLight={isLight}
+                    onBack={() => setShowJourneyView(false)}
+                    onOpenAgeHorizon={onOpenAgeHorizon}
+                />
+            </React.Suspense>
         );
     }
 
@@ -1077,6 +1112,21 @@ export default function RetirementSummaryView({
                     {valueViewEnabled && (
                         <ValueViewToggle inputs={configuredInputs} language={language} isLight={isLight} variant="pill" />
                     )}
+                    <button
+                        type="button"
+                        onClick={() => setShowJourneyView(true)}
+                        disabled={!results?.history?.length}
+                        data-testid="summary-open-journey-btn"
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors print:hidden disabled:opacity-50 ${
+                            isLight
+                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                                : 'bg-indigo-500/20 text-indigo-200 border-indigo-400/35 hover:bg-indigo-500/30'
+                        }`}
+                        title={isHe ? 'ציר זמן שנתי מלא מהיום עד תחילת שנות הפנסיה' : 'Full annual timeline from today through early pension years'}
+                    >
+                        <CalendarRange size={13} />
+                        <span>{isHe ? 'מסע לפרישה' : 'Journey Timeline'}</span>
+                    </button>
                     <button
                         type="button"
                         onClick={() => setShowReport(true)}

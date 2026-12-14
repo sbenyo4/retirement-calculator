@@ -114,7 +114,7 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
             const retEndAge = parseFloat(inputs?.retirementEndAge) || 65;
             const officialAge = parseFloat(inputs?.pensionOfficialRetirementAge) || 67;
             const pensionInterestRate = parseFloat(inputs?.pensionInterestRate) || 4;
-            const capitalReturnRate = parseFloat(inputs?.pensionCapitalReturnRate ?? inputs?.annualReturnRate) || 4;
+            const capitalReturnRate = parseFloat(inputs?.pensionCapitalReturnRate ?? inputs?.pensionInterestRate ?? inputs?.annualReturnRate) || 4;
             const summaryObj = calculateRetirementIncomeSummary({
                 capitalIncludesProjectedLumpSums: Boolean(inputs?.includePensionInProjection),
                 currentAge: parseFloat(inputs?.currentAge),
@@ -124,6 +124,7 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
                 capital: Math.max(0, Number(results?.balanceAtEnd) || 0),
                 monthlyExpenses: parseFloat(inputs?.monthlyNetIncomeDesired) || 0,
                 capitalReturnRate,
+                capitalGainsTaxRate: parseFloat(inputs?.taxRate) || 0,
                 parameters: {
                     ...(inputs?.fiscalParameters || {}),
                     retirementAge: officialAge,
@@ -166,7 +167,20 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
     }
     // How one year of delay moves each scoring criterion (same monthly withdrawal) — data to reason about the age
     try {
-        delayCriteria = computeOneYearDelayCriteria(inputs, results, budgetData);
+        delayCriteria = computeOneYearDelayCriteria(inputs, results, budgetData, {
+            crashSummary,
+            monteCarlo,
+            historicalBacktest,
+            fireMetrics,
+            budgetSummary,
+            endBalanceMonthsOfSpending: (() => {
+                const baseD = Math.max(0, parseFloat(inputs?.monthlyNetIncomeDesired) || 0);
+                const mD = budgetSummary?.targetAvg > 0 ? budgetSummary.targetAvg : baseD;
+                const eb = Number(results?.balanceAtEnd) || 0;
+                return mD > 0 ? Math.round((eb / mD) * 10) / 10 : null;
+            })(),
+            fundingGap: (Number(results?.balanceAtRetirement) || 0) - (Number(results?.requiredCapitalAtRetirement) || 0),
+        });
     } catch (err) {
         logger.warn('AI readiness delay criteria skipped:', err);
     }
@@ -176,7 +190,16 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
         logger.warn('AI readiness bucket health skipped:', err);
     }
 
-    const monthlyDesired = Math.max(0, parseFloat(inputs?.monthlyNetIncomeDesired) || 0);
+    const baseDesired = Math.max(0, parseFloat(inputs?.monthlyNetIncomeDesired) || 0);
+    const monthlyDesired = (() => {
+        if (budgetSummary?.targetAvg > 0) return budgetSummary.targetAvg;
+        const overrides = inputs?.yearlyIncomeOverrides;
+        if (overrides && typeof overrides === 'object' && Object.keys(overrides).length > 0) {
+            const vals = Object.values(overrides).map((v) => parseFloat(v)).filter((v) => Number.isFinite(v) && v > 0);
+            if (vals.length > 0) return vals.reduce((s, v) => s + v, 0) / vals.length;
+        }
+        return baseDesired;
+    })();
     const endBalance = Number(results?.balanceAtEnd) || 0;
     const endBalanceMonthsOfSpending = monthlyDesired > 0
         ? Math.round((endBalance / monthlyDesired) * 10) / 10

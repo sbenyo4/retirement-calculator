@@ -978,28 +978,42 @@ export function createDefaultIncomeSources(inputs) {
  * Projects enabled pension sources (current assets grown at real rates) the same way for
  * every consumer of the main projection: the monthly annuity schedule and the lump sums.
  */
-function projectPensionSourcesForProjection(inputs) {
-    const currentAge = parseFloat(inputs.currentAge) || 30;
-    const officialAge = parseFloat(inputs.pensionOfficialRetirementAge) || 67;
-    const inflationRate = parseFloat(inputs.inflationRate) || 0;
+/**
+ * Shared pension projection pipeline: projects enabled pension/provident/capital sources,
+ * resolves Form 161d + National Insurance parameters, and splits annuity vs NI sources.
+ * Used across main projection (`deflateReturns: true`), AgeHorizonModal, and EarlyPensionAnalysis.
+ */
+export function buildPensionProjectionModel(inputs, {
+    sources = null,
+    deflateReturns = false,
+    fallbackReturnRate = null,
+} = {}) {
+    const currentAge = parseFloat(inputs?.currentAge) || 30;
+    const officialAge = parseFloat(inputs?.pensionOfficialRetirementAge) || 67;
+    const inflationRate = parseFloat(inputs?.inflationRate) || 0;
     const toRealRate = (nominal) => (
         inflationRate !== 0
             ? (((1 + (nominal || 0) / 100) / (1 + inflationRate / 100)) - 1) * 100
             : (nominal || 0)
     );
-    const nominalPensionRate = parseFloat(inputs.pensionInterestRate ?? inputs.annualReturnRate) || 0;
-    const realPensionReturnRate = toRealRate(nominalPensionRate);
-    const familyStatus = inputs.familyStatus || 'single';
-    const ignoreIncomeTest = Boolean(inputs.fiscalParameters?.ignoreIncomeTest);
-    const form161d = inputs.pensionForm161d || null;
-    const baseParams = inputs.fiscalParameters
+    const parsedFallback = fallbackReturnRate !== null && fallbackReturnRate !== undefined
+        ? parseFloat(fallbackReturnRate)
+        : parseFloat(inputs?.pensionInterestRate ?? inputs?.annualReturnRate);
+    const nominalPensionRate = Number.isFinite(parsedFallback) ? parsedFallback : 0;
+    const effectiveFallbackRate = deflateReturns ? toRealRate(nominalPensionRate) : nominalPensionRate;
+    const contribYears = resolveContributionYears(inputs?.contributionYears);
+    const familyStatus = inputs?.familyStatus || 'single';
+    const ignoreIncomeTest = Boolean(inputs?.fiscalParameters?.ignoreIncomeTest);
+    const form161d = inputs?.pensionForm161d || null;
+    const baseParams = inputs?.fiscalParameters
         ? { ...inputs.fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest, ...(form161d ? { form161d } : {}) }
         : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest, ...(form161d ? { form161d } : {}) };
 
-    const projected = inputs.pensionIncomeSources
+    const rawSources = Array.isArray(sources) ? sources : (Array.isArray(inputs?.pensionIncomeSources) ? inputs.pensionIncomeSources : []);
+    const projected = rawSources
         .filter(s => s && s.enabled !== false)
         .map(s => {
-            if (s.currentAsset && inflationRate !== 0 && s.currentAsset.returnRate != null && s.currentAsset.returnRate !== '') {
+            if (deflateReturns && s.currentAsset && inflationRate !== 0 && s.currentAsset.returnRate != null && s.currentAsset.returnRate !== '') {
                 const parsedRate = parseFloat(s.currentAsset.returnRate);
                 if (Number.isFinite(parsedRate)) {
                     const realSourceRate = toRealRate(parsedRate);
@@ -1007,14 +1021,33 @@ function projectPensionSourcesForProjection(inputs) {
                         { ...s, currentAsset: { ...s.currentAsset, returnRate: realSourceRate } },
                         currentAge,
                         officialAge,
-                        realPensionReturnRate
+                        effectiveFallbackRate
                     );
                 }
             }
-            return projectCurrentPensionSource(s, currentAge, officialAge, realPensionReturnRate);
+            return projectCurrentPensionSource(s, currentAge, officialAge, effectiveFallbackRate);
         });
 
-    return { projected, baseParams, officialAge, familyStatus };
+    const annuitySources = getIncomeSourcesWithProvidentAnnuities(projected);
+    const nonNISources = annuitySources.filter(s => s.type !== 'nationalInsurance');
+    const niSource = annuitySources.find(s => s.type === 'nationalInsurance') || null;
+    const niParams = getNationalInsuranceSourceParameters(niSource, baseParams);
+
+    return {
+        projected,
+        annuitySources,
+        nonNISources,
+        niSource,
+        niParams,
+        baseParams,
+        contribYears,
+        officialAge,
+        familyStatus,
+    };
+}
+
+function projectPensionSourcesForProjection(inputs) {
+    return buildPensionProjectionModel(inputs, { deflateReturns: true });
 }
 
 const hasPensionSourcesInProjection = (inputs) => Boolean(inputs?.includePensionInProjection) &&
