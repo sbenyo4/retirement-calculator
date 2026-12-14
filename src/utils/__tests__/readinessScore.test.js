@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { calculateRetirementProjection } from '../calculator';
-import { readinessBreakdownLines, scoreFromBreakdown, computeOneYearDelayCriteria, scoreAtRetirementAge, computeReadinessScore, describeReadinessRubric, findRecommendedRetirementAge, READINESS_THRESHOLDS, STRONG_SCORE } from '../readinessScore';
+import { readinessBreakdownLines, scoreFromBreakdown, computeOneYearDelayCriteria, scoreAtRetirementAge, computeReadinessScore, describeReadinessRubric, findRecommendedRetirementAge, buildFutureYearPlanInputs, computeYearsAheadReadinessScores, READINESS_THRESHOLDS, STRONG_SCORE } from '../readinessScore';
 import { DEFAULT_INPUTS } from '../../constants';
 
 const strongCtx = {
@@ -150,5 +150,41 @@ describe('scoreFromBreakdown', () => {
         const criteria = computeReadinessCriteria(inputs, res, null);
         // Should divide balanceAtEnd by 10,000 (not 25,000)
         expect(criteria.endBalanceMonthsOfSpending).toBeCloseTo(res.balanceAtEnd / 10000, 0);
+    });
+
+    it('computeYearsAheadReadinessScores projects each year to end age with inflation and shifts year overrides', async () => {
+        const nowYear = new Date().getFullYear();
+        const inputs = {
+            ...DEFAULT_INPUTS,
+            currentAge: 60,
+            retirementStartAge: 61,
+            retirementEndAge: 65,
+            currentSavings: 3_000_000,
+            monthlyContribution: 10_000,
+            monthlyNetIncomeDesired: 12_000,
+            annualReturnRate: 6,
+            inflationRate: 2,
+            inflationModel: 'nominal',
+            taxRate: 25,
+            yearlyIncomeOverrides: { [nowYear + 2]: 13_000, [nowYear + 4]: 14_000 },
+        };
+        const baseProj = calculateRetirementProjection(inputs);
+        const snap2 = buildFutureYearPlanInputs(inputs, baseProj, 2, nowYear);
+        expect(snap2.currentAge).toBe(62);
+        expect(snap2.retirementStartAge).toBe(62);
+        expect(snap2.monthlyNetIncomeDesired).toBe(Math.round(12_000 * Math.pow(1.02, 2)));
+        expect(snap2.yearlyIncomeOverrides[nowYear]).toBe(13_000);
+        expect(snap2.yearlyIncomeOverrides[nowYear + 2]).toBe(14_000);
+
+        const rows = await computeYearsAheadReadinessScores(inputs);
+        expect(rows.length).toBe(6); // 0..5 years ahead (ages 60..65)
+        expect(rows[0].isCurrent).toBe(true);
+        expect(rows[0].year).toBe(nowYear);
+        expect(rows[rows.length - 1].year).toBe(nowYear + 5);
+        expect(rows[rows.length - 1].score).toBe(100);
+        for (const r of rows) {
+            expect(r.score).toBeGreaterThanOrEqual(0);
+            expect(r.score).toBeLessThanOrEqual(100);
+        }
     });
 });

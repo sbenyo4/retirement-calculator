@@ -16,6 +16,7 @@ import ChartDataLabels from 'chartjs-plugin-datalabels';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { applyChartScenarioInput, calculateChartScenarioProjection } from '../utils/chartScenarioInputs';
 import { findGoalSeekResultForTargetEndBalance } from '../utils/calculators/goalSeek';
+import { computeYearsAheadReadinessScores } from '../utils/readinessScore';
 import { X, Sparkles, Loader2, ChevronDown, ChevronUp, AlertCircle, WifiOff, KeyRound, CreditCard, FileX, BarChart3 } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
 import { getRangeAIInsights, getGlobalRangeAIInsights, classifyAiError } from '../utils/ai-insights';
@@ -41,8 +42,11 @@ const PARAMETER_TYPES = {
     RETIREMENT_AGE: 'retirementAge',
     RETIREMENT_END_AGE: 'retirementEndAge',
     INFLATION: 'inflation',
-    TARGET_END_BALANCE: 'targetEndBalance'
+    TARGET_END_BALANCE: 'targetEndBalance',
+    YEARS_AHEAD_SCORE: 'yearsAheadScore'
 };
+
+const CURRENT_CALENDAR_YEAR = new Date().getFullYear();
 
 const PARAMETER_CONFIG = {
     [PARAMETER_TYPES.INTEREST]: {
@@ -126,6 +130,16 @@ const PARAMETER_CONFIG = {
         format: (v, lang) => lang === 'he' ? `${(v / 1000000).toFixed(1)}M₪` : `$${(v / 1000000).toFixed(1)}M`,
         unit: '',
         isInverse: true // This parameter shows withdrawal needed for target balance
+    },
+    [PARAMETER_TYPES.YEARS_AHEAD_SCORE]: {
+        min: CURRENT_CALENDAR_YEAR,
+        max: CURRENT_CALENDAR_YEAR + 60,
+        step: 1,
+        defaultRange: [CURRENT_CALENDAR_YEAR, CURRENT_CALENDAR_YEAR + 15],
+        inputKey: '_currentYear',
+        format: (v) => `${v}`,
+        unit: '',
+        isScore: true
     }
 };
 
@@ -214,10 +228,38 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
 
     // Get config for current parameter
     const config = PARAMETER_CONFIG[parameterType];
+    const isScoreMode = parameterType === PARAMETER_TYPES.YEARS_AHEAD_SCORE;
+    const [yearsAheadRows, setYearsAheadRows] = useState([]);
+    const [isLoadingYearsAhead, setIsLoadingYearsAhead] = useState(false);
+
+    React.useEffect(() => {
+        if (!isOpen || !isScoreMode) return undefined;
+        const controller = new AbortController();
+        setIsLoadingYearsAhead(true);
+        setYearsAheadRows([]);
+        computeYearsAheadReadinessScores(inputs, {
+            signal: controller.signal,
+            onProgress: (partial) => setYearsAheadRows(partial),
+        })
+            .then((rows) => {
+                if (!controller.signal.aborted) {
+                    setYearsAheadRows(rows);
+                    setIsLoadingYearsAhead(false);
+                }
+            })
+            .catch((err) => {
+                if (err?.name !== 'AbortError') {
+                    setIsLoadingYearsAhead(false);
+                }
+            });
+        return () => controller.abort();
+    }, [isOpen, isScoreMode, inputs]);
 
     // Dynamic range based on current input value (preserve explicit 0%)
     const parsedCurInput = parseFloat(inputs[config.inputKey]);
-    const currentValue = Number.isFinite(parsedCurInput) ? parsedCurInput : config.defaultRange[0];
+    const currentValue = isScoreMode
+        ? CURRENT_CALENDAR_YEAR
+        : (Number.isFinite(parsedCurInput) ? parsedCurInput : config.defaultRange[0]);
 
     // State for range controls
     const [rangeMin, setRangeMin] = useState(() => {
@@ -278,6 +320,12 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
             const hi = Math.min(newConfig.max, Math.max(lo + 5, 70, Math.round(newCurrentValue) + 5));
             setRangeMin(lo);
             setRangeMax(hi);
+        } else if (newType === PARAMETER_TYPES.YEARS_AHEAD_SCORE) {
+            const curAge = parseFloat(inputs.currentAge) || 50;
+            const endAge = parseFloat(inputs.retirementEndAge) || curAge + 15;
+            const totalYrs = Math.max(1, Math.round(endAge - curAge));
+            setRangeMin(CURRENT_CALENDAR_YEAR);
+            setRangeMax(Math.min(newConfig.max, CURRENT_CALENDAR_YEAR + totalYrs));
         } else {
             setRangeMin(Math.max(newConfig.min, newCurrentValue - 5));
             setRangeMax(Math.min(newConfig.max, newCurrentValue + 5));
@@ -288,6 +336,25 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
     // Calculate results for each value in range
     const rangeResults = useMemo(() => {
         if (!isOpen) return [];
+        if (parameterType === PARAMETER_TYPES.YEARS_AHEAD_SCORE) {
+            const effectiveMin = Math.max(config.min, rangeMin);
+            const effectiveMax = Math.min(config.max, rangeMax);
+            const step = Math.max(1, Math.round(stepSize));
+            return yearsAheadRows
+                .filter((r) => r.year >= effectiveMin && r.year <= effectiveMax && ((r.year - effectiveMin) % step === 0 || r.year === effectiveMax))
+                .map((r) => ({
+                    value: r.year,
+                    label: String(r.year),
+                    age: r.age,
+                    balanceAtEnd: r.score,
+                    score: r.score,
+                    projectedBalance: r.projectedBalance,
+                    endBalance: r.endBalance,
+                    surplus: 0,
+                    ranOutAtAge: r.ranOutAtAge,
+                    isCurrent: r.isCurrent,
+                }));
+        }
         const results = [];
 
         // Validation: Verify basic age constraints before looping
@@ -354,7 +421,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
         }
 
         return results;
-    }, [isOpen, inputs, rangeMin, rangeMax, stepSize, parameterType, config, currentValue, language, t]);
+    }, [isOpen, inputs, rangeMin, rangeMax, stepSize, parameterType, config, currentValue, language, t, yearsAheadRows]);
 
     // Helper to calculate Average Impact over the FULL VALID RANGE
     // This answers: "On average, how much does the balance change per 1 unit step across the whole likely range?"
@@ -508,9 +575,26 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
     // Chart data
     const chartData = useMemo(() => {
         const isTargetBalance = parameterType === PARAMETER_TYPES.TARGET_END_BALANCE;
-        const chartLabel = isTargetBalance
-            ? (t('requiredWithdrawal') || 'Required Withdrawal')
-            : (t('balanceAtEndShort') || 'End Balance');
+        const chartLabel = isScoreMode
+            ? (language === 'he' ? 'ציון מחושב' : 'Readiness Score')
+            : isTargetBalance
+                ? (t('requiredWithdrawal') || 'Required Withdrawal')
+                : (t('balanceAtEndShort') || 'End Balance');
+
+        const scoreBg = (r) => {
+            if (r.isCurrent) return 'rgba(250, 204, 21, 0.85)';
+            if (r.score >= 85) return 'rgba(52, 211, 153, 0.78)';
+            if (r.score >= 70) return 'rgba(56, 189, 248, 0.78)';
+            if (r.score >= 50) return 'rgba(251, 191, 36, 0.78)';
+            return 'rgba(248, 113, 113, 0.78)';
+        };
+        const scoreBorder = (r) => {
+            if (r.isCurrent) return 'rgb(250, 204, 21)';
+            if (r.score >= 85) return 'rgb(52, 211, 153)';
+            if (r.score >= 70) return 'rgb(56, 189, 248)';
+            if (r.score >= 50) return 'rgb(251, 191, 36)';
+            return 'rgb(248, 113, 113)';
+        };
 
         return {
             labels: rangeResults.map(r => r.label),
@@ -518,28 +602,32 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                 label: chartLabel,
                 data: rangeResults.map(r => r.balanceAtEnd),
                 backgroundColor: rangeResults.map(r =>
-                    r.isCurrent
-                        ? 'rgba(250, 204, 21, 0.8)' // Yellow for current
-                        : isTargetBalance
-                            ? 'rgba(99, 102, 241, 0.7)' // Indigo for target balance mode
-                            : !r.ranOutAtAge
-                                ? 'rgba(52, 211, 153, 0.7)' // Green
-                                : 'rgba(248, 113, 113, 0.7)' // Red
+                    isScoreMode
+                        ? scoreBg(r)
+                        : r.isCurrent
+                            ? 'rgba(250, 204, 21, 0.8)' // Yellow for current
+                            : isTargetBalance
+                                ? 'rgba(99, 102, 241, 0.7)' // Indigo for target balance mode
+                                : !r.ranOutAtAge
+                                    ? 'rgba(52, 211, 153, 0.7)' // Green
+                                    : 'rgba(248, 113, 113, 0.7)' // Red
                 ),
                 borderColor: rangeResults.map(r =>
-                    r.isCurrent
-                        ? 'rgb(250, 204, 21)'
-                        : isTargetBalance
-                            ? 'rgb(99, 102, 241)'
-                            : !r.ranOutAtAge
-                                ? 'rgb(52, 211, 153)'
-                                : 'rgb(248, 113, 113)'
+                    isScoreMode
+                        ? scoreBorder(r)
+                        : r.isCurrent
+                            ? 'rgb(250, 204, 21)'
+                            : isTargetBalance
+                                ? 'rgb(99, 102, 241)'
+                                : !r.ranOutAtAge
+                                    ? 'rgb(52, 211, 153)'
+                                    : 'rgb(248, 113, 113)'
                 ),
                 borderWidth: rangeResults.map(r => r.isCurrent ? 3 : 1),
                 borderRadius: 4,
             }]
         };
-    }, [rangeResults, t, parameterType]);
+    }, [rangeResults, t, parameterType, isScoreMode, language]);
 
     // Calculate Average Change per Step
     const avgChange = useMemo(() => {
@@ -578,6 +666,19 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                 callbacks: {
                     label: (context) => {
                         const value = context.parsed.y;
+                        if (isScoreMode) {
+                            const r = rangeResults[context.dataIndex];
+                            const lines = [
+                                `${language === 'he' ? 'ציון מחושב' : 'Readiness Score'}: ${Math.round(value)}/100`,
+                            ];
+                            if (r?.projectedBalance != null) {
+                                lines.push(`${language === 'he' ? 'יתרה צפויה בשנה זו' : 'Projected balance'}: ${formatCurrency(r.projectedBalance, language)}`);
+                            }
+                            if (r?.endBalance != null) {
+                                lines.push(`${t('balanceAtEndShort') || (language === 'he' ? 'יתרה בסוף' : 'End Balance')}: ${formatCurrency(r.endBalance, language)}`);
+                            }
+                            return lines;
+                        }
                         const formatted = formatCurrency(value, language);
                         const labelText = parameterType === PARAMETER_TYPES.TARGET_END_BALANCE
                             ? (t('requiredWithdrawal') || 'Required Withdrawal')
@@ -587,10 +688,13 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                     title: (items) => {
                         const idx = items[0].dataIndex;
                         const result = rangeResults[idx];
+                        const agePart = isScoreMode && result?.age != null
+                            ? (language === 'he' ? ` (גיל ${result.age})` : ` (Age ${result.age})`)
+                            : '';
                         if (result?.isCurrent) {
-                            return `${items[0].label} (${t('currentValue') || 'Current'})`;
+                            return `${items[0].label}${agePart} (${t('currentValue') || 'Current'})`;
                         }
-                        return items[0].label;
+                        return `${items[0].label}${agePart}`;
                     }
                 }
             },
@@ -609,7 +713,7 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                     size: 10,
                     weight: '700'
                 },
-                formatter: (value) => formatCompactNumber(value)
+                formatter: (value) => (isScoreMode ? `${Math.round(value)}` : formatCompactNumber(value))
             }
         },
         scales: {
@@ -631,16 +735,18 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                 }
             },
             y: {
+                ...(isScoreMode ? { min: 0, max: 100 } : {}),
                 grid: { color: theme === 'light' ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.1)' },
                 ticks: {
                     color: theme === 'light' ? '#475569' : '#9ca3af',
-                    callback: (val) => formatCompactNumber(val)
+                    callback: (val) => (isScoreMode ? `${val}` : formatCompactNumber(val))
                 }
             }
         }
-    }), [language, parameterType, rangeResults, t, theme]);
+    }), [language, parameterType, rangeResults, t, theme, isScoreMode]);
 
     const endAgeLabel = t('retirementEndAge') || (language === 'he' ? 'גיל סיום פרישה' : 'Retirement End Age');
+    const yearsAheadScoreLabel = language === 'he' ? 'שנים קדימה (ציון מחושב)' : 'Years Ahead (Readiness Score)';
     const parameterOptions = inputs.enableBuckets ? [
         { value: PARAMETER_TYPES.ACCUMULATION_RATE, label: t('accumulationRate') || 'Accumulation Rate' },
         { value: PARAMETER_TYPES.SAFE_RATE, label: t('safeRate') || 'Safe Rate' },
@@ -649,14 +755,16 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
         { value: PARAMETER_TYPES.RETIREMENT_AGE, label: t('retirementAge') || 'Retirement Age' },
         { value: PARAMETER_TYPES.RETIREMENT_END_AGE, label: endAgeLabel },
         { value: PARAMETER_TYPES.INFLATION, label: t('inflationRate') || 'Inflation Rate' },
-        { value: PARAMETER_TYPES.TARGET_END_BALANCE, label: t('targetEndBalance') || 'Target End Balance' }
+        { value: PARAMETER_TYPES.TARGET_END_BALANCE, label: t('targetEndBalance') || 'Target End Balance' },
+        { value: PARAMETER_TYPES.YEARS_AHEAD_SCORE, label: yearsAheadScoreLabel }
     ] : [
         { value: PARAMETER_TYPES.INTEREST, label: t('interestRate') || 'Interest Rate' },
         { value: PARAMETER_TYPES.INCOME, label: t('monthlyIncome') || 'Monthly Income' },
         { value: PARAMETER_TYPES.RETIREMENT_AGE, label: t('retirementAge') || 'Retirement Age' },
         { value: PARAMETER_TYPES.RETIREMENT_END_AGE, label: endAgeLabel },
         { value: PARAMETER_TYPES.INFLATION, label: t('inflationRate') || 'Inflation Rate' },
-        { value: PARAMETER_TYPES.TARGET_END_BALANCE, label: t('targetEndBalance') || 'Target End Balance' }
+        { value: PARAMETER_TYPES.TARGET_END_BALANCE, label: t('targetEndBalance') || 'Target End Balance' },
+        { value: PARAMETER_TYPES.YEARS_AHEAD_SCORE, label: yearsAheadScoreLabel }
     ];
 
     const currentParamLabel = parameterOptions.find(o => o.value === parameterType)?.label || parameterType;
@@ -923,7 +1031,20 @@ export function SensitivityRangeModal({ isOpen, onClose, inputs, t, language, ai
                             <div className={`flex items-center justify-center w-5 h-5 rounded-full ${theme === 'light' ? 'bg-blue-100 text-blue-600' : 'bg-blue-900/50 text-blue-400'}`}>
                                 <span className="text-xs font-bold">∑</span>
                             </div>
-                            <span className="font-medium">{t('averageChange') || 'Avg Change'}: <span className="font-bold">{formatCompactNumber(avgChange)}</span></span>
+                            <span className="font-medium">
+                                {t('averageChange') || 'Avg Change'}:{' '}
+                                <span className="font-bold">
+                                    {isScoreMode
+                                        ? `${avgChange.toFixed(1)} ${language === 'he' ? 'נק׳' : 'pts'}`
+                                        : formatCompactNumber(avgChange)}
+                                </span>
+                            </span>
+                            {isScoreMode && isLoadingYearsAhead && (
+                                <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
+                                    <Loader2 size={12} className="animate-spin" />
+                                    {language === 'he' ? 'מחשב ציונים...' : 'Computing scores...'}
+                                </span>
+                            )}
                         </div>
 
                         {/* Current Value Indicator - hidden for TARGET_END_BALANCE when no target is set */}

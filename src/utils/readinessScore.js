@@ -352,3 +352,203 @@ export function computeOneYearDelayCriteria(inputs, results, budgetData = null) 
         delayed: pick({ ...base, retirementStartAge: delayedAge }),
     };
 }
+
+function shiftYearMap(map, yearsAhead, minSourceYear) {
+    if (!map || typeof map !== 'object') return map;
+    const out = {};
+    for (const [k, v] of Object.entries(map)) {
+        const y = parseInt(k, 10);
+        if (Number.isFinite(y) && y >= minSourceYear) {
+            out[y - yearsAhead] = v;
+        }
+    }
+    return out;
+}
+
+function shiftDateStringByYears(dateStr, yearsAhead) {
+    if (typeof dateStr !== 'string' || !dateStr) return dateStr;
+    const m = /^(\d{4})(.*)$/.exec(dateStr.trim());
+    if (!m) return dateStr;
+    const yr = parseInt(m[1], 10);
+    if (!Number.isFinite(yr)) return dateStr;
+    return `${yr - yearsAhead}${m[2]}`;
+}
+
+function interpolateHistoryBalance(history, targetAge, fallbackBalance) {
+    if (!Array.isArray(history) || history.length === 0) return fallbackBalance;
+    if (targetAge <= history[0].age) return Number(history[0].balance) || 0;
+    const last = history[history.length - 1];
+    if (targetAge >= last.age) return Number(last.balance) || 0;
+    for (let i = 0; i < history.length - 1; i++) {
+        const a0 = Number(history[i].age);
+        const a1 = Number(history[i + 1].age);
+        if (targetAge >= a0 && targetAge <= a1) {
+            const b0 = Number(history[i].balance) || 0;
+            const b1 = Number(history[i + 1].balance) || 0;
+            if (a1 === a0) return b1;
+            const t = (targetAge - a0) / (a1 - a0);
+            return b0 + (b1 - b0) * t;
+        }
+    }
+    return fallbackBalance;
+}
+
+/**
+ * Builds the plan's inputs as they will look `yearsAhead` calendar years from today,
+ * assuming the plan unfolds as projected (portfolio at projected nominal balance,
+ * inflation applied to desired spending, and year-keyed overrides/events shifted forward).
+ */
+export function buildFutureYearPlanInputs(inputs, baseProjection, yearsAhead, nowYear = new Date().getFullYear()) {
+    const base = { ...inputs, targetEndBalance: '' };
+    if (yearsAhead <= 0) return base;
+
+    const currentAge = parseFloat(inputs?.currentAge) || 0;
+    const retStartAge = parseFloat(inputs?.retirementStartAge) || currentAge;
+    const retEndAge = parseFloat(inputs?.retirementEndAge) || retStartAge + 1;
+    const futureAge = Math.min(retEndAge, Math.round((currentAge + yearsAhead) * 100) / 100);
+    const futureBalance = Math.max(0, Math.round(
+        interpolateHistoryBalance(baseProjection?.history, futureAge, parseFloat(inputs?.currentSavings) || 0)
+    ));
+    const minSourceYear = nowYear + yearsAhead;
+    const inflationPct = parseFloat(inputs?.inflationRate) || 0;
+    const inflFactor = (inputs?.inflationModel !== 'real' && inflationPct > 0)
+        ? Math.pow(1 + inflationPct / 100, yearsAhead)
+        : 1;
+    const baseDesired = parseFloat(inputs?.monthlyNetIncomeDesired) || 0;
+
+    const shiftedAdditionalIncome = Array.isArray(inputs?.additionalYearlyIncome)
+        ? inputs.additionalYearlyIncome
+            .map((e) => {
+                if (!e) return null;
+                const from = parseInt(e.startYear, 10);
+                const to = e.endYear ? parseInt(e.endYear, 10) : from;
+                if (!Number.isFinite(from) || to < minSourceYear) return null;
+                return {
+                    ...e,
+                    startYear: Math.max(nowYear, from - yearsAhead),
+                    endYear: to - yearsAhead,
+                };
+            })
+            .filter(Boolean)
+        : inputs?.additionalYearlyIncome;
+
+    const shiftedEvents = Array.isArray(inputs?.lifeEvents)
+        ? inputs.lifeEvents
+            .map((ev) => {
+                if (!ev) return null;
+                const startM = /^(\d{4})/.exec(String(ev.startDate || ''));
+                const endM = /^(\d{4})/.exec(String(ev.endDate || ''));
+                const startYr = startM ? parseInt(startM[1], 10) : null;
+                const endYr = endM ? parseInt(endM[1], 10) : startYr;
+                if (endYr !== null && endYr < minSourceYear) return null;
+                return {
+                    ...ev,
+                    ...(ev.startDate ? { startDate: shiftDateStringByYears(ev.startDate, yearsAhead) } : {}),
+                    ...(ev.endDate ? { endDate: shiftDateStringByYears(ev.endDate, yearsAhead) } : {}),
+                };
+            })
+            .filter(Boolean)
+        : inputs?.lifeEvents;
+
+    return {
+        ...base,
+        currentAge: futureAge,
+        currentSavings: futureBalance,
+        retirementStartAge: Math.max(futureAge, retStartAge),
+        monthlyNetIncomeDesired: Math.round(baseDesired * inflFactor),
+        yearlyIncomeOverrides: shiftYearMap(inputs?.yearlyIncomeOverrides, yearsAhead, minSourceYear),
+        variableRates: shiftYearMap(inputs?.variableRates, yearsAhead, minSourceYear),
+        safeVariableRates: shiftYearMap(inputs?.safeVariableRates, yearsAhead, minSourceYear),
+        surplusVariableRates: shiftYearMap(inputs?.surplusVariableRates, yearsAhead, minSourceYear),
+        additionalYearlyIncome: shiftedAdditionalIncome,
+        lifeEvents: shiftedEvents,
+    };
+}
+
+/**
+ * Evaluates the deterministic readiness score (0–100) for every future year from today
+ * through `retirementEndAge`, assuming the plan unfolds as projected with inflation.
+ */
+export async function computeYearsAheadReadinessScores(inputs, {
+    budgetData = null,
+    budgetPreferences = null,
+    signal,
+    onProgress,
+} = {}) {
+    const currentAge = parseFloat(inputs?.currentAge);
+    const retStartAge = parseFloat(inputs?.retirementStartAge);
+    const retEndAge = parseFloat(inputs?.retirementEndAge);
+    if (!Number.isFinite(currentAge) || !Number.isFinite(retStartAge) || !Number.isFinite(retEndAge) || retEndAge <= currentAge) {
+        return [];
+    }
+
+    let baseProjection;
+    try {
+        baseProjection = calculateRetirementProjection(inputs);
+    } catch {
+        return [];
+    }
+
+    const nowYear = new Date().getFullYear();
+    const totalYears = Math.max(1, Math.round(retEndAge - currentAge));
+    const rows = [];
+
+    for (let k = 0; k <= totalYears; k++) {
+        await yieldToUi();
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+        const futureAge = Math.min(retEndAge, Math.round((currentAge + k) * 100) / 100);
+        const year = nowYear + k;
+        const projectedBalance = Math.max(0, Math.round(
+            k === 0
+                ? (parseFloat(inputs?.currentSavings) || 0)
+                : interpolateHistoryBalance(baseProjection?.history, futureAge, parseFloat(inputs?.currentSavings) || 0)
+        ));
+
+        // Final plan year (0 years left): plan reached its end age with positive balance -> 100, else 0
+        if (futureAge >= retEndAge - 0.08) {
+            const survived = projectedBalance > 0 && !baseProjection?.ranOutAtAge;
+            rows.push({
+                year,
+                age: Math.round(futureAge * 10) / 10,
+                yearsAhead: k,
+                score: survived ? 100 : 0,
+                cap: survived ? 100 : 45,
+                projectedBalance,
+                endBalance: Math.round(Number(baseProjection?.balanceAtEnd) || projectedBalance),
+                ranOutAtAge: baseProjection?.ranOutAtAge ?? null,
+                isCurrent: k === 0,
+            });
+            onProgress?.([...rows]);
+            continue;
+        }
+
+        const futureInputs = buildFutureYearPlanInputs(inputs, baseProjection, k, nowYear);
+        let candidateResults;
+        try {
+            candidateResults = k === 0 ? baseProjection : calculateRetirementProjection(futureInputs);
+        } catch {
+            continue;
+        }
+
+        const { score, cap } = computeReadinessScore(
+            computeReadinessCriteria(futureInputs, candidateResults, budgetData, budgetPreferences),
+            candidateResults,
+        );
+
+        rows.push({
+            year,
+            age: Math.round(futureAge * 10) / 10,
+            yearsAhead: k,
+            score,
+            cap,
+            projectedBalance,
+            endBalance: Math.round(Number(candidateResults?.balanceAtEnd) || 0),
+            ranOutAtAge: candidateResults?.ranOutAtAge ?? null,
+            isCurrent: k === 0,
+        });
+        onProgress?.([...rows]);
+    }
+
+    return rows;
+}
