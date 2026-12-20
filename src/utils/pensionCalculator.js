@@ -213,7 +213,7 @@ export function calculateNationalInsurance(age, contributionYears = 35, paramete
     };
 }
 
-function getClampedForm161dCommutation(parameters) {
+export function getClampedForm161dCommutation(parameters) {
     const rawCommutation = Math.max(0, parseFloat(parameters?.form161d?.commutationAmount) || 0);
     if (rawCommutation <= 0) return 0;
     const exemptionRules = parameters?.pensionExemption || PENSION_EXEMPTION;
