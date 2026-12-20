@@ -538,7 +538,6 @@ function ProgressRing({ pct, size = 56, stroke = 5, colorClass, trackClass, labe
 
 const EMPTY_CRASH_SUMMARY = { crashes: [], survivedCount: 0, totalCount: 0, worstCrash: null };
 const ReportPreview = React.lazy(() => import('./results/ReportPreview'));
-const RetirementJourneyView = React.lazy(() => import('./RetirementJourneyView'));
 
 export default function RetirementSummaryView({
     profileName,
@@ -601,7 +600,6 @@ export default function RetirementSummaryView({
     const [checklistRaw, setChecklistRaw] = useState(null);
     const [loadingExternal, setLoadingExternal] = useState(Boolean(uid));
     const [showReport, setShowReport] = useState(false);
-    const [showJourneyView, setShowJourneyView] = useState(false);
 
     useEffect(() => {
         if (!uid) {
@@ -1035,28 +1033,6 @@ export default function RetirementSummaryView({
         );
     }
 
-    if (showJourneyView) {
-        return (
-            <React.Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-7 w-7 border-b-2 border-indigo-400" /></div>}>
-                <RetirementJourneyView
-                    inputs={inputs}
-                    results={results}
-                    budgetData={budgetRaw}
-                    fiscalParameters={fiscalParameters}
-                    familyStatus={familyStatus}
-                    purchasingPowerView={purchasingPowerView}
-                    budgetInflationRatePct={budgetInflationPct}
-                    budgetTargetRatio={budgetTargetRatio}
-                    valueViewEnabled={valueViewEnabled}
-                    language={language}
-                    isLight={isLight}
-                    onBack={() => setShowJourneyView(false)}
-                    onOpenAgeHorizon={onOpenAgeHorizon}
-                />
-            </React.Suspense>
-        );
-    }
-
     return (
         <div
             className={`space-y-2.5 pb-2 ${isHe ? 'text-right' : 'text-left'}`}
@@ -1112,21 +1088,6 @@ export default function RetirementSummaryView({
                     {valueViewEnabled && (
                         <ValueViewToggle inputs={configuredInputs} language={language} isLight={isLight} variant="pill" />
                     )}
-                    <button
-                        type="button"
-                        onClick={() => setShowJourneyView(true)}
-                        disabled={!results?.history?.length}
-                        data-testid="summary-open-journey-btn"
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors print:hidden disabled:opacity-50 ${
-                            isLight
-                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
-                                : 'bg-indigo-500/20 text-indigo-200 border-indigo-400/35 hover:bg-indigo-500/30'
-                        }`}
-                        title={isHe ? 'ציר זמן שנתי מלא מהיום עד תחילת שנות הפנסיה' : 'Full annual timeline from today through early pension years'}
-                    >
-                        <CalendarRange size={13} />
-                        <span>{isHe ? 'מסע לפרישה' : 'Journey Timeline'}</span>
-                    </button>
                     <button
                         type="button"
                         onClick={() => setShowReport(true)}
