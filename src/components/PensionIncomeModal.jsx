@@ -55,8 +55,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
     const [maslekaApplyTarget, setMaslekaApplyTarget] = useState(null);
     const [maslekaAppliedKey, setMaslekaAppliedKey] = useState(null);
 
-    const [pensionOfficialRetirementAge, setPensionOfficialRetirementAge] = useState(() =>
-        parseFloat(inputs.pensionOfficialRetirementAge) || DEFAULT_OFFICIAL_RETIREMENT_AGE);
+    const pensionOfficialRetirementAge = parseFloat(inputs.pensionOfficialRetirementAge) || DEFAULT_OFFICIAL_RETIREMENT_AGE;
 
     const calculateEffectiveNI = useCallback((sources, currentRetirementStartAge, extraDeferralYears = 0) => {
         const contributionYears = resolveContributionYears(inputs.contributionYears);
@@ -179,7 +178,9 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
     const canRedoSources = sourcesHistoryIdx.current < sourcesHistory.current.length - 1;
     void sourcesHistoryVersion; // consumed only to trigger re-render
     const [pensionInterestRate, setPensionInterestRate] = useState(() => inputs.pensionInterestRate !== undefined ? parseFloat(inputs.pensionInterestRate) : 4);
-    const [pensionManagerInsuranceAge, setPensionManagerInsuranceAge] = useState(() => inputs.pensionManagerInsuranceAge !== undefined ? parseFloat(inputs.pensionManagerInsuranceAge) : DEFAULT_MANAGER_INSURANCE_AGE);
+    const pensionManagerInsuranceAge = inputs.pensionManagerInsuranceAge !== undefined
+        ? parseFloat(inputs.pensionManagerInsuranceAge)
+        : DEFAULT_MANAGER_INSURANCE_AGE;
     const [pensionForm161d, setPensionForm161d] = useState(() => ({
         pastExemptSeverance: parseFloat(inputs.pensionForm161d?.pastExemptSeverance) || 0,
         commutationAmount: parseFloat(inputs.pensionForm161d?.commutationAmount) || 0,
@@ -187,10 +188,6 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
     }));
     const [showRateTooltip, setShowRateTooltip] = useState(false);
     const rateTooltipRef = useRef(null);
-    const clampPensionAge = (value, fallback) => Math.max(0, Math.min(120, parseFloat(value) || fallback));
-    const adjustPensionAge = (setter, fallback, delta) => {
-        setter(prev => clampPensionAge((parseFloat(prev) || fallback) + delta, fallback));
-    };
     const [deferralYears, setDeferralYears] = useState(() => {
         const savedNiSource = inputs.pensionIncomeSources?.find(source => source.type === 'nationalInsurance');
         return parseInt(savedNiSource?.niDeferralYears, 10) || 0;
@@ -302,11 +299,14 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
             monthlyExpenses,
             capitalReturnRate,
             capitalGainsTaxRate: parseFloat(inputs?.taxRate) || 0,
+            yearlyIncomeOverrides: inputs?.yearlyIncomeOverrides || null,
+            additionalYearlyIncome: inputs?.additionalYearlyIncome || null,
+            lifeEvents: inputs?.lifeEvents || null,
             parameters: fiscalParameters
                 ? { ...fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest: true, form161d: pensionForm161d }
                 : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest: true, form161d: pensionForm161d }
         });
-    }, [incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, pensionForm161d, inputs?.includePensionInProjection, inputs?.currentAge, inputs?.taxRate]);
+    }, [incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, pensionForm161d, inputs?.includePensionInProjection, inputs?.currentAge, inputs?.taxRate, inputs?.yearlyIncomeOverrides, inputs?.additionalYearlyIncome, inputs?.lifeEvents]);
 
     const assetEditor = useCurrentAssetEditor({
         language, effectiveOfficialRetirementAge, inputs, pensionInterestRate, setIncomeSourcesTracked,
@@ -535,6 +535,9 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
             monthlyExpenses,
             capitalReturnRate,
             capitalGainsTaxRate: parseFloat(inputs?.taxRate) || 0,
+            yearlyIncomeOverrides: inputs?.yearlyIncomeOverrides || null,
+            additionalYearlyIncome: inputs?.additionalYearlyIncome || null,
+            lifeEvents: inputs?.lifeEvents || null,
             parameters: fiscalParameters
                 ? { ...fiscalParameters, retirementAge: parseFloat(pensionOfficialRetirementAge) || 67, officialRetirementAge: parseFloat(pensionOfficialRetirementAge) || 67, familyStatus, ignoreIncomeTest: true }
                 : { familyStatus, retirementAge: parseFloat(pensionOfficialRetirementAge) || 67, officialRetirementAge: parseFloat(pensionOfficialRetirementAge) || 67, ignoreIncomeTest: true }
@@ -556,7 +559,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
             ? niStartAge + deferralYears + Math.ceil(fundingCost / deltaNet / 12)
             : null;
         return { niStartAge, niGross, deferredGross, baseNet, deferredNet, deltaNet, balAtNiAge, projectedBalance: Math.max(0, projectedBalance), fundingCost, breakEvenAge };
-    }, [deferralYears, incomeSources, capitalAtRetirement, pensionInterestRate, calculateEffectiveNI, retirementStartAge, retirementEndAge, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, inputs?.includePensionInProjection, inputs?.currentAge, inputs?.taxRate]);
+    }, [deferralYears, incomeSources, capitalAtRetirement, pensionInterestRate, calculateEffectiveNI, retirementStartAge, retirementEndAge, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, inputs?.includePensionInProjection, inputs?.currentAge, inputs?.taxRate, inputs?.yearlyIncomeOverrides, inputs?.additionalYearlyIncome, inputs?.lifeEvents]);
 
     // Guard against staying on a hidden tab (e.g., if NI is disabled while on 'deferral' or AI panel clears)
     useEffect(() => {
@@ -809,74 +812,6 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                                         </div>,
                                         document.body
                                     )}
-                                    <div className={`flex items-center gap-1.5 px-2 py-1 rounded-full ${isLight ? 'bg-sky-50 border border-sky-200' : 'bg-sky-500/10 border border-sky-500/20'}`}>
-                                        <span className={`text-[10px] ${isLight ? 'text-sky-700' : 'text-sky-300'}`}>{language === 'he' ? 'פרישה רשמית' : 'Official age'}</span>
-                                        <span className={`inline-flex items-center rounded border overflow-hidden ${isLight ? 'border-sky-200' : 'border-sky-500/30'}`}>
-                                            <input
-                                                type="number"
-                                                value={pensionOfficialRetirementAge}
-                                                onChange={(e) => setPensionOfficialRetirementAge(clampPensionAge(e.target.value, DEFAULT_OFFICIAL_RETIREMENT_AGE))}
-                                                className={`w-10 px-1 py-0 text-xs text-center no-spinner bg-transparent font-bold border-0 focus:outline-none ${isLight ? 'text-sky-800' : 'text-sky-300'}`}
-                                                min="0"
-                                                max="120"
-                                                step="0.5"
-                                            />
-                                            <span className={`flex flex-col border-s ${isLight ? 'border-sky-200' : 'border-sky-500/30'}`}>
-                                                <button
-                                                    type="button"
-                                                    onMouseDown={(e) => e.preventDefault()}
-                                                    onClick={() => adjustPensionAge(setPensionOfficialRetirementAge, DEFAULT_OFFICIAL_RETIREMENT_AGE, 0.5)}
-                                                    className={`h-3 w-4 text-[9px] leading-none ${isLight ? 'text-sky-700 hover:bg-sky-100' : 'text-sky-300 hover:bg-white/10'}`}
-                                                    aria-label={language === 'he' ? 'הגדל גיל פרישה רשמית' : 'Increase official retirement age'}
-                                                >
-                                                    ▲
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onMouseDown={(e) => e.preventDefault()}
-                                                    onClick={() => adjustPensionAge(setPensionOfficialRetirementAge, DEFAULT_OFFICIAL_RETIREMENT_AGE, -0.5)}
-                                                    className={`h-3 w-4 text-[9px] leading-none ${isLight ? 'text-sky-700 hover:bg-sky-100' : 'text-sky-300 hover:bg-white/10'}`}
-                                                    aria-label={language === 'he' ? 'הקטן גיל פרישה רשמית' : 'Decrease official retirement age'}
-                                                >
-                                                    ▼
-                                                </button>
-                                            </span>
-                                        </span>
-                                    </div>
-                                    <div className={`flex items-center gap-1.5 px-2 py-1 rounded-full ${isLight ? 'bg-fuchsia-50 border border-fuchsia-200' : 'bg-fuchsia-500/10 border border-fuchsia-500/20'}`}>
-                                        <span className={`text-[10px] ${isLight ? 'text-fuchsia-700' : 'text-fuchsia-300'}`}>{language === 'he' ? 'ביטוח מנהלים' : 'Managers age'}</span>
-                                        <span className={`inline-flex items-center rounded border overflow-hidden ${isLight ? 'border-fuchsia-200' : 'border-fuchsia-500/30'}`}>
-                                            <input
-                                                type="number"
-                                                value={pensionManagerInsuranceAge}
-                                                onChange={(e) => setPensionManagerInsuranceAge(clampPensionAge(e.target.value, DEFAULT_MANAGER_INSURANCE_AGE))}
-                                                className={`w-10 px-1 py-0 text-xs text-center no-spinner bg-transparent font-bold border-0 focus:outline-none ${isLight ? 'text-fuchsia-800' : 'text-fuchsia-300'}`}
-                                                min="0"
-                                                max="120"
-                                                step="0.5"
-                                            />
-                                            <span className={`flex flex-col border-s ${isLight ? 'border-fuchsia-200' : 'border-fuchsia-500/30'}`}>
-                                                <button
-                                                    type="button"
-                                                    onMouseDown={(e) => e.preventDefault()}
-                                                    onClick={() => adjustPensionAge(setPensionManagerInsuranceAge, DEFAULT_MANAGER_INSURANCE_AGE, 0.5)}
-                                                    className={`h-3 w-4 text-[9px] leading-none ${isLight ? 'text-fuchsia-700 hover:bg-fuchsia-100' : 'text-fuchsia-300 hover:bg-white/10'}`}
-                                                    aria-label={language === 'he' ? 'הגדל גיל ביטוח מנהלים' : 'Increase managers insurance age'}
-                                                >
-                                                    ▲
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onMouseDown={(e) => e.preventDefault()}
-                                                    onClick={() => adjustPensionAge(setPensionManagerInsuranceAge, DEFAULT_MANAGER_INSURANCE_AGE, -0.5)}
-                                                    className={`h-3 w-4 text-[9px] leading-none ${isLight ? 'text-fuchsia-700 hover:bg-fuchsia-100' : 'text-fuchsia-300 hover:bg-white/10'}`}
-                                                    aria-label={language === 'he' ? 'הקטן גיל ביטוח מנהלים' : 'Decrease managers insurance age'}
-                                                >
-                                                    ▼
-                                                </button>
-                                            </span>
-                                        </span>
-                                    </div>
                                 </div>
                                 <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
                                     {t('pensionIncomeDesc') || 'סיכום הכנסות בפרישה לפי גיל'}

@@ -35,6 +35,7 @@ const LeversModal = React.lazy(() => import('./LeversModal'));
 const PensionIncomeModal = React.lazy(() => import('./PensionIncomeModal'));
 const FiscalUpdateModal = React.lazy(() => import('./FiscalUpdateModal').then(m => ({ default: m.FiscalUpdateModal })));
 const AgeHorizonModal = React.lazy(() => import('./AgeHorizonModal'));
+const TotalBalancesModal = React.lazy(() => import('./TotalBalancesModal'));
 const RetirementSummaryView = React.lazy(() => import('./RetirementSummaryView'));
 
 export const ResultsDashboard = React.memo(function ResultsDashboard({ results: rawResults, inputs, setInputs, t, language, calculationMode, aiResults, simulationResults, aiLoading, aiError, profiles, selectedProfileIds, setSelectedProfileIds, profileResults, showInterestSensitivity, setShowInterestSensitivity, showIncomeSensitivity, setShowIncomeSensitivity, showAgeSensitivity, setShowAgeSensitivity, aiProvider, aiModel, apiKeyOverride, aiInsightsData, setAiInsightsData, fiscalParameters, fiscalParametersUpdatedAt, familyStatus, onUpdateFiscalData, saveGlobalPension, geminiApiKey, onFullWidthChange, activeProfileId, onOpenActualsCheckIn, onOpenProfileHistory, onOpenLifeEvents }) {
@@ -60,6 +61,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
     const [showPensionModal, setShowPensionModal] = useState(false);
     const [showFiscalModal, setShowFiscalModal] = useState(false);
     const [showAgeHorizonModal, setShowAgeHorizonModal] = useState(false);
+    const [showTotalBalancesModal, setShowTotalBalancesModal] = useState(false);
     const pensionAiCacheRef = useRef(new Map());
     const [activeTab, setActiveTab] = useState('numerical'); // 'numerical' | 'insights' | 'budget'
     const [showStrategyComparison, setShowStrategyComparison] = useState(false);
@@ -493,6 +495,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                         onOpenInsights={() => setActiveTab('insights')}
                         onOpenPension={() => setShowPensionModal(true)}
                         onOpenAgeHorizon={() => setShowAgeHorizonModal(true)}
+                        onOpenTotalBalances={() => setShowTotalBalancesModal(true)}
                         onOpenTaxEfficiency={() => setShowTaxEfficiencyModal(true)}
                         onOpenLevers={() => setShowLeversModal(true)}
                         onOpenHistoricalBacktest={() => setShowHistoricalBacktestModal(true)}
@@ -708,7 +711,10 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                             setInputs(prev => ({ ...prev, includePensionInProjection: Boolean(checked) }));
                         }}
                         onSave={async (newIncomeSources, newInterestRate, newAIInsight, newMaslekaSummary, pensionSettings = {}) => {
-                            await saveGlobalPension(newIncomeSources, newInterestRate, newAIInsight, newMaslekaSummary ?? null, pensionSettings);
+                            await saveGlobalPension(newIncomeSources, newInterestRate, newAIInsight, newMaslekaSummary ?? null, {
+                                ...pensionSettings,
+                                saveSourcesGlobally: !activeProfileId,
+                            });
                             setInputs(prev => ({
                                 ...prev,
                                 pensionIncomeSources: newIncomeSources,
@@ -750,6 +756,17 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                         inputs={modalInputs}
                         onClose={() => setShowAgeHorizonModal(false)}
                         t={t}
+                        language={language}
+                    />
+                </Suspense>
+            )}
+            {showTotalBalancesModal && (
+                <Suspense fallback={null}>
+                    <TotalBalancesModal
+                        inputs={modalInputs}
+                        accountResults={rawResults}
+                        onClose={() => setShowTotalBalancesModal(false)}
+                        onOpenPension={() => setShowPensionModal(true)}
                         language={language}
                     />
                 </Suspense>

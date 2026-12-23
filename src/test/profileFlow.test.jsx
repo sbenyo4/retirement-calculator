@@ -18,14 +18,15 @@ vi.mock('../utils/db', () => ({
 
 function Workspace() {
     const { profiles, profilesLoaded, updateProfile, lastLoadedProfileId, markProfileAsLoaded } = useProfiles('p1');
-    const { inputs, setInputs, inputsLoaded } = useRetirementData(profilesLoaded ? profiles[0] : undefined);
-    const context = useDeepCompareMemo(projectionContext(inputs, {}, 'en', 30));
+    const { inputs, setInputs, defaultPensionSources, inputsLoaded } = useRetirementData(profilesLoaded ? profiles[0] : undefined);
+    const context = useDeepCompareMemo(projectionContext(inputs, {}, 'en', 30, defaultPensionSources));
     const [compared] = useProfileComparison(inputsLoaded, ['p1'], profiles, context);
     if (!inputsLoaded) return null;
     const balance = runProjectionWithGoalSeek({ ...inputs, ...context }).projection.balanceAtEnd;
     return <>
         <ProfileManager currentInputs={inputs} onLoad={setInputs} profiles={profiles} t={key => key}
             language="en" lastLoadedProfileId={lastLoadedProfileId}
+            defaultPensionSources={defaultPensionSources}
             onUpdateProfile={updateProfile} onProfileLoad={markProfileAsLoaded} />
         <button onClick={() => setInputs(prev => ({ ...prev, currentSavings: prev.currentSavings + 100000 }))}>Edit</button>
         <output data-testid="current">{balance}</output>
@@ -35,7 +36,7 @@ function Workspace() {
 
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
 
-it('compares against the saved profile, persists only explicit edits and reopens with the global pension', async () => {
+it('compares against the saved profile, persists per-profile pension sources and reopens cleanly', async () => {
     vi.stubGlobal('Worker', undefined);
     let saved = { id: 'p1', name: 'Plan', data: {
         currentAge: 50, retirementStartAge: 60, retirementEndAge: 80,
@@ -63,7 +64,10 @@ it('compares against the saved profile, persists only explicit edits and reopens
     const afterSave = current();
     fireEvent.click(screen.getByTitle('Save changes to profile'));
     await waitFor(() => expect(compared()).toBe(afterSave));
-    expect(saved.data.pensionIncomeSources).toEqual([]);
+    expect(saved.data.pensionIncomeSources).toEqual([
+        { id: 'p', type: 'pension', amount: 8000, startAge: 67, enabled: true },
+        { id: 'ni', type: 'nationalInsurance', enabled: false },
+    ]);
     fireEvent.click(screen.getByText('Edit'));
     expect(current()).not.toBe(afterSave);
     first.unmount();

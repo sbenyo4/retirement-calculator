@@ -1,6 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { normalizeInputs } from '../utils/profileUtils';
-import { extractGlobalPensionFromDoc, mergeGlobalPensionFields } from '../utils/pensionFields';
+import {
+    extractGlobalPensionFromDoc,
+    extractLegacyGlobalSourcesFromDoc,
+    mergeGlobalPensionFields,
+    withFallbackPensionSources,
+} from '../utils/pensionFields';
 import { createDefaultIncomeSources } from '../utils/pensionCalculator';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -15,12 +20,14 @@ export function useRetirementData(startupProfile) {
     const [inputs, setInputs] = useState(() => normalizeInputs({}));
     const [inputsLoaded, setInputsLoaded] = useState(false);
     const [pensionInputs, setPensionInputs] = useState(null);
+    const [defaultPensionSources, setDefaultPensionSources] = useState(null);
     const [loadFailure, setLoadFailure] = useState(null);
 
     // Only explicitly saved profiles are eligible for startup.
     useEffect(() => {
         setLoadFailure(null);
         setPensionInputs(null);
+        setDefaultPensionSources(null);
         setInputs(normalizeInputs({}));
         if (!uid) {
             setInputsLoaded(false);
@@ -34,19 +41,14 @@ export function useRetirementData(startupProfile) {
             try {
                 // Initialize empty inputs
                 let baseInputs = normalizeInputs({});
+                let legacySources = null;
 
                 const pensionData = await getPensionSources(uid);
 
                 if (pensionData) {
-                    let pensionSources = [];
-                    if (Array.isArray(pensionData.sources)) {
-                        pensionSources = pensionData.sources;
-                    } else if (Array.isArray(pensionData)) {
-                        pensionSources = pensionData;
-                    }
-
-                    if (Array.isArray(pensionSources)) {
-                        pensionSources = pensionSources.filter(s => s != null);
+                    const extracted = extractLegacyGlobalSourcesFromDoc(pensionData);
+                    if (Array.isArray(extracted)) {
+                        const pensionSources = [...extracted];
                         const niExists = pensionSources.some(s => s.type === 'nationalInsurance');
                         if (!niExists) {
                             try {
@@ -57,17 +59,21 @@ export function useRetirementData(startupProfile) {
                                 console.error('Error recreating default NI source:', err);
                             }
                         }
+                        legacySources = pensionSources;
                         baseInputs.pensionIncomeSources = pensionSources;
                     }
 
                     baseInputs = {
                         ...baseInputs,
                         ...extractGlobalPensionFromDoc(pensionData),
-                        pensionIncomeSources: baseInputs.pensionIncomeSources,
+                        ...(legacySources ? { pensionIncomeSources: legacySources } : {}),
                     };
                 }
 
-                if (!cancelled) setPensionInputs(baseInputs);
+                if (!cancelled) {
+                    setDefaultPensionSources(legacySources);
+                    setPensionInputs(baseInputs);
+                }
             } catch (err) {
                 console.error('Error loading retirement data from Firestore:', err);
                 if (!cancelled) setLoadFailure('pension');
@@ -85,7 +91,10 @@ export function useRetirementData(startupProfile) {
         if (inputsLoaded || !pensionInputs || startupProfile === undefined) return;
         try {
             setInputs(startupProfile?.data
-                ? mergeGlobalPensionFields(normalizeInputs(startupProfile.data), pensionInputs)
+                ? withFallbackPensionSources(
+                    mergeGlobalPensionFields(normalizeInputs(startupProfile.data), pensionInputs),
+                    pensionInputs.pensionIncomeSources
+                )
                 : pensionInputs);
             setPensionInputs(null);
             setInputsLoaded(true);
@@ -95,11 +104,16 @@ export function useRetirementData(startupProfile) {
     }, [inputsLoaded, pensionInputs, startupProfile]);
 
     /**
-     * Explicitly save global pension sources and optional interest rate.
+     * Explicitly save global pension metadata (Masleka summary, interest rate, ages, 161d, AI insight).
+     * Note: `sources` is only persisted globally when `saveSourcesGlobally` is explicitly true
+     * (e.g. when no profile is active); otherwise `pensionIncomeSources` is per-profile.
      */
     const saveGlobalPension = useCallback(async (sources, interestRate, aiInsight, maslekaSummary, settings = {}) => {
-        if (!uid || !Array.isArray(sources)) throw new Error('Cannot save pension sources');
-        const dataToSave = { sources };
+        if (!uid) throw new Error('Cannot save pension sources');
+        const dataToSave = {};
+        if (settings.saveSourcesGlobally && Array.isArray(sources)) {
+            dataToSave.sources = sources;
+        }
         if (interestRate !== undefined) dataToSave.interestRate = interestRate;
         for (const key of ['officialRetirementAge', 'managerInsuranceAge', 'form161d']) {
             if (settings[key] !== undefined) dataToSave[key] = settings[key];
@@ -112,16 +126,21 @@ export function useRetirementData(startupProfile) {
     }, [uid]);
 
     /**
-     * Safe wrapper for setInputs that preserves global pension fields during partial updates.
+     * Safe wrapper for setInputs that preserves global pension fields and per-profile
+     * `pensionIncomeSources` during partial updates.
      */
     const safeSetInputs = useCallback((update) => {
         setInputs(prev => {
             const next = typeof update === 'function' ? update(prev) : update;
-            return mergeGlobalPensionFields(next, prev, { onlyIfMissing: true });
+            const merged = mergeGlobalPensionFields(next, prev, { onlyIfMissing: true });
+            if (merged && merged.pensionIncomeSources === undefined && Array.isArray(prev?.pensionIncomeSources)) {
+                return { ...merged, pensionIncomeSources: prev.pensionIncomeSources };
+            }
+            return merged;
         });
     }, []);
 
     return {
-        inputs, setInputs: safeSetInputs, saveGlobalPension, inputsLoaded, loadFailure,
+        inputs, setInputs: safeSetInputs, saveGlobalPension, defaultPensionSources, inputsLoaded, loadFailure,
     };
 }

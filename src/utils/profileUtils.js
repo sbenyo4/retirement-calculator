@@ -201,7 +201,6 @@ export const normalizeInputs = (data) => {
 // Global-pension fields live in a separate document, not the profile snapshot —
 // exclude them from change diffs so they never appear as profile edits.
 const HISTORY_DIFF_IGNORE_KEYS = new Set([
-    'pensionIncomeSources',
     'pensionInterestRate',
     'pensionMaslekaSummary',
     'pensionAIInsight',

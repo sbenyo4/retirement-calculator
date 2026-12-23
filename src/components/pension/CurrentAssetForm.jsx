@@ -1,5 +1,6 @@
 import { formatCurrency as formatCurrencyUtil } from '../../utils/formatters';
 import { X, Check, TrendingUp, Coins } from 'lucide-react';
+import { actuarialAnnuityCoefficient, MIN_LEGAL_ANNUITY_AGE, MAX_ANNUITY_AGE } from '../../utils/pensionCalculator';
 import { getCurrentAssetLabel, getTodayDateString, formatCurrentAssetDate } from './pensionSourceUtils';
 
 export function CurrentAssetForm({ source, projectedSource, currentAge, defaultReturnRate, canSave, onUpdate, onAdd, onCancel, maslekaCategories, maslekaAsOfDate, language, isLight }) {
@@ -19,8 +20,49 @@ export function CurrentAssetForm({ source, projectedSource, currentAge, defaultR
     const updateAssetNumber = (field) => (e) => {
         const value = e.target.value;
         if (value === '' || /^\d*\.?\d*$/.test(value)) {
-            updateAsset({ [field]: value });
+            if (field === 'coefficient' && isPension) {
+                const parsedCoeff = parseFloat(value);
+                const curAgeVal = parseFloat(source.startAge);
+                updateAsset({
+                    coefficient: value,
+                    ...(parsedCoeff > 0 && Number.isFinite(curAgeVal) ? { baseCoefficient: Math.round(parsedCoeff), baseStartAge: curAgeVal } : {})
+                });
+            } else {
+                updateAsset({ [field]: value });
+            }
         }
+    };
+    const handleStartAgeChange = (rawValue) => {
+        if (!isPension) {
+            onUpdate({ startAge: rawValue });
+            return;
+        }
+        const parsedAge = parseFloat(rawValue);
+        if (!Number.isFinite(parsedAge) || parsedAge < MIN_LEGAL_ANNUITY_AGE || parsedAge > MAX_ANNUITY_AGE) {
+            onUpdate({ startAge: rawValue });
+            return;
+        }
+        const prevStartAge = parseFloat(source.startAge);
+        const baseStartAge = parseFloat(source.currentAsset?.baseStartAge) || (Number.isFinite(prevStartAge) ? prevStartAge : parsedAge);
+        const curCoeff = parseFloat(source.currentAsset?.coefficient) || 0;
+        const baseCoeff = parseFloat(source.currentAsset?.baseCoefficient) || curCoeff;
+        if (baseCoeff > 0 && Number.isFinite(baseStartAge)) {
+            const ratio = actuarialAnnuityCoefficient(parsedAge) / actuarialAnnuityCoefficient(baseStartAge);
+            const nextCoeff = parsedAge === baseStartAge
+                ? Math.round(baseCoeff)
+                : Math.max(100, Math.round(baseCoeff * ratio));
+            onUpdate({
+                startAge: rawValue,
+                currentAsset: {
+                    ...source.currentAsset,
+                    baseStartAge,
+                    baseCoefficient: Math.round(baseCoeff),
+                    coefficient: String(nextCoeff),
+                }
+            });
+            return;
+        }
+        onUpdate({ startAge: rawValue });
     };
     const updateAssetInteger = (field) => (e) => {
         const value = e.target.value;
@@ -128,15 +170,29 @@ export function CurrentAssetForm({ source, projectedSource, currentAge, defaultR
                     />
                 </label>
                 <label className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-                    <span className="block mb-1">{isPension ? (language === 'he' ? 'גיל תחילת קצבה' : 'Annuity age') : (language === 'he' ? 'גיל קבלה' : 'Access age')}</span>
+                    <span className="block mb-1">{isPension ? (language === 'he' ? `גיל תחילת קצבה (${MIN_LEGAL_ANNUITY_AGE}+)` : `Annuity age (${MIN_LEGAL_ANNUITY_AGE}+)`) : (language === 'he' ? 'גיל קבלה' : 'Access age')}</span>
                     <input
                         type="number"
                         inputMode="numeric"
-                        min="0"
+                        min={isPension ? MIN_LEGAL_ANNUITY_AGE : 0}
+                        max={isPension ? MAX_ANNUITY_AGE : undefined}
                         step="1"
                         value={numberValue(source.startAge)}
-                        onChange={updateNumber('startAge')}
-                        onKeyDown={handleNumberStep(source.startAge, 1, (value) => onUpdate({ startAge: value }))}
+                        onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '' || /^\d*\.?\d*$/.test(val)) handleStartAgeChange(val);
+                        }}
+                        onBlur={() => {
+                            if (!isPension) return;
+                            const p = parseFloat(source.startAge);
+                            if (Number.isFinite(p) && p < MIN_LEGAL_ANNUITY_AGE) handleStartAgeChange(String(MIN_LEGAL_ANNUITY_AGE));
+                            else if (Number.isFinite(p) && p > MAX_ANNUITY_AGE) handleStartAgeChange(String(MAX_ANNUITY_AGE));
+                        }}
+                        onKeyDown={handleNumberStep(source.startAge, 1, (value) => {
+                            const p = parseFloat(value);
+                            const clamped = isPension && Number.isFinite(p) ? String(Math.max(MIN_LEGAL_ANNUITY_AGE, Math.min(MAX_ANNUITY_AGE, p))) : value;
+                            handleStartAgeChange(clamped);
+                        })}
                         className={`w-full px-2 py-1.5 rounded text-sm no-spinner border text-center ${isLight ? 'bg-slate-50 border-slate-200 text-slate-900' : 'bg-white/10 border-white/20 text-white'}`}
                     />
                 </label>
@@ -224,6 +280,19 @@ export function CurrentAssetForm({ source, projectedSource, currentAge, defaultR
                 {!isPension && <span>{language === 'he' ? 'יתרה שנשארת כהון' : 'Capital left invested'}: <strong className={isLight ? 'text-indigo-700' : 'text-indigo-300'}>{formatCurrency(projectedSource.amount || 0)}</strong></span>}
                 <span>{language === 'he' ? 'ריבית בחישוב' : 'Return used'}: {projectedSource.appliedReturnRate ?? defaultReturnRate}%</span>
             </div>
+            <label className={`flex items-center gap-2 text-[11px] cursor-pointer select-none ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
+                <input
+                    type="checkbox"
+                    checked={Boolean(source.includedInSavings)}
+                    onChange={(e) => onUpdate({ includedInSavings: e.target.checked })}
+                    className="rounded border-slate-400 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span>
+                    {language === 'he'
+                        ? 'כלול כבר בחיסכון (מונע ספירה כפולה ב״יתרות כוללות״)'
+                        : 'Already included in savings (prevents double-counting in Total Balances)'}
+                </span>
+            </label>
             <div className="flex justify-end gap-2">
                 <button onClick={onCancel} className={`px-2.5 py-1.5 rounded text-xs ${isLight ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-white/10 text-gray-200 hover:bg-white/20'}`}>
                     {language === 'he' ? 'בטל' : 'Cancel'}

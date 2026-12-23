@@ -5,11 +5,11 @@ import { CustomSelect } from './common/CustomSelect';
 import { ConfirmDialog } from './common/ConfirmDialog';
 import { deepEqual } from '../hooks/useDeepCompare';
 import { normalizeInputs } from '../utils/profileUtils';
-import { mergeGlobalPensionFields, stripGlobalPensionFields } from '../utils/pensionFields';
+import { mergeGlobalPensionFields, stripGlobalPensionFields, withFallbackPensionSources } from '../utils/pensionFields';
 
 const ChangePreview = React.lazy(() => import('./ChangePreview'));
 
-export function ProfileManager({ currentInputs, onLoad, t, language, profiles, onSaveProfile, onUpdateProfile, onRenameProfile, onDeleteProfile, onProfileLoad, onActiveProfileChange, lastLoadedProfileId, previewContext, onSaveSingleChange, onApplyChange }) {
+export function ProfileManager({ currentInputs, onLoad, t, language, profiles, onSaveProfile, onUpdateProfile, onRenameProfile, onDeleteProfile, onProfileLoad, onActiveProfileChange, lastLoadedProfileId, previewContext, onSaveSingleChange, onApplyChange, defaultPensionSources = null }) {
     const [preview, setPreview] = useState(null);
     const [newProfileName, setNewProfileName] = useState('');
     const [selectedProfileId, setSelectedProfileId] = useState('');
@@ -66,7 +66,6 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
     const stripComputedFields = useCallback((data) => {
         if (!data) return null;
         const {
-            pensionIncomeSources: _sources,
             pensionInterestRate: _interestRate,
             pensionMaslekaSummary: _maslekaSummary,
             pensionAIInsight: _aiInsight,
@@ -271,7 +270,10 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         const savedSnapshot = savedProfileSnapshot?.id === selectedProfileId ? savedProfileSnapshot : null;
         if (profile || savedSnapshot) {
             const data = normalizeInputs(savedSnapshot?.data || profile.data);
-            const payload = mergeGlobalPensionFields(data, currentInputs);
+            const payload = withFallbackPensionSources(
+                mergeGlobalPensionFields(data, currentInputs),
+                defaultPensionSources ?? currentInputs?.pensionIncomeSources
+            );
             onLoad(payload, savedSnapshot ? (savedSnapshot.aiInsights ?? null) : (profile.aiInsights ?? null));
             showMessage(language === 'he' ? 'פרופיל נטען מחדש!' : 'Profile reloaded!');
         }
@@ -330,7 +332,10 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         const profile = profiles.find(p => p.id === id);
         if (profile) {
             const data = normalizeInputs(profile.data);
-            const payload = mergeGlobalPensionFields(data, currentInputs);
+            const payload = withFallbackPensionSources(
+                mergeGlobalPensionFields(data, currentInputs),
+                defaultPensionSources ?? currentInputs?.pensionIncomeSources
+            );
             onLoad(payload, profile.aiInsights ?? null);
             setSelectedProfileId(id);
             if (onActiveProfileChange) {
@@ -372,8 +377,12 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         const baselineData = savedProfileSnapshot?.id === selectedProfileId
             ? savedProfileSnapshot.data
             : dbProfile.data;
-        return stripComputedFields(normalizeInputs(baselineData));
-    }, [selectedProfileId, profiles, savedProfileSnapshot, stripComputedFields]);
+        const normalizedBaseline = withFallbackPensionSources(
+            normalizeInputs(baselineData),
+            defaultPensionSources
+        );
+        return stripComputedFields(normalizedBaseline);
+    }, [selectedProfileId, profiles, savedProfileSnapshot, stripComputedFields, defaultPensionSources]);
 
     const hasChanges = useMemo(() => {
         if (!dbStripped || !normalizedCurrent) return false;

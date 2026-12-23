@@ -36,10 +36,10 @@ describe('diffProfileData', () => {
 
     it('excludes global-pension fields from the diff', () => {
         const changes = diffProfileData(
-            { pensionInterestRate: 3, pensionIncomeSources: [] },
-            { pensionInterestRate: 4, pensionIncomeSources: [{ id: 'x' }] }
+            { pensionInterestRate: 3, pensionMaslekaSummary: { a: 1 }, pensionIncomeSources: [] },
+            { pensionInterestRate: 4, pensionMaslekaSummary: { a: 2 }, pensionIncomeSources: [{ id: 'x' }] }
         );
-        expect(changes).toEqual([]);
+        expect(changes).toEqual([{ field: 'pensionIncomeSources', nested: true }]);
     });
 
     it('treats a brand-new profile (no prev) as all fields added', () => {

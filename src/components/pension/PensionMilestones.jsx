@@ -172,6 +172,141 @@ export function PensionMilestones({
                 </div>
             )}
 
+            {/* Early Pension Milestones (sources starting before retirementEndAge, independent of bridge end age) */}
+            {summary.earlyMilestones?.length > 0 && (
+                <div className={`rounded-xl border p-3 space-y-2.5 ${isLight ? 'bg-amber-50/50 border-amber-200' : 'bg-amber-500/[0.06] border-amber-400/25'}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className={`text-xs font-bold ${isLight ? 'text-amber-900' : 'text-amber-200'}`}>
+                            {language === 'he'
+                                ? `קצבה מוקדמת (לפני גיל סיום הפרישה ${retirementEndAge})`
+                                : `Early Pension Income (before plan end age ${retirementEndAge})`}
+                        </h4>
+                        <span className={`text-[10px] ${isLight ? 'text-amber-700' : 'text-amber-300/80'}`}>
+                            {language === 'he'
+                                ? 'קצבה ישירה מהקרנות ללא תלות בתיק · מפחיתה משיכה מהתיק'
+                                : 'Direct pension annuity independent of portfolio · reduces portfolio draw'}
+                        </span>
+                    </div>
+                    <div className={`grid gap-2.5 ${summary.earlyMilestones.length > 1 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
+                        {summary.earlyMilestones.map((em) => {
+                            const officialAgeNum = parseFloat(pensionOfficialRetirementAge) || 67;
+                            const isBeforeOfficial = em.age < officialAgeNum;
+                            return (
+                                <div
+                                    key={`early_${em.age}`}
+                                    className={`rounded-lg border p-3 space-y-2 ${isLight ? 'bg-white border-amber-200/80' : 'bg-slate-900/50 border-white/10'}`}
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1.5">
+                                            <span className={`text-sm font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                                                {language === 'he' ? `גיל ${em.age}` : `Age ${em.age}`}
+                                            </span>
+                                            {isBeforeOfficial && (
+                                                <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300'}`}>
+                                                    {language === 'he' ? 'לפני 161ד · ללא ביטוח לאומי' : 'Pre-161d · No NI'}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="text-end">
+                                            <div className="text-base font-bold text-emerald-400 tabular-nums">
+                                                <bdi dir="ltr">{formatCurrency(em.income?.totalNet || 0)}</bdi>
+                                                <span className="text-[11px] font-normal opacity-80">{language === 'he' ? '/ח׳ נטו' : '/mo net'}</span>
+                                            </div>
+                                            <div className={`text-[10px] tabular-nums ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                                                {language === 'he'
+                                                    ? `ברוטו ${formatCurrency(em.income?.totalGross || 0)} · מס ${formatCurrency(em.income?.tax || 0)}`
+                                                    : `Gross ${formatCurrency(em.income?.totalGross || 0)} · Tax ${formatCurrency(em.income?.tax || 0)}`}
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {em.activeSources?.length > 0 && (
+                                        <div className={`pt-1.5 border-t space-y-1 text-[11px] ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
+                                            {em.activeSources.map((src) => (
+                                                <div key={src.id} className="flex items-center justify-between gap-2">
+                                                    <span className={`truncate ${isLight ? 'text-slate-700' : 'text-gray-200'}`}>
+                                                        {language === 'he' ? src.name : (src.nameEn || src.name)}
+                                                        {src.earlyFractionPct ? (
+                                                            <span className={`ms-1 text-[10px] font-medium ${isLight ? 'text-indigo-600' : 'text-indigo-300'}`}>
+                                                                ({src.earlyFractionPct}%)
+                                                            </span>
+                                                        ) : null}
+                                                        {src.coefficient ? (
+                                                            <span className={`ms-1 text-[10px] ${isLight ? 'text-slate-400' : 'text-gray-400'}`}>
+                                                                ({language === 'he' ? `מקדם ${src.coefficient}` : `c. ${src.coefficient}`})
+                                                            </span>
+                                                        ) : null}
+                                                    </span>
+                                                    <span className={`font-semibold tabular-nums shrink-0 ${isLight ? 'text-slate-800' : 'text-gray-100'}`}>
+                                                        <bdi dir="ltr">{formatCurrency(src.grossMonthly)}</bdi>
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {em.avgOverlapTargetMonthly > 0 && (
+                                        <div className={`pt-1.5 border-t space-y-1 text-[11px] ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
+                                            <div className={`flex items-center justify-between gap-2 ${isLight ? 'text-sky-700' : 'text-sky-300'}`}>
+                                                <span>
+                                                    {language === 'he'
+                                                        ? `הכנסה מתוכננת מהתיק (ממוצע גילאי ${em.age}–${em.overlapEndAge})`
+                                                        : `Planned portfolio draw (avg ages ${em.age}–${em.overlapEndAge})`}
+                                                </span>
+                                                <span className="font-semibold tabular-nums shrink-0">
+                                                    <bdi dir="ltr">+{formatCurrency(em.avgOverlapTargetMonthly)}/{language === 'he' ? 'ח׳' : 'mo'}</bdi>
+                                                </span>
+                                            </div>
+                                            {em.avgAdditionalIncomeMonthly > 0 && (
+                                                <div className={`flex items-center justify-between gap-2 ${isLight ? 'text-cyan-700' : 'text-cyan-300'}`}>
+                                                    <span>
+                                                        {language === 'he'
+                                                            ? `הכנסה נוספת מוגדרת (ממוצע גילאי ${em.age}–${em.overlapEndAge})`
+                                                            : `Additional income (avg ages ${em.age}–${em.overlapEndAge})`}
+                                                    </span>
+                                                    <span className="font-semibold tabular-nums shrink-0">
+                                                        <bdi dir="ltr">+{formatCurrency(em.avgAdditionalIncomeMonthly)}/{language === 'he' ? 'ח׳' : 'mo'}</bdi>
+                                                    </span>
+                                                </div>
+                                            )}
+                                            <div className={`flex items-center justify-between gap-2 font-semibold ${isLight ? 'text-slate-800' : 'text-white'}`}>
+                                                <span>
+                                                    {language === 'he'
+                                                        ? 'סה״כ ביחד (פנסיה + תיק)'
+                                                        : 'Combined total (pension + portfolio)'}
+                                                </span>
+                                                <span className="tabular-nums shrink-0 text-cyan-400">
+                                                    <bdi dir="ltr">{formatCurrency((em.totalCombinedNetMonthly || 0) + em.avgOverlapTargetMonthly)}/{language === 'he' ? 'ח׳' : 'mo'}</bdi>
+                                                </span>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {em.coveragePct != null && (
+                                        <div className={`pt-1.5 border-t flex flex-wrap items-center justify-between gap-1 text-[11px] ${isLight ? 'border-slate-100 text-slate-600' : 'border-white/10 text-gray-300'}`}>
+                                            <span>
+                                                {language === 'he'
+                                                    ? `מכסה ${em.coveragePct}% מהיעד (${formatCurrency(em.avgOverlapTargetMonthly)})`
+                                                    : `Covers ${em.coveragePct}% of target (${formatCurrency(em.avgOverlapTargetMonthly)})`}
+                                            </span>
+                                            <span className={`font-semibold tabular-nums ${em.diffFromTargetMonthly >= 0 ? 'text-emerald-400' : (isLight ? 'text-indigo-700' : 'text-indigo-300')}`}>
+                                                {em.diffFromTargetMonthly >= 0
+                                                    ? (language === 'he'
+                                                        ? `+${formatCurrency(em.diffFromTargetMonthly)}/ח׳ (עודף · ללא תלות בתיק)`
+                                                        : `+${formatCurrency(em.diffFromTargetMonthly)}/mo (surplus · zero draw)`)
+                                                    : (language === 'he'
+                                                        ? `-${formatCurrency(Math.abs(em.diffFromTargetMonthly))}/ח׳ (נותר מהתיק)`
+                                                        : `-${formatCurrency(Math.abs(em.diffFromTargetMonthly))}/mo (from portfolio)`)}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+
             <div className={`grid gap-3 ${summary.milestones.length > 1 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
                 {summary.milestones.map((milestone) => (
                     <MilestoneSummary

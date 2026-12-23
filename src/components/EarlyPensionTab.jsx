@@ -66,17 +66,51 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
     const uid = currentUser?.uid || null;
     const cloudHydratedRef = useRef(false);
     const eligibleSources = useMemo(() => getEligibleEarlyPensionSources(inputs), [inputs]);
+    const hasCustomPensionEarly = useMemo(
+        () => eligibleSources.some((s) => s.configuredStartAge < s.baseStartAge),
+        [eligibleSources]
+    );
+    const pensionConfiguredFractions = useMemo(() => (
+        Object.fromEntries(eligibleSources.map((s) => {
+            if (s.configuredStartAge < s.baseStartAge) {
+                return [s.id, s.configuredEarlyFraction];
+            }
+            return [s.id, hasCustomPensionEarly ? 0 : 1];
+        }))
+    ), [eligibleSources, hasCustomPensionEarly]);
+    const pensionConfigSig = useMemo(() => (
+        eligibleSources.map((s) => `${s.id}:${s.configuredStartAge}:${s.configuredEarlyFraction}:${s.configuredDeferredStartAge}`).join('|')
+    ), [eligibleSources]);
+
     const [initialPrefs] = useState(() => loadEarlyPensionPrefs());
+    const prefsMatchCurrentPension = initialPrefs?.pensionConfigSig === pensionConfigSig;
     const [sourceFractions, setSourceFractions] = useState(() => {
-        const saved = initialPrefs?.sourceFractions && typeof initialPrefs.sourceFractions === 'object'
-            ? initialPrefs.sourceFractions
-            : {};
-        return Object.fromEntries(eligibleSources.map((s) => {
-            const v = Number(saved[s.id]);
-            return [s.id, Number.isFinite(v) && v >= 0 && v <= 1 ? v : 1];
-        }));
+        if (prefsMatchCurrentPension && initialPrefs?.sourceFractions && typeof initialPrefs.sourceFractions === 'object') {
+            return Object.fromEntries(eligibleSources.map((s) => {
+                const v = Number(initialPrefs.sourceFractions[s.id]);
+                return [s.id, Number.isFinite(v) && v >= 0 && v <= 1 ? v : (pensionConfiguredFractions[s.id] ?? 1)];
+            }));
+        }
+        return pensionConfiguredFractions;
     });
-    const [matchSpending, setMatchSpending] = useState(() => Boolean(initialPrefs?.matchSpending));
+    const [matchSpending, setMatchSpending] = useState(() => (
+        prefsMatchCurrentPension ? Boolean(initialPrefs?.matchSpending) : false
+    ));
+    const [targetAt67Enabled, setTargetAt67Enabled] = useState(() => (
+        prefsMatchCurrentPension ? Boolean(initialPrefs?.targetAt67Enabled) : false
+    ));
+    const [targetPensionAt67Input, setTargetPensionAt67Input] = useState(() => {
+        const v = Number(initialPrefs?.targetPensionAt67);
+        return Number.isFinite(v) && v > 0 ? String(Math.round(v)) : '';
+    });
+    const [debouncedTargetAt67Input, setDebouncedTargetAt67Input] = useState(targetPensionAt67Input);
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setDebouncedTargetAt67Input(targetPensionAt67Input);
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [targetPensionAt67Input]);
     const [targetWealthAge, setTargetWealthAge] = useState(() => (
         TARGET_AGES.includes(initialPrefs?.targetWealthAge) ? initialPrefs.targetWealthAge : 90
     ));
@@ -98,29 +132,41 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
             .then((settings) => {
                 const saved = settings?.earlyPensionPrefs;
                 if (!saved || typeof saved !== 'object') return;
-                if (saved.sourceFractions && typeof saved.sourceFractions === 'object') {
-                    setSourceFractions((prev) => {
-                        const next = { ...prev };
-                        for (const s of eligibleSources) {
-                            const v = Number(saved.sourceFractions[s.id]);
-                            if (Number.isFinite(v) && v >= 0 && v <= 1) next[s.id] = v;
-                        }
-                        return next;
-                    });
+                if (saved.pensionConfigSig === pensionConfigSig) {
+                    if (saved.sourceFractions && typeof saved.sourceFractions === 'object') {
+                        setSourceFractions((prev) => {
+                            const next = { ...prev };
+                            for (const s of eligibleSources) {
+                                const v = Number(saved.sourceFractions[s.id]);
+                                if (Number.isFinite(v) && v >= 0 && v <= 1) next[s.id] = v;
+                            }
+                            return next;
+                        });
+                    }
+                    if (typeof saved.matchSpending === 'boolean') setMatchSpending(saved.matchSpending);
+                    if (typeof saved.targetAt67Enabled === 'boolean') setTargetAt67Enabled(saved.targetAt67Enabled);
+                    if (Number.isFinite(Number(saved.targetPensionAt67)) && Number(saved.targetPensionAt67) > 0) {
+                        const sVal = String(Math.round(Number(saved.targetPensionAt67)));
+                        setTargetPensionAt67Input(sVal);
+                        setDebouncedTargetAt67Input(sVal);
+                    }
                 }
-                if (typeof saved.matchSpending === 'boolean') setMatchSpending(saved.matchSpending);
                 if (TARGET_AGES.includes(saved.targetWealthAge)) setTargetWealthAge(saved.targetWealthAge);
                 if (saved.chartMetric === 'income' || saved.chartMetric === 'netWorth') setChartMetric(saved.chartMetric);
                 if (saved.highlightedAge === null || Number.isFinite(saved.highlightedAge)) setHighlightedAge(saved.highlightedAge);
                 if (typeof saved.showAllPathYears === 'boolean') setShowAllPathYears(saved.showAllPathYears);
             })
             .catch(() => { cloudHydratedRef.current = false; });
-    }, [uid, eligibleSources]);
+    }, [uid, eligibleSources, pensionConfigSig]);
 
     useEffect(() => {
+        const parsedT67 = parseFloat(debouncedTargetAt67Input);
         const payload = {
+            pensionConfigSig,
             sourceFractions,
             matchSpending,
+            targetAt67Enabled,
+            targetPensionAt67: Number.isFinite(parsedT67) && parsedT67 > 0 ? Math.round(parsedT67) : null,
             targetWealthAge,
             chartMetric,
             highlightedAge,
@@ -132,7 +178,7 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
         if (uid && cloudHydratedRef.current) {
             setUserSettings(uid, { earlyPensionPrefs: payload }).catch(() => {});
         }
-    }, [uid, sourceFractions, matchSpending, targetWealthAge, chartMetric, highlightedAge, showAllPathYears]);
+    }, [uid, pensionConfigSig, sourceFractions, matchSpending, targetAt67Enabled, debouncedTargetAt67Input, targetWealthAge, chartMetric, highlightedAge, showAllPathYears]);
 
     const openPathForAge = (age) => {
         setHighlightedAge((prev) => {
@@ -163,6 +209,7 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
 
     const setSourceFraction = (id, nextVal) => {
         setMatchSpending(false);
+        setTargetAt67Enabled(false);
         setSourceFractions((prev) => {
             const updated = { ...effectiveFractions, ...prev, [id]: nextVal };
             const anyPositive = eligibleSources.some((s) => (updated[s.id] ?? 0) > 0);
@@ -171,14 +218,24 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
         });
     };
 
+    const parsedTargetAt67 = useMemo(() => {
+        const n = parseFloat(debouncedTargetAt67Input);
+        return Number.isFinite(n) && n > 0 ? n : 0;
+    }, [debouncedTargetAt67Input]);
+
+    const activeClaimMode = (targetAt67Enabled && parsedTargetAt67 > 0)
+        ? 'targetAt67'
+        : (matchSpending ? 'target' : 'custom');
+
     const analysis = useMemo(
         () => runEarlyPensionAnalysis(inputs, {
             sourceFractions: effectiveFractions,
             targetWealthAge,
             purchasingPower: purchasingPowerView,
-            claimMode: matchSpending ? 'target' : 'custom',
+            claimMode: activeClaimMode,
+            targetPensionAt67: parsedTargetAt67,
         }),
-        [inputs, effectiveFractions, targetWealthAge, purchasingPowerView, matchSpending]
+        [inputs, effectiveFractions, targetWealthAge, purchasingPowerView, activeClaimMode, parsedTargetAt67]
     );
 
     const cardBg = isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10';
@@ -422,6 +479,24 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
 
     const insightText = (() => {
         if (!bestW || !base) return null;
+        if (activeClaimMode === 'targetAt67') {
+            if (!analysis.targetAt67Feasible) {
+                return isHe
+                    ? `יעד הקצבה שבחרת (${formatCurrency(parsedTargetAt67)}/ח׳) גבוה מהקצבה המרבית בגיל ${base.claimAge} (${formatCurrency(base.netPensionAtOfficial)}/ח׳). כדי להגיע אליו יש להמתין לגיל ${base.claimAge} או לדחות מעבר אליו.`
+                    : `Your target (${formatCurrency(parsedTargetAt67)}/mo) exceeds the maximum pension at age ${base.claimAge} (${formatCurrency(base.netPensionAtOfficial)}/mo). Wait until ${base.claimAge} or defer further.`;
+            }
+            const splitParts = (bestW.perSource || [])
+                .map((ps) => `${ps.name} ${ps.earlyFractionPct}%`)
+                .join(' + ');
+            if (bestW.claimAge < base.claimAge) {
+                return isHe
+                    ? `ליעד קצבה של ${formatCurrency(parsedTargetAt67)}/ח׳ בגיל ${base.claimAge}: הגיל האופטימלי להתחיל הוא ${bestW.claimAge} עם חלוקה של ${splitParts} — משיג ${formatCurrency(bestW.netPensionAtOfficial)}/ח׳ ב־${base.claimAge} (ו־${formatCurrency(bestW.netPensionAtClaim)}/ח׳ ב־${bestW.claimAge}), ושומר עוד ${fmtSignedShort(bestW.portfolioDeltaAtOfficial, true)} בתיק בגיל ${base.claimAge} (${fmtSignedShort(bestW.netWorthDeltaAtTarget, true)} בעושר ב־${targetWealthAge}).`
+                    : `For ${formatCurrency(parsedTargetAt67)}/mo at age ${base.claimAge}: optimal start age is ${bestW.claimAge} with ${splitParts} — achieving ${formatCurrency(bestW.netPensionAtOfficial)}/mo at ${base.claimAge} and keeping ${fmtSignedShort(bestW.portfolioDeltaAtOfficial, false)} more invested.`;
+            }
+            return isHe
+                ? `ליעד קצבה של ${formatCurrency(parsedTargetAt67)}/ח׳ בגיל ${base.claimAge}: עדיף להתחיל בגיל ${bestW.claimAge} (${formatCurrency(bestW.netPensionAtOfficial)}/ח׳) ללא הקדמה.`
+                : `For ${formatCurrency(parsedTargetAt67)}/mo at age ${base.claimAge}: starting at age ${bestW.claimAge} (${formatCurrency(bestW.netPensionAtOfficial)}/mo) is optimal.`;
+        }
         if (bestW.claimAge < base.claimAge) {
             return isHe
                 ? `עד גיל ${targetWealthAge}, הקדמת הקצבה לגיל ${bestW.claimAge} מנצחת ב־${fmtSignedShort(bestW.netWorthDeltaAtTarget, true)} — היא שומרת עוד ${fmtSignedShort(bestW.portfolioDeltaAtOfficial, true)} בתיק ההשקעות בגיל ${base.claimAge}, במחיר ירידה קבועה של ${formatCurrency(Math.abs(bestW.pensionDeltaAtSteady))}/ח׳ בקצבה.${bestW.breakEvenAgeVsOfficial ? ` גיל האיזון מול המתנה ל־${base.claimAge} הוא ${bestW.breakEvenAgeVsOfficial}.` : ` ההקדמה נשארת עדיפה גם בגיל 100.`}`
@@ -444,11 +519,13 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
                 : (isLight ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100' : 'bg-white/5 text-slate-300 border-white/15 hover:bg-white/10')
         }`;
 
-    // Preview row for per-source live amounts in the top control strip (highlighted row or first early age)
+    // Preview row for per-source live amounts in the top control strip:
+    // In targetAt67 mode default to the optimal row (`bestW`) so the optimal split is immediately visible!
     const previewRow = (highlightedAge != null
         ? analysis.rows.find((r) => r.claimAge === highlightedAge)
-        : null) || analysis.rows[0];
+        : null) || (activeClaimMode === 'targetAt67' && bestW ? bestW : analysis.rows[0]);
     const previewBySourceId = new Map((previewRow?.perSource || []).map((p) => [p.id, p]));
+    const isAutoMode = matchSpending || activeClaimMode === 'targetAt67';
 
     return (
         <div className="flex flex-col gap-3">
@@ -467,17 +544,24 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
                                         : (isLight ? 'bg-slate-100/70 border-slate-200 opacity-75' : 'bg-white/[0.02] border-white/10 opacity-75')
                                 }`}
                             >
-                                <div className="flex items-center gap-2 min-w-0">
+                                <div className="flex items-center gap-2 min-w-0 flex-wrap">
                                     <span className={`text-xs font-semibold ${strong}`}>{src.name}</span>
                                     <span className={`text-[11px] ${muted}`}>
                                         (<bdi dir="ltr">{isHe ? `גיל ${src.baseStartAge}` : `age ${src.baseStartAge}`}{src.baseCoefficient ? ` · ${isHe ? 'מקדם' : 'c.'} ${src.baseCoefficient}` : ''}</bdi>)
                                     </span>
+                                    {src.configuredStartAge < src.baseStartAge && (
+                                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300'}`}>
+                                            {isHe
+                                                ? `מוגדר בפנסיה: ${Math.round(src.configuredEarlyFraction * 100)}% ב־${src.configuredStartAge}`
+                                                : `Pension: ${Math.round(src.configuredEarlyFraction * 100)}% at ${src.configuredStartAge}`}
+                                        </span>
+                                    )}
                                 </div>
 
                                 <div className="flex items-center gap-2 flex-wrap">
                                     <div className="flex items-center gap-1">
                                         {SOURCE_FRACTION_OPTIONS.map((opt) => {
-                                            const active = !matchSpending && Math.abs(curFrac - opt.val) < 0.01;
+                                            const active = !isAutoMode && Math.abs(curFrac - opt.val) < 0.01;
                                             return (
                                                 <button
                                                     key={opt.val}
@@ -495,15 +579,19 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
                                                 </button>
                                             );
                                         })}
-                                        {matchSpending && ps && (
+                                        {isAutoMode && ps && (
                                             <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
                                                 ps.earlyFractionPct > 0
                                                     ? (isLight ? 'bg-indigo-100 text-indigo-700 border-indigo-300' : 'bg-indigo-500/25 text-indigo-200 border-indigo-400/40')
                                                     : (isLight ? 'bg-slate-100 text-slate-500 border-slate-200' : 'bg-white/5 text-slate-400 border-white/10')
                                             }`}>
                                                 {ps.earlyFractionPct > 0
-                                                    ? (isHe ? `אוטומטי: ${ps.earlyFractionPct}%` : `Auto: ${ps.earlyFractionPct}%`)
-                                                    : (isHe ? 'אוטומטי: 0% (נדחה)' : 'Auto: 0% (deferred)')}
+                                                    ? (activeClaimMode === 'targetAt67'
+                                                        ? (previewRow.claimAge === bestW?.claimAge
+                                                            ? (isHe ? `אופטימלי (ב־${previewRow.claimAge}): ${ps.earlyFractionPct}%` : `Optimal (${previewRow.claimAge}): ${ps.earlyFractionPct}%`)
+                                                            : (isHe ? `בגיל ${previewRow.claimAge}: ${ps.earlyFractionPct}%` : `At ${previewRow.claimAge}: ${ps.earlyFractionPct}%`))
+                                                        : (isHe ? `אוטומטי: ${ps.earlyFractionPct}%` : `Auto: ${ps.earlyFractionPct}%`))
+                                                    : (isHe ? `0% (נדחה ל־${src.baseStartAge})` : `0% (at ${src.baseStartAge})`)}
                                             </span>
                                         )}
                                     </div>
@@ -527,9 +615,31 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
                 {/* Secondary Controls Row: Match Spending + ValueView + Target Age + Chart Metric */}
                 <div className={`flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
                     <div className="flex items-center gap-2 flex-wrap">
+                        {hasCustomPensionEarly && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setMatchSpending(false);
+                                    setTargetAt67Enabled(false);
+                                    setSourceFractions(pensionConfiguredFractions);
+                                }}
+                                className={pillBtn(
+                                    !isAutoMode && eligibleSources.every((s) => Math.abs((effectiveFractions[s.id] ?? 0) - (pensionConfiguredFractions[s.id] ?? 0)) < 0.01)
+                                )}
+                                title={isHe ? 'טען את אחוזי ההקדמה שהגדרת במסך הפנסיה' : 'Load early claiming fractions configured in the Pension screen'}
+                            >
+                                {isHe ? 'לפי הגדרות הפנסיה' : 'Use Pension Settings'}
+                            </button>
+                        )}
                         <button
                             type="button"
-                            onClick={() => setMatchSpending((v) => !v)}
+                            onClick={() => {
+                                setMatchSpending((v) => {
+                                    const next = !v;
+                                    if (next) setTargetAt67Enabled(false);
+                                    return next;
+                                });
+                            }}
                             className={pillBtn(matchSpending)}
                             title={isHe
                                 ? 'מקטין אוטומטית את המקורות הפעילים כך שסה״כ הקצבה המוקדמת תכסה בדיוק את יעד ההוצאה החודשית, ואת השאר משאיר לצבור עד 67'
@@ -537,6 +647,63 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
                         >
                             {isHe ? 'התאם אוטומטית ליעד ההוצאה' : 'Auto-Match Spending'}
                         </button>
+                        <div className="inline-flex items-center gap-1.5 flex-wrap">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setTargetAt67Enabled((v) => {
+                                        const next = !v;
+                                        if (next) {
+                                            setMatchSpending(false);
+                                            setHighlightedAge(null);
+                                            if (!parsedTargetAt67 && analysis?.maxNetAtOfficial > 0) {
+                                                const lo = analysis.minNetAtOfficial || 0;
+                                                const hi = analysis.maxNetAtOfficial;
+                                                const mid = lo > 0 && hi > lo ? (lo + hi) / 2 : hi * 0.85;
+                                                const suggested = String(Math.max(1000, Math.round(mid / 500) * 500));
+                                                setTargetPensionAt67Input(suggested);
+                                                setDebouncedTargetAt67Input(suggested);
+                                            }
+                                        }
+                                        return next;
+                                    });
+                                }}
+                                className={pillBtn(targetAt67Enabled)}
+                                title={isHe
+                                    ? `קבע יעד קצבה נטו בגיל ${analysis.officialAge} ומצא את הגיל האופטימלי וחלוקת המקורות והאחוזים המיטבית`
+                                    : `Set a net monthly pension target at age ${analysis.officialAge} to find the optimal claiming age and source split`}
+                            >
+                                {isHe ? `יעד קצבה ב־${analysis.officialAge}` : `Target at ${analysis.officialAge}`}
+                            </button>
+                            {targetAt67Enabled && (
+                                <div className="inline-flex items-center gap-1">
+                                    <input
+                                        type="number"
+                                        inputMode="numeric"
+                                        min="0"
+                                        step="500"
+                                        value={targetPensionAt67Input}
+                                        onChange={(e) => {
+                                            setHighlightedAge(null);
+                                            setTargetPensionAt67Input(e.target.value);
+                                        }}
+                                        onBlur={() => setDebouncedTargetAt67Input(targetPensionAt67Input)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') setDebouncedTargetAt67Input(targetPensionAt67Input);
+                                        }}
+                                        aria-label={isHe ? `יעד קצבה נטו בגיל ${analysis.officialAge}` : `Net pension target at ${analysis.officialAge}`}
+                                        className={`w-24 px-2 py-1 rounded-lg text-xs font-semibold tabular-nums border text-center ${
+                                            isLight
+                                                ? 'bg-white border-indigo-300 text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500'
+                                                : 'bg-slate-900 border-indigo-400/50 text-white focus:outline-none focus:ring-1 focus:ring-indigo-400'
+                                        }`}
+                                    />
+                                    <span className={`text-[11px] ${muted}`}>
+                                        {isHe ? '₪/ח׳' : '/mo'}
+                                    </span>
+                                </div>
+                            )}
+                        </div>
                         <ValueViewToggle inputs={inputs} language={isHe ? 'he' : 'en'} />
                     </div>
 
@@ -573,7 +740,16 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
                 }`}>
                     <div className="flex items-start gap-2.5 flex-1 min-w-[240px]">
                         <Sparkles size={15} className="text-indigo-400 shrink-0 mt-0.5" />
-                        <span>{insightText}</span>
+                        <div className="flex flex-col gap-1">
+                            <span>{insightText}</span>
+                            {analysis.maxNetAtOfficial > 0 && (
+                                <span className={`text-[11px] tabular-nums ${isLight ? 'text-slate-600' : 'text-indigo-200/80'}`}>
+                                    {isHe
+                                        ? `טווח קצבה נטו בגיל ${analysis.officialAge}: מינימום ${formatCurrency(analysis.minNetAtOfficial)}/ח׳ (משיכה מלאה ב־${analysis.rows[0]?.claimAge ?? 60}) · מקסימום ${formatCurrency(analysis.maxNetAtOfficial)}/ח׳ (ללא הקדמה)`
+                                        : `Net pension range at ${analysis.officialAge}: min ${formatCurrency(analysis.minNetAtOfficial)}/mo (100% at ${analysis.rows[0]?.claimAge ?? 60}) · max ${formatCurrency(analysis.maxNetAtOfficial)}/mo (no early claim)`}
+                                </span>
+                            )}
+                        </div>
                     </div>
                     {bestW && (
                         <button

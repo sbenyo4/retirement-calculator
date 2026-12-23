@@ -11,7 +11,6 @@
  */
 
 export const GLOBAL_PENSION_FIELD_ENTRIES = Object.freeze([
-    { docKey: 'sources',               inputKey: 'pensionIncomeSources',         isArray: true },
     { docKey: 'interestRate',          inputKey: 'pensionInterestRate',          isArray: false },
     { docKey: 'officialRetirementAge', inputKey: 'pensionOfficialRetirementAge', isArray: false },
     { docKey: 'managerInsuranceAge',   inputKey: 'pensionManagerInsuranceAge',   isArray: false },
@@ -19,6 +18,32 @@ export const GLOBAL_PENSION_FIELD_ENTRIES = Object.freeze([
     { docKey: 'aiInsight',             inputKey: 'pensionAIInsight',             isArray: false, ignoreNull: true },
     { docKey: 'maslekaSummary',        inputKey: 'pensionMaslekaSummary',        isArray: false, ignoreNull: true },
 ]);
+
+/**
+ * Extracts legacy global `sources` array from the Firestore `pensionSources` document.
+ * Used only as a read-only fallback for profiles saved before `pensionIncomeSources` became per-profile.
+ */
+export function extractLegacyGlobalSourcesFromDoc(pensionDoc) {
+    if (!pensionDoc) return null;
+    if (Array.isArray(pensionDoc.sources)) return pensionDoc.sources.filter(s => s != null);
+    if (Array.isArray(pensionDoc)) return pensionDoc.filter(s => s != null);
+    return null;
+}
+
+/**
+ * Ensures `targetInputs` has `pensionIncomeSources`: keeps the profile's own sources when present,
+ * otherwise falls back to `fallbackSources` (legacy global sources for older saved profiles).
+ */
+export function withFallbackPensionSources(targetInputs, fallbackSources) {
+    if (!targetInputs || typeof targetInputs !== 'object') return targetInputs;
+    if (Array.isArray(targetInputs.pensionIncomeSources) && targetInputs.pensionIncomeSources.length > 0) {
+        return targetInputs;
+    }
+    if (Array.isArray(fallbackSources) && fallbackSources.length > 0) {
+        return { ...targetInputs, pensionIncomeSources: fallbackSources };
+    }
+    return targetInputs;
+}
 
 export const GLOBAL_PENSION_INPUT_KEYS = Object.freeze(
     GLOBAL_PENSION_FIELD_ENTRIES.map(entry => entry.inputKey)

@@ -419,6 +419,168 @@ export function calculateCapitalDuration(capital, monthlyDeficit, annualReturnRa
  * Convert a pension asset balance that exists at its saved data date into the income/capital source
  * consumed by the pension summary. Existing manual sources pass through unchanged.
  */
+export const MIN_LEGAL_ANNUITY_AGE = 60;
+export const MAX_ANNUITY_AGE = 75;
+
+/**
+ * Calibrated Israeli actuarial annuity conversion factor (months) by claiming age (55..75).
+ * Reflects conditional remaining life expectancy discounted at ~2.8% net real actuarial rate
+ * (~200 at 67, ~231 at 60, ~186 at 70).
+ */
+export function actuarialAnnuityCoefficient(age) {
+    const clampedAge = Math.max(55, Math.min(75, Number(age) || 67));
+    const expectedDeathAge = 86.5 + (clampedAge - 60) * 0.30;
+    const years = Math.max(10, expectedDeathAge - clampedAge);
+    const r = 0.028;
+    const pvFactorYears = (1 - Math.pow(1 + r, -years)) / r;
+    return Math.round(pvFactorYears * 12 * 1.04);
+}
+
+/**
+ * Returns true if a pension income source represents an annuity whose start age
+ * is governed by the Israeli statutory minimum annuity age (60).
+ */
+export function isAnnuityPensionSource(source) {
+    if (!source || source.isLumpSum) return false;
+    if (source.type === 'nationalInsurance' || source.type === 'capital' || source.type === 'work' || source.type === 'rent') {
+        return false;
+    }
+    if (source.currentAsset) {
+        if (source.currentAsset.kind === 'pension') return true;
+        if (source.currentAsset.kind === 'provident' && (parseFloat(source.currentAsset.targetAnnuity) || 0) > 0) return true;
+        return false;
+    }
+    return source.type === 'pension' || source.type === 'managersInsurance';
+}
+
+/**
+ * Updates an annuity source's start age (clamped to Israeli legal minimum age 60..75),
+ * actuarially adjusting its conversion coefficient relative to its preserved base anchor
+ * `(baseStartAge, baseCoefficient)` so shifting back and forth never drifts due to rounding,
+ * and re-projecting its balance and monthly gross annuity.
+ */
+export function adjustPensionSourceStartAge(source, nextStartAge, {
+    currentAge = null,
+    defaultReturnRate = 4,
+    officialAge = 67,
+    earlyClaimFraction = undefined,
+    deferredStartAge = undefined,
+} = {}) {
+    if (!source) return source;
+    const parsedNext = parseFloat(nextStartAge);
+    if (!Number.isFinite(parsedNext)) return source;
+
+    const isAnnuity = isAnnuityPensionSource(source);
+    const minAllowed = isAnnuity ? MIN_LEGAL_ANNUITY_AGE : 0;
+    const clampedAge = Math.round(Math.max(minAllowed, Math.min(MAX_ANNUITY_AGE, parsedNext)));
+    const curStartAge = parseFloat(source.startAge) || officialAge;
+
+    if (!isAnnuity) {
+        return { ...source, startAge: clampedAge };
+    }
+
+    const baseStartAge = parseFloat(source.currentAsset?.baseStartAge ?? source.baseStartAge) || curStartAge;
+    const rawDeferred = deferredStartAge !== undefined
+        ? parseFloat(deferredStartAge)
+        : (parseFloat(source.deferredStartAge) || baseStartAge);
+    const minDeferredAge = Math.min(MAX_ANNUITY_AGE, Math.max(MIN_LEGAL_ANNUITY_AGE, clampedAge + 1));
+    const effectiveDeferredAge = Number.isFinite(rawDeferred)
+        ? Math.round(Math.max(minDeferredAge, Math.min(MAX_ANNUITY_AGE, rawDeferred)))
+        : Math.max(minDeferredAge, baseStartAge);
+
+    const rawFrac = earlyClaimFraction !== undefined
+        ? parseFloat(earlyClaimFraction)
+        : (parseFloat(source.earlyClaimFraction) || 1);
+    const canSplit = clampedAge < effectiveDeferredAge && clampedAge < baseStartAge;
+    const effectiveFraction = canSplit && Number.isFinite(rawFrac)
+        ? Math.max(0.05, Math.min(1, Math.round(rawFrac * 100) / 100))
+        : 1;
+    const coeffRatio = actuarialAnnuityCoefficient(clampedAge) / actuarialAnnuityCoefficient(baseStartAge);
+
+    if (source.currentAsset && (parseFloat(source.currentAsset.balance) || 0) > 0) {
+        const curCoeff = parseFloat(source.currentAsset.coefficient) || parseFloat(source.pensionCoefficient) || 0;
+        const baseAutoCoeff = Math.round((Math.max(baseStartAge + 20, 87) - baseStartAge) * 12);
+        const baseCoeff = parseFloat(source.currentAsset.baseCoefficient) || (curCoeff > 0 ? curCoeff : baseAutoCoeff);
+        const adjustedCoeff = clampedAge === baseStartAge
+            ? Math.round(baseCoeff)
+            : Math.max(100, Math.round(baseCoeff * coeffRatio));
+
+        const updatedDraft = {
+            ...source,
+            startAge: clampedAge,
+            earlyClaimFraction: effectiveFraction,
+            deferredStartAge: effectiveFraction < 1 ? effectiveDeferredAge : null,
+            pensionCoefficient: adjustedCoeff,
+            currentAsset: {
+                ...source.currentAsset,
+                baseStartAge,
+                baseCoefficient: Math.round(baseCoeff),
+                coefficient: adjustedCoeff,
+            },
+        };
+        const projected = projectCurrentPensionSource(updatedDraft, currentAge, officialAge, defaultReturnRate);
+        const {
+            projectedBalance: _projectedBalance,
+            appliedCoefficient: _appliedCoefficient,
+            appliedReturnRate: _appliedReturnRate,
+            coefficientCalculated: _coefficientCalculated,
+            autoCalculated: _autoCalculated,
+            ...cleanProjected
+        } = projected;
+        return {
+            ...cleanProjected,
+            calculated: source.calculated ?? true,
+            pensionCoefficient: adjustedCoeff,
+            earlyClaimFraction: effectiveFraction,
+            deferredStartAge: effectiveFraction < 1 ? effectiveDeferredAge : null,
+        };
+    }
+
+    // Manual annuity source without currentAsset: scale amount by compounding + actuarial coefficient
+    const baseAmount = parseFloat(source.baseAmount) || parseFloat(source.amount) || 0;
+    const yearsShift = clampedAge - baseStartAge;
+    const ratePct = Number.isFinite(parseFloat(defaultReturnRate)) ? parseFloat(defaultReturnRate) : 4;
+    const fullShiftedAmount = clampedAge === baseStartAge
+        ? Math.round(baseAmount)
+        : Math.max(0, Math.round((baseAmount * Math.pow(1 + ratePct / 100, yearsShift)) / coeffRatio));
+    const curCoeff = parseFloat(source.pensionCoefficient) || actuarialAnnuityCoefficient(baseStartAge);
+    const baseCoeff = parseFloat(source.baseCoefficient) || curCoeff;
+    const adjustedCoeff = clampedAge === baseStartAge
+        ? Math.round(baseCoeff)
+        : Math.max(100, Math.round(baseCoeff * coeffRatio));
+
+    const deferredFraction = Math.round((1 - effectiveFraction) * 100) / 100;
+    const deferredCoeffRatio = actuarialAnnuityCoefficient(effectiveDeferredAge) / actuarialAnnuityCoefficient(baseStartAge);
+    const deferredCoeff = effectiveDeferredAge === baseStartAge
+        ? Math.round(baseCoeff)
+        : Math.max(100, Math.round(baseCoeff * deferredCoeffRatio));
+    const deferredYearsShift = effectiveDeferredAge - baseStartAge;
+    const deferredFullAmount = effectiveDeferredAge === baseStartAge
+        ? Math.round(baseAmount)
+        : Math.max(0, Math.round((baseAmount * Math.pow(1 + ratePct / 100, deferredYearsShift)) / deferredCoeffRatio));
+    const deferredClaim = deferredFraction > 0 && clampedAge < effectiveDeferredAge
+        ? {
+            startAge: effectiveDeferredAge,
+            amount: Math.round(deferredFullAmount * deferredFraction),
+            coefficient: deferredCoeff,
+            fraction: deferredFraction,
+        }
+        : null;
+
+    return {
+        ...source,
+        startAge: clampedAge,
+        baseStartAge,
+        baseAmount,
+        baseCoefficient: Math.round(baseCoeff),
+        pensionCoefficient: adjustedCoeff,
+        earlyClaimFraction: effectiveFraction,
+        deferredStartAge: deferredClaim ? effectiveDeferredAge : null,
+        amount: Math.round(fullShiftedAmount * effectiveFraction),
+        deferredClaim,
+    };
+}
+
 export function projectCurrentPensionSource(source, currentAge, defaultStartAge, annualReturnRate = 0) {
     if (!source?.currentAsset) return source;
 
@@ -474,6 +636,48 @@ export function projectCurrentPensionSource(source, currentAge, defaultStartAge,
         };
     }
 
+    // Support partial early claiming: if earlyClaimFraction < 1 and startAge < deferredAge,
+    // split balance into early slice (compounded to startAge, divided by coefficient)
+    // and deferred slice (compounded to deferredAge, divided by actuarial coefficient at deferredAge).
+    const parsedEarlyFrac = parseFloat(source.earlyClaimFraction);
+    const baseStartAge = parseFloat(source.currentAsset?.baseStartAge);
+    const effectiveDeferredAge = parseFloat(source.deferredStartAge) || baseStartAge;
+    const isPartialEarly = Number.isFinite(parsedEarlyFrac) && parsedEarlyFrac > 0 && parsedEarlyFrac < 0.999
+        && Number.isFinite(effectiveDeferredAge) && effectiveDeferredAge > startAge;
+
+    if (isPartialEarly) {
+        const earlyBalance = projectedBalance * parsedEarlyFrac;
+        const deferredFrac = Math.round((1 - parsedEarlyFrac) * 100) / 100;
+        const yearsToDeferred = Math.max(0, effectiveDeferredAge - projectionAge);
+        const deferredProjectedBalance = (balance * deferredFrac) * Math.pow(1 + (!isNaN(sourceReturnRate) ? sourceReturnRate : 0) / 100, yearsToDeferred);
+        const anchorAge = Number.isFinite(baseStartAge) ? baseStartAge : effectiveDeferredAge;
+        const baseCoeff = parseFloat(source.currentAsset?.baseCoefficient) || Math.round((Math.max(anchorAge + 20, 87) - anchorAge) * 12);
+        const deferredCoeffRatio = actuarialAnnuityCoefficient(effectiveDeferredAge) / actuarialAnnuityCoefficient(anchorAge);
+        const deferredCoeff = effectiveDeferredAge === anchorAge
+            ? Math.round(baseCoeff)
+            : Math.max(100, Math.round(baseCoeff * deferredCoeffRatio));
+        const deferredAmount = deferredCoeff > 0 ? Math.round(deferredProjectedBalance / deferredCoeff) : 0;
+
+        return {
+            ...source,
+            type: 'pension',
+            amount: coefficient > 0 ? Math.round(earlyBalance / coefficient) : 0,
+            isLumpSum: false,
+            isTaxable: true,
+            projectedBalance: Math.round(earlyBalance),
+            appliedCoefficient: coefficient,
+            appliedReturnRate: !isNaN(sourceReturnRate) ? sourceReturnRate : 0,
+            coefficientCalculated: !(manualCoefficient > 0),
+            deferredClaim: deferredAmount > 0 ? {
+                startAge: effectiveDeferredAge,
+                amount: deferredAmount,
+                coefficient: deferredCoeff,
+                fraction: deferredFrac,
+                projectedBalance: Math.round(deferredProjectedBalance),
+            } : null,
+        };
+    }
+
     return {
         ...source,
         type: 'pension',
@@ -483,7 +687,8 @@ export function projectCurrentPensionSource(source, currentAge, defaultStartAge,
         projectedBalance: Math.round(projectedBalance),
         appliedCoefficient: coefficient,
         appliedReturnRate: !isNaN(sourceReturnRate) ? sourceReturnRate : 0,
-        coefficientCalculated: !(manualCoefficient > 0)
+        coefficientCalculated: !(manualCoefficient > 0),
+        deferredClaim: null,
     };
 }
 
@@ -492,7 +697,12 @@ export function getIncomeSourcesWithProvidentAnnuities(incomeSources) {
         const providentAnnuityAmount = !source.derivedFromProvident && source.currentAsset?.kind === 'provident'
             ? parseFloat(source.providentAnnuityAmount) || 0
             : 0;
-        const sources = source.isLumpSum ? [] : [source];
+        const hasDeferred = !source.derivedDeferredClaim && !source.deferredClaimExpanded
+            && source.deferredClaim && source.deferredClaim.amount > 0
+            && source.deferredClaim.startAge > (parseFloat(source.startAge) || 0);
+        const sources = source.isLumpSum
+            ? []
+            : [hasDeferred ? { ...source, deferredClaimExpanded: true } : source];
 
         if (providentAnnuityAmount > 0) {
             sources.push({
@@ -503,6 +713,28 @@ export function getIncomeSourcesWithProvidentAnnuities(incomeSources) {
                 isLumpSum: false,
                 isTaxable: true,
                 derivedFromProvident: true
+            });
+        }
+
+        if (hasDeferred) {
+            const pct = Math.round((source.deferredClaim.fraction || 0) * 100);
+            sources.push({
+                ...source,
+                id: `${source.id}__deferred`,
+                _parentId: source.id,
+                name: `${source.name} (${pct}% יתרה)`,
+                nameEn: `${source.nameEn || source.name} (${pct}% deferred)`,
+                type: 'pension',
+                amount: source.deferredClaim.amount,
+                startAge: source.deferredClaim.startAge,
+                pensionCoefficient: source.deferredClaim.coefficient,
+                isLumpSum: false,
+                isTaxable: true,
+                deferredClaim: null,
+                deferredClaimExpanded: true,
+                earlyClaimFraction: 1,
+                currentAsset: null,
+                derivedDeferredClaim: true,
             });
         }
 
@@ -627,7 +859,11 @@ export function calculateRetirementIncomeSummary({
     // Optional: lump sums dated before the current age are treated as already received
     currentAge = null,
     // Optional: capital gains tax rate (%) applied to profit portion of deficit withdrawals
-    capitalGainsTaxRate = 0
+    capitalGainsTaxRate = 0,
+    // Optional: per-year income target overrides, additional yearly income & lifeEvents (for overlapping years)
+    yearlyIncomeOverrides = null,
+    additionalYearlyIncome = null,
+    lifeEvents = null
 }) {
     // Find all unique milestone ages from income sources only
     // Collect start ages from all enabled income sources
@@ -636,6 +872,9 @@ export function calculateRetirementIncomeSummary({
         if (source.enabled !== false) {
             // Add start age
             milestoneAges.add(source.startAge);
+            if (source.deferredClaim?.amount > 0 && source.deferredClaim?.startAge) {
+                milestoneAges.add(source.deferredClaim.startAge);
+            }
             // Add end age if defined
             if (source.endAge) {
                 milestoneAges.add(source.endAge);
@@ -918,8 +1157,152 @@ export function calculateRetirementIncomeSummary({
         };
     });
 
+    // Early pension milestones: enabled annuity sources starting BEFORE retirementEndAge
+    // (lets the user inspect pension income at ages 60..retirementEndAge-1 independently of plan end age)
+    const earlyAnnuityAges = Array.from(new Set(
+        annuitySources
+            .filter(s => s && s.enabled !== false && s.type !== 'nationalInsurance')
+            .map(s => parseFloat(s.startAge))
+            .filter(age => Number.isFinite(age) && age < retirementEndAge)
+    )).sort((a, b) => a - b);
+
+    const nowYearForOverlap = new Date().getFullYear();
+    const parsedCurAgeForOverlap = parseFloat(currentAge);
+    const additionalByCalYear = {};
+    (Array.isArray(additionalYearlyIncome) ? additionalYearlyIncome : []).forEach((e) => {
+        if (!e || e.enabled === false) return;
+        const from = parseInt(e.startYear, 10);
+        const to = e.endYear ? parseInt(e.endYear, 10) : from;
+        const amt = parseFloat(e.monthlyAmount) || 0;
+        if (amt > 0 && Number.isFinite(from) && Number.isFinite(to) && to >= from) {
+            for (let y = from; y <= to; y++) {
+                additionalByCalYear[y] = (additionalByCalYear[y] || 0) + amt;
+            }
+        }
+    });
+    (Array.isArray(lifeEvents) ? lifeEvents : []).forEach((ev) => {
+        if (!ev || ev.enabled === false) return;
+        if (ev.type !== 'incomeChange') return;
+        const amt = parseFloat(ev.monthlyChange) || 0;
+        if (amt <= 0) return;
+        const startYr = parseInt(ev.startDate?.year, 10);
+        const endYr = parseInt(ev.endDate?.year, 10);
+        if (!Number.isFinite(startYr)) return;
+        const maxYr = Number.isFinite(endYr) && endYr >= startYr ? endYr : startYr + 40;
+        for (let y = startYr; y <= maxYr; y++) {
+            additionalByCalYear[y] = (additionalByCalYear[y] || 0) + amt;
+        }
+    });
+
+    const getAvgAdditionalForAgeWindow = (fromAge, toAgeExclusive) => {
+        if (!Number.isFinite(parsedCurAgeForOverlap)) return 0;
+        const sAge = Math.round(fromAge);
+        const eAge = Math.max(sAge, Math.round(toAgeExclusive) - 1);
+        let sum = 0;
+        let cnt = 0;
+        for (let a = sAge; a <= eAge; a++) {
+            const calYr = Math.round(nowYearForOverlap + (a - parsedCurAgeForOverlap));
+            sum += additionalByCalYear[calYr] || 0;
+            cnt += 1;
+        }
+        return cnt > 0 ? Math.round(sum / cnt) : 0;
+    };
+
+    const milestonesWithExtra = milestones.map((m, i) => {
+        const nextAge = milestones[i + 1]?.age ?? (m.age + 1);
+        return {
+            ...m,
+            avgAdditionalIncomeMonthly: getAvgAdditionalForAgeWindow(m.age, nextAge),
+        };
+    });
+
+    const earlyMilestones = earlyAnnuityAges.map((age, idx) => {
+        const incomeExclNI = calculateIncomeAtAge(nonNISources, age, parameters);
+        let niAmt = 0;
+        let niDet = null;
+        if (niSourceIsActiveAtAge(age)) {
+            if (niBaseSource.autoCalculated !== false) {
+                niDet = calculateNationalInsurance(
+                    age,
+                    resolveContributionYears(niBaseSource.details?.contributionYears),
+                    niParams,
+                    parameters?.familyStatus || 'single',
+                    incomeExclNI.workIncome
+                );
+            }
+            niAmt = niDet?.totalMonthly ?? (parseFloat(niBaseSource.amount) || 0);
+        }
+        const totalGross = (incomeExclNI.totalGross || 0) + niAmt;
+        const totalNet = (incomeExclNI.totalNet || 0) + niAmt;
+        const activeSources = annuitySources
+            .filter(s => {
+                if (!s || s.enabled === false || s.type === 'nationalInsurance') return false;
+                const sStart = parseFloat(s.startAge);
+                const sEnd = s.endAge === null || s.endAge === '' ? null : parseFloat(s.endAge);
+                return Number.isFinite(sStart) && age >= sStart && (sEnd === null || isNaN(sEnd) || age < sEnd);
+            })
+            .map(s => ({
+                id: s.id,
+                name: s.name,
+                nameEn: s.nameEn || s.name,
+                grossMonthly: Math.round(parseFloat(s.amount) || 0),
+                coefficient: parseFloat(s.pensionCoefficient) || parseFloat(s.currentAsset?.coefficient) || null,
+                startAge: parseFloat(s.startAge),
+                earlyFractionPct: s.deferredClaim?.amount > 0 ? Math.round((parseFloat(s.earlyClaimFraction) || 1) * 100) : null,
+            }));
+
+        // Overlapping window: from `age` up to next early milestone or `retirementEndAge`
+        const overlapEndAge = earlyAnnuityAges[idx + 1] ?? retirementEndAge;
+        const startAgeInt = Math.round(age);
+        const endAgeInt = Math.max(startAgeInt, Math.round(overlapEndAge) - 1);
+        let addSum = 0;
+        let targetSum = 0;
+        let yrCount = 0;
+        if (Number.isFinite(parsedCurAgeForOverlap)) {
+            for (let a = startAgeInt; a <= endAgeInt; a++) {
+                const calYr = Math.round(nowYearForOverlap + (a - parsedCurAgeForOverlap));
+                addSum += additionalByCalYear[calYr] || 0;
+                const ov = yearlyIncomeOverrides && typeof yearlyIncomeOverrides === 'object'
+                    ? parseFloat(yearlyIncomeOverrides[calYr])
+                    : NaN;
+                targetSum += Number.isFinite(ov) && ov > 0 ? ov : (monthlyExpenses || 0);
+                yrCount += 1;
+            }
+        }
+        const avgAdditionalIncomeMonthly = yrCount > 0 ? Math.round(addSum / yrCount) : 0;
+        const avgOverlapTargetMonthly = yrCount > 0 ? Math.round(targetSum / yrCount) : Math.round(monthlyExpenses || 0);
+        const totalCombinedNetMonthly = Math.round(totalNet + avgAdditionalIncomeMonthly);
+        const diffFromTargetMonthly = avgOverlapTargetMonthly > 0
+            ? Math.round(totalCombinedNetMonthly - avgOverlapTargetMonthly)
+            : null;
+        const coveragePct = avgOverlapTargetMonthly > 0
+            ? Math.round((totalCombinedNetMonthly / avgOverlapTargetMonthly) * 100)
+            : null;
+
+        return {
+            age,
+            overlapEndAge,
+            isBeforeRetirementEnd: true,
+            income: {
+                ...incomeExclNI,
+                totalGross,
+                totalNet,
+                niAmount: niAmt,
+                niDetails: niDet,
+            },
+            activeSources,
+            avgAdditionalIncomeMonthly,
+            avgOverlapTargetMonthly,
+            totalCombinedNetMonthly,
+            diffFromTargetMonthly,
+            coveragePct,
+            remainingFromPortfolio: Math.max(0, Math.round(avgOverlapTargetMonthly - totalCombinedNetMonthly)),
+        };
+    });
+
     return {
-        milestones,
+        milestones: milestonesWithExtra,
+        earlyMilestones,
         capital,
         monthlyExpenses,
         retirementStartAge,

@@ -252,7 +252,7 @@ function MainApp({ onRetry }) {
   const startupProfile = settingsLoaded && profilesLoaded
     ? profiles.find(profile => profile.id === initialProfileId) ?? null
     : undefined;
-  const { inputs, setInputs, saveGlobalPension, inputsLoaded, loadFailure } = useRetirementData(startupProfile);
+  const { inputs, setInputs, saveGlobalPension, defaultPensionSources, inputsLoaded, loadFailure } = useRetirementData(startupProfile);
   const dataReady = settingsLoaded && inputsLoaded && profilesLoaded;
   const [activeProfileId, setActiveProfileId] = useState(lastLoadedProfileId || null);
   const [monthlyBudget, setMonthlyBudget] = useState(null);
@@ -273,7 +273,7 @@ function MainApp({ onRetry }) {
     });
   }, []);
 
-  const sharedInputs = useDeepCompareMemo(projectionContext(inputs, settings, language, capeRatio));
+  const sharedInputs = useDeepCompareMemo(projectionContext(inputs, settings, language, capeRatio, defaultPensionSources));
 
   // Core calculation pipeline (projection, goal-seek, simulation)
   const {
@@ -719,12 +719,15 @@ function MainApp({ onRetry }) {
   // values show as unsaved changes until the user updates the profile.
   const handleRestoreVersion = useCallback((versionData) => {
     if (!versionData) return;
+    const restoredSources = Array.isArray(versionData.pensionIncomeSources) && versionData.pensionIncomeSources.length > 0
+      ? versionData.pensionIncomeSources
+      : (inputs?.pensionIncomeSources || defaultPensionSources || []);
     const payload = mergeGlobalPensionFields(
-      { ...versionData, pensionIncomeSources: inputs?.pensionIncomeSources || [] },
+      { ...versionData, pensionIncomeSources: restoredSources },
       inputs
     );
     handleLoad(payload, null);
-  }, [inputs, handleLoad]);
+  }, [inputs, defaultPensionSources, handleLoad]);
 
   // Save insights to the active profile, update state, and populate the cache.
   const handleSetAiInsights = useCallback((data) => {
@@ -1099,6 +1102,7 @@ function MainApp({ onRetry }) {
               onProfileLoad={markProfileAsLoaded}
               onActiveProfileChange={setActiveProfileId}
               lastLoadedProfileId={lastLoadedProfileId}
+              defaultPensionSources={defaultPensionSources}
             />
             <div className={`my-1 border-t flex-shrink-0 ${theme === 'light' ? 'border-slate-200' : 'border-white/10'}`}></div>
             <div className="flex-1 flex flex-col min-h-0">

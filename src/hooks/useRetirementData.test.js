@@ -75,8 +75,28 @@ describe('useRetirementData', () => {
         await save();
         expect(setPensionSources).toHaveBeenCalledTimes(2);
         expect(setPensionSources).toHaveBeenLastCalledWith('uid-test', {
-            sources: [], interestRate: 4, maslekaSummary: null, officialRetirementAge: 67,
+            interestRate: 4, maslekaSummary: null, officialRetirementAge: 67,
         });
+    });
+
+    it('keeps per-profile pensionIncomeSources while loading global Masleka summary', async () => {
+        const maslekaSummary = { total: { currentBalance: 500000 } };
+        const profileSources = [{ id: 'custom-p1', type: 'pension', amount: 12000, startAge: 60 }];
+        const profile = {
+            id: 'p1',
+            data: { currentAge: 50, retirementStartAge: 60, monthlyNetIncomeDesired: 15000, pensionIncomeSources: profileSources },
+        };
+        getPensionSources.mockResolvedValue({
+            sources: [{ id: 'legacy-global', type: 'pension', amount: 8000, startAge: 67 }],
+            maslekaSummary,
+        });
+
+        const { result } = renderHook(() => useRetirementData(profile));
+        await waitFor(() => expect(result.current.inputsLoaded).toBe(true));
+
+        expect(result.current.inputs.pensionIncomeSources).toEqual(profileSources);
+        expect(result.current.inputs.pensionMaslekaSummary).toEqual(maslekaSummary);
+        expect(result.current.defaultPensionSources?.[0]).toEqual({ id: 'legacy-global', type: 'pension', amount: 8000, startAge: 67 });
     });
 
     it('preserves pensionForm161d on profile load and across partial setInputs updates', async () => {

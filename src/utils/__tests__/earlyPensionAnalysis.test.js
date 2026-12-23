@@ -4,6 +4,11 @@ import {
     getEligibleEarlyPensionSources,
     runEarlyPensionAnalysis,
 } from '../earlyPensionAnalysis';
+import {
+    adjustPensionSourceStartAge,
+    calculateRetirementIncomeSummary,
+    MIN_LEGAL_ANNUITY_AGE,
+} from '../pensionCalculator';
 
 const SAMPLE_INPUTS = {
     currentAge: 53,
@@ -168,5 +173,172 @@ describe('earlyPensionAnalysis', () => {
         const mi = row60.perSource.find((s) => s.id === 'mi_1');
         const pf = row60.perSource.find((s) => s.id === 'pf_1');
         expect(mi.earlyFractionPct).toBeGreaterThan(pf.earlyFractionPct);
+    });
+
+    it('adjustPensionSourceStartAge enforces legal min 60, scales coefficient actuarially, and round-trips cleanly', () => {
+        const src = SAMPLE_INPUTS.pensionIncomeSources[0]; // balance 2M, coeff 200, startAge 67
+        const at60 = adjustPensionSourceStartAge(src, 55, { currentAge: 53, defaultReturnRate: 5, officialAge: 67 });
+        expect(at60.startAge).toBe(MIN_LEGAL_ANNUITY_AGE);
+        expect(at60.pensionCoefficient).toBeGreaterThan(200);
+        expect(at60.amount).toBeGreaterThan(0);
+
+        // Round-trip 67 -> 60 -> 67 restores exact base coefficient (200) without rounding drift
+        const backTo67 = adjustPensionSourceStartAge(at60, 67, { currentAge: 53, defaultReturnRate: 5, officialAge: 67 });
+        expect(backTo67.startAge).toBe(67);
+        expect(backTo67.pensionCoefficient).toBe(200);
+        expect(backTo67.amount).toBeGreaterThan(at60.amount);
+    });
+
+    it('calculateRetirementIncomeSummary exposes earlyMilestones for annuity sources starting before retirementEndAge', () => {
+        const earlyPension = adjustPensionSourceStartAge(
+            SAMPLE_INPUTS.pensionIncomeSources[0],
+            60,
+            { currentAge: 53, defaultReturnRate: 5, officialAge: 67 }
+        );
+        const summary = calculateRetirementIncomeSummary({
+            incomeSources: [earlyPension, SAMPLE_INPUTS.pensionIncomeSources[2]],
+            retirementStartAge: 54,
+            retirementEndAge: 65,
+            capital: 5_000_000,
+            monthlyExpenses: 15_000,
+            capitalReturnRate: 4,
+            parameters: { familyStatus: 'single', retirementAge: 67, officialRetirementAge: 67 },
+        });
+        expect(summary.earlyMilestones.length).toBe(1);
+        expect(summary.earlyMilestones[0].age).toBe(60);
+        expect(summary.earlyMilestones[0].income.totalNet).toBeGreaterThan(0);
+        expect(summary.earlyMilestones[0].income.totalNet).toBeLessThan(summary.earlyMilestones[0].income.totalGross);
+        expect(summary.earlyMilestones[0].activeSources[0].coefficient).toBe(earlyPension.pensionCoefficient);
+    });
+
+    it('supports partial early claiming (50% at 60 + 50% deferred at 67) across earlyMilestones and age-67 milestone', () => {
+        const split50 = adjustPensionSourceStartAge(
+            SAMPLE_INPUTS.pensionIncomeSources[0],
+            60,
+            { currentAge: 53, defaultReturnRate: 5, officialAge: 67, earlyClaimFraction: 0.5 }
+        );
+        expect(split50.startAge).toBe(60);
+        expect(split50.earlyClaimFraction).toBe(0.5);
+        expect(split50.deferredClaim).not.toBeNull();
+        expect(split50.deferredClaim.startAge).toBe(67);
+        expect(split50.deferredClaim.coefficient).toBe(200);
+        expect(split50.deferredClaim.amount).toBeGreaterThan(split50.amount);
+
+        const summary = calculateRetirementIncomeSummary({
+            incomeSources: [split50, SAMPLE_INPUTS.pensionIncomeSources[2]],
+            retirementStartAge: 54,
+            retirementEndAge: 65,
+            capital: 5_000_000,
+            monthlyExpenses: 15_000,
+            capitalReturnRate: 4,
+            parameters: { familyStatus: 'single', retirementAge: 67, officialRetirementAge: 67 },
+        });
+
+        // Age 60 appears in earlyMilestones with only the 50% early slice
+        const m60 = summary.earlyMilestones.find((m) => m.age === 60);
+        expect(m60).toBeDefined();
+        expect(m60.income.totalGross).toBe(split50.amount);
+        expect(m60.activeSources[0].earlyFractionPct).toBe(50);
+
+        // Age 67 appears in milestones with BOTH the 50% early slice + 50% deferred slice + NI
+        const m67 = summary.milestones.find((m) => m.age === 67);
+        expect(m67).toBeDefined();
+        expect(m67.income.totalGross).toBeGreaterThan(split50.amount + split50.deferredClaim.amount);
+
+        // Moving the remaining 50% to age 63 (still before retirementEndAge = 65) shows BOTH 60 and 63 in earlyMilestones
+        const split60and63 = adjustPensionSourceStartAge(
+            split50,
+            60,
+            { currentAge: 53, defaultReturnRate: 5, officialAge: 67, earlyClaimFraction: 0.5, deferredStartAge: 63 }
+        );
+        expect(split60and63.deferredClaim.startAge).toBe(63);
+        expect(split60and63.deferredClaim.coefficient).toBeGreaterThan(200);
+        expect(split60and63.deferredClaim.coefficient).toBeLessThan(split60and63.pensionCoefficient);
+
+        const summary63 = calculateRetirementIncomeSummary({
+            incomeSources: [split60and63, SAMPLE_INPUTS.pensionIncomeSources[2]],
+            retirementStartAge: 54,
+            retirementEndAge: 65,
+            capital: 5_000_000,
+            monthlyExpenses: 15_000,
+            capitalReturnRate: 4,
+            parameters: { familyStatus: 'single', retirementAge: 67, officialRetirementAge: 67 },
+        });
+        expect(summary63.earlyMilestones.map((m) => m.age)).toEqual([60, 63]);
+        expect(summary63.earlyMilestones[1].income.totalGross).toBe(split60and63.amount + split60and63.deferredClaim.amount);
+    });
+
+    it('ignores stale yearlyIncomeOverrides past retirementEndAge and indexes the last active year by inflation', () => {
+        const nowYear = new Date().getFullYear();
+        const age60Year = Math.round(nowYear + (60 - SAMPLE_INPUTS.currentAge));
+        const age65Year = Math.round(nowYear + (65 - SAMPLE_INPUTS.currentAge));
+        const res = runEarlyPensionAnalysis({
+            ...SAMPLE_INPUTS,
+            retirementEndAge: 60,
+            inflationRate: 2,
+            yearlyIncomeOverrides: {
+                [age60Year - 1]: 11_500,
+                [age60Year]: 12_000,
+                // Stale leftover keys from when retirementEndAge used to be 65:
+                [age60Year + 1]: 25_000,
+                [age65Year]: 30_000,
+            },
+        });
+        const row60 = res.rows.find((r) => r.claimAge === 60);
+        expect(row60).toBeTruthy();
+        const p60 = row60.yearlyPath.find((p) => p.age === 60);
+        const p65 = row60.yearlyPath.find((p) => p.age === 65);
+        expect(p60.livingExpenseMonthly).toBe(12_000);
+        // Age 65 should be 12,000 * 1.02^5 = ~13,249 (NOT the stale 30,000 override!)
+        expect(p65.livingExpenseMonthly).toBe(Math.round(12_000 * Math.pow(1.02, 5)));
+    });
+
+    it('optimizes per-source split and start age for targetAt67 while guaranteeing net pension at 67 >= target', () => {
+        const baseline = runEarlyPensionAnalysis(SAMPLE_INPUTS, { claimMode: 'full' });
+        const maxAt67 = baseline.baselineRow.netPensionAtOfficial;
+        const fullEarly60At67 = baseline.rows.find((r) => r.claimAge === 60).netPensionAtOfficial;
+        // Pick an intermediate target right between full-early-60 and baseline-67
+        const target67 = Math.round((fullEarly60At67 + maxAt67) / 2);
+
+        const opt = runEarlyPensionAnalysis(SAMPLE_INPUTS, {
+            claimMode: 'targetAt67',
+            targetPensionAt67: target67,
+        });
+
+        expect(opt.targetAt67Feasible).toBe(true);
+        expect(opt.minNetAtOfficial).toBeGreaterThan(0);
+        expect(opt.maxNetAtOfficial).toBeGreaterThan(opt.minNetAtOfficial);
+        const row60 = opt.rows.find((r) => r.claimAge === 60);
+        // Age 60 must achieve >= target67 at age 67 using a partial split (preferring lower-penalty source first)
+        expect(row60.netPensionAtOfficial).toBeGreaterThanOrEqual(target67);
+        const mgr60 = row60.perSource.find((p) => p.id === 'mi_1');
+        const pen60 = row60.perSource.find((p) => p.id === 'pf_1');
+        // Managers insurance (lower return rate 4.5% -> lower opportunity-cost penalty) should be claimed at >= pension fraction
+        expect(mgr60.earlyFractionPct).toBeGreaterThanOrEqual(pen60.earlyFractionPct);
+        expect(opt.bestByNetWorth.netPensionAtOfficial).toBeGreaterThanOrEqual(target67);
+
+        // Infeasible target above maxAt67 should flag targetAt67Feasible = false
+        const infeasible = runEarlyPensionAnalysis(SAMPLE_INPUTS, {
+            claimMode: 'targetAt67',
+            targetPensionAt67: maxAt67 + 20_000,
+        });
+        expect(infeasible.targetAt67Feasible).toBe(false);
+
+        // Regression: even when sources in inputs are ALREADY pre-configured to start at age 60,
+        // setting rawFrac = 0 in targetAt67 must reset them to baseStartAge (67) so high targets near maxAt67 are feasible!
+        const preShiftedSources = SAMPLE_INPUTS.pensionIncomeSources.map((s) => (
+            s.type === 'nationalInsurance'
+                ? s
+                : adjustPensionSourceStartAge(s, 60, { currentAge: 53, defaultReturnRate: 5, officialAge: 67, earlyClaimFraction: 1 })
+        ));
+        const nearMaxTarget = maxAt67 - 500;
+        const optFromPreShifted = runEarlyPensionAnalysis(
+            { ...SAMPLE_INPUTS, pensionIncomeSources: preShiftedSources },
+            { claimMode: 'targetAt67', targetPensionAt67: nearMaxTarget }
+        );
+        expect(optFromPreShifted.targetAt67Feasible).toBe(true);
+        const r60 = optFromPreShifted.rows.find((r) => r.claimAge === 60);
+        expect(r60.netPensionAtOfficial).toBeGreaterThanOrEqual(nearMaxTarget);
+        expect(r60.perSource.some((p) => p.earlyFractionPct > 0 && p.earlyFractionPct < 100)).toBe(true);
     });
 });

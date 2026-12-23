@@ -12,11 +12,11 @@ import {
     Flame,
     Gauge,
     History,
+    Layers,
     Loader2,
     Landmark,
     Printer,
     ReceiptText,
-    SlidersHorizontal,
     ShieldAlert,
     ShieldCheck,
     Sliders,
@@ -554,8 +554,8 @@ export default function RetirementSummaryView({
     onOpenInsights,
     onOpenPension,
     onOpenAgeHorizon,
+    onOpenTotalBalances,
     onOpenTaxEfficiency,
-    onOpenLevers,
     onOpenHistoricalBacktest,
     onOpenActualsCheckIn,
     onOpenInflation,
@@ -1656,15 +1656,15 @@ export default function RetirementSummaryView({
                             </h3>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0 print:hidden">
-                            {onOpenLevers && (
+                            {onOpenTotalBalances && (
                                 <button
                                     type="button"
-                                    onClick={onOpenLevers}
+                                    onClick={onOpenTotalBalances}
                                     className={shortcutBtnCls}
-                                    title={isHe ? 'מנופים לשיפור הסכום הסופי' : 'Levers to raise the end balance'}
+                                    title={isHe ? 'יתרות כוללות: חיסכון + פנסיה (היום, בפרישה ובסיום)' : 'Total balances: savings + pension (today, retirement, end)'}
                                 >
-                                    <SlidersHorizontal size={12} />
-                                    <span>{isHe ? 'מנופים' : 'Levers'}</span>
+                                    <Layers size={12} />
+                                    <span>{isHe ? 'יתרות' : 'Balances'}</span>
                                 </button>
                             )}
                             <button type="button" onClick={onOpenAgeHorizon} className={shortcutBtnCls}>

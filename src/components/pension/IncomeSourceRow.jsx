@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { formatCurrency as formatCurrencyUtil } from '../../utils/formatters';
-import { X, Trash2, Edit3, Check, Coins, ChevronDown, ChevronUp, ArrowDownToLine, BarChart3 } from 'lucide-react';
-import { projectCurrentPensionSource } from '../../utils/pensionCalculator';
+import { X, Trash2, Edit3, Check, Coins, ChevronDown, ChevronUp, ArrowDownToLine, BarChart3, Minus, Plus, RotateCcw } from 'lucide-react';
+import {
+    projectCurrentPensionSource,
+    adjustPensionSourceStartAge,
+    isAnnuityPensionSource,
+    MIN_LEGAL_ANNUITY_AGE,
+    MAX_ANNUITY_AGE,
+} from '../../utils/pensionCalculator';
 import { INCOME_TYPE_ICONS, formatCurrentAssetDate, getDisplayedPensionCoefficient } from './pensionSourceUtils';
 
 /**
@@ -17,12 +23,32 @@ export function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultRe
         ? projectCurrentPensionSource(source, currentAge, defaultStartAge, defaultReturnRate)
         : null;
 
+    const isAnnuitySource = isAnnuityPensionSource(source) && source.isEditable !== false;
+    const numericStartAge = parseFloat(source.startAge);
+    const baseAnchorAge = parseFloat(source.currentAsset?.baseStartAge ?? source.baseStartAge);
+    const isAgeShifted = isAnnuitySource && Number.isFinite(baseAnchorAge) && Number.isFinite(numericStartAge) && Math.round(baseAnchorAge) !== Math.round(numericStartAge);
+    const isClaimedEarly = isAgeShifted && numericStartAge < baseAnchorAge;
+    const earlyClaimPct = Math.round(((parseFloat(source.earlyClaimFraction) || 1) * 100));
+
+    const handleStepStartAge = (targetAge, nextFraction = undefined, nextDeferredAge = undefined) => {
+        const updated = adjustPensionSourceStartAge(source, targetAge, {
+            currentAge,
+            defaultReturnRate,
+            officialAge: defaultStartAge,
+            ...(nextFraction !== undefined ? { earlyClaimFraction: nextFraction } : {}),
+            ...(nextDeferredAge !== undefined ? { deferredStartAge: nextDeferredAge } : {}),
+        });
+        onUpdate(source.id, updated);
+    };
+
     const handleSave = () => {
         // Convert string values to numbers when saving
+        const rawAge = parseFloat(editValues.startAge) || 0;
+        const clampedAge = isAnnuitySource ? Math.max(MIN_LEGAL_ANNUITY_AGE, Math.min(MAX_ANNUITY_AGE, rawAge)) : rawAge;
         onUpdate(source.id, {
             ...editValues,
             amount: parseFloat(editValues.amount) || 0,
-            startAge: parseFloat(editValues.startAge) || 0
+            startAge: clampedAge
         });
         setIsEditing(false);
     };
@@ -97,6 +123,11 @@ export function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultRe
                     <span className={`min-w-0 truncate text-sm font-medium ${isLight ? 'text-slate-900' : 'text-white'}`}>
                         {displayName}
                     </span>
+                    {source.deferredClaim?.amount > 0 && (
+                        <span className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded font-medium ${isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300'}`}>
+                            {language === 'he' ? `${earlyClaimPct}% מוקדם` : `${earlyClaimPct}% early`}
+                        </span>
+                    )}
                     {(source.autoCalculated || source.calculated) && (
                         <span className={`shrink-0 text-[10px] px-1 py-0.5 rounded ${isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300'}`}>
                             {language === 'he' ? 'מחושב' : 'Calculated'}
@@ -112,10 +143,76 @@ export function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultRe
                             {language === 'he' ? 'קצבה' : 'Annuity'} {formatCurrency(providentAnnuityAmount)}
                         </span>
                     )}
+                    {source.includedInSavings && (
+                        <span
+                            className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded font-medium ${isLight ? 'bg-slate-200 text-slate-700' : 'bg-white/15 text-gray-300'}`}
+                            title={language === 'he' ? 'מסומן ככלול כבר בחיסכון — לא ייספר פעמיים בסיכום יתרות כוללות' : 'Marked as already included in savings — excluded from total balances to avoid double-counting'}
+                        >
+                            {language === 'he' ? 'כלול בחיסכון' : 'In savings'}
+                        </span>
+                    )}
                 </div>
-                <div className={`text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-                    {t('fromAge') || 'מגיל'} {source.startAge}
-                    {source.endAge && ` ${t('toAge') || 'עד'} ${source.endAge}`}
+                <div className={`flex flex-wrap items-center gap-1.5 text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                    <span>
+                        {t('fromAge') || 'מגיל'} <strong className={isAgeShifted ? (isLight ? 'text-amber-700' : 'text-amber-300') : ''}>{source.startAge}</strong>
+                    </span>
+                    {isAnnuitySource && (
+                        <span className="inline-flex items-center gap-0.5" title={language === 'he' ? `שנה גיל תחילת קצבה (מינימום חוקי ${MIN_LEGAL_ANNUITY_AGE}) — המקדם והקצבה מתעדכנים אקטוארית אוטומטית` : `Adjust annuity start age (legal min ${MIN_LEGAL_ANNUITY_AGE}) — coefficient & annuity update actuarially`}>
+                            <button
+                                type="button"
+                                disabled={!Number.isFinite(numericStartAge) || numericStartAge <= MIN_LEGAL_ANNUITY_AGE}
+                                onClick={(e) => { e.stopPropagation(); handleStepStartAge(numericStartAge - 1); }}
+                                aria-label={language === 'he' ? 'הקדם בשנה' : 'Earlier by 1 year'}
+                                className={`p-0.5 rounded border transition-colors ${!Number.isFinite(numericStartAge) || numericStartAge <= MIN_LEGAL_ANNUITY_AGE
+                                    ? (isLight ? 'border-slate-200 text-slate-300 cursor-not-allowed' : 'border-white/10 text-gray-600 cursor-not-allowed')
+                                    : (isLight ? 'border-slate-300 bg-white text-slate-700 hover:bg-indigo-50 hover:border-indigo-300' : 'border-white/15 bg-white/5 text-gray-200 hover:bg-indigo-500/20 hover:border-indigo-400/40')}`}
+                            >
+                                <Minus size={10} />
+                            </button>
+                            <button
+                                type="button"
+                                disabled={!Number.isFinite(numericStartAge) || numericStartAge >= MAX_ANNUITY_AGE}
+                                onClick={(e) => { e.stopPropagation(); handleStepStartAge(numericStartAge + 1); }}
+                                aria-label={language === 'he' ? 'דחה בשנה' : 'Later by 1 year'}
+                                className={`p-0.5 rounded border transition-colors ${!Number.isFinite(numericStartAge) || numericStartAge >= MAX_ANNUITY_AGE
+                                    ? (isLight ? 'border-slate-200 text-slate-300 cursor-not-allowed' : 'border-white/10 text-gray-600 cursor-not-allowed')
+                                    : (isLight ? 'border-slate-300 bg-white text-slate-700 hover:bg-indigo-50 hover:border-indigo-300' : 'border-white/15 bg-white/5 text-gray-200 hover:bg-indigo-500/20 hover:border-indigo-400/40')}`}
+                            >
+                                <Plus size={10} />
+                            </button>
+                            {isAgeShifted && (
+                                <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); handleStepStartAge(baseAnchorAge, 1); }}
+                                    title={language === 'he' ? `החזר לגיל הבסיס (${baseAnchorAge})` : `Reset to base age (${baseAnchorAge})`}
+                                    className={`ms-0.5 inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[10px] transition-colors ${isLight ? 'bg-amber-100 text-amber-800 hover:bg-amber-200' : 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'}`}
+                                >
+                                    <RotateCcw size={9} />
+                                    <span>{baseAnchorAge}</span>
+                                </button>
+                            )}
+                        </span>
+                    )}
+                    {isClaimedEarly && (
+                        <span className="inline-flex items-center gap-0.5" title={language === 'he' ? 'אחוז מהמקור שמתחיל מוקדם (היתרה ממשיכה לצבור עד גיל הבסיס)' : 'Percentage claimed early (remainder keeps compounding to base age)'}>
+                            {[25, 50, 75, 100].map((pct) => {
+                                const active = earlyClaimPct === pct;
+                                return (
+                                    <button
+                                        key={pct}
+                                        type="button"
+                                        onClick={(e) => { e.stopPropagation(); handleStepStartAge(numericStartAge, pct / 100); }}
+                                        className={`px-1.5 py-0.5 rounded text-[10px] font-medium border transition-colors ${active
+                                            ? (isLight ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-indigo-500 text-white border-indigo-400')
+                                            : (isLight ? 'bg-white text-slate-600 border-slate-200 hover:bg-indigo-50' : 'bg-white/5 text-gray-300 border-white/10 hover:bg-white/15')}`}
+                                    >
+                                        {pct}%
+                                    </button>
+                                );
+                            })}
+                        </span>
+                    )}
+                    {source.endAge && <span>{t('toAge') || 'עד'} {source.endAge}</span>}
                 </div>
             </div>
             <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -236,8 +333,99 @@ export function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultRe
                         <div className={`font-semibold ${isLight ? 'text-emerald-700' : 'text-emerald-300'}`}>{formatCurrency(projectedSource.amount)}</div>
                     </div>
                 )}
+                {source.isEditable !== false && (
+                    <label className={`col-span-2 sm:col-span-4 flex items-center gap-2 pt-1.5 mt-0.5 border-t cursor-pointer select-none ${isLight ? 'border-slate-200 text-slate-700' : 'border-white/10 text-gray-300'}`}>
+                        <input
+                            type="checkbox"
+                            checked={Boolean(source.includedInSavings)}
+                            onChange={(e) => onUpdate(source.id, { includedInSavings: e.target.checked })}
+                            className="rounded border-slate-400 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <span>
+                            {language === 'he'
+                                ? 'כלול כבר בחיסכון (לא ייספר פעמיים בסיכום יתרות כוללות)'
+                                : 'Already included in savings (avoid double-counting in Total Balances)'}
+                        </span>
+                    </label>
+                )}
             </div>
         )}
+        {source.deferredClaim?.amount > 0 && (() => {
+            const def = source.deferredClaim;
+            const defAge = parseFloat(def.startAge);
+            const defPct = Math.round((def.fraction || 0) * 100);
+            const minDefAge = Math.max(MIN_LEGAL_ANNUITY_AGE, (Number.isFinite(numericStartAge) ? numericStartAge : MIN_LEGAL_ANNUITY_AGE) + 1);
+            const isDefShifted = Number.isFinite(baseAnchorAge) && Number.isFinite(defAge) && Math.round(defAge) !== Math.round(baseAnchorAge);
+            return (
+                <div className={`ms-5 ps-2.5 pe-2 py-2 flex items-center gap-2 rounded-lg border-s-2 ${isLight ? 'border-indigo-400 bg-indigo-50/40' : 'border-indigo-400/60 bg-indigo-500/[0.06]'}`}>
+                    <div className={`p-1.5 rounded ${isLight ? 'bg-indigo-100 text-indigo-600' : 'bg-indigo-500/20 text-indigo-300'}`}>
+                        <Icon size={13} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                        <div className="flex min-w-0 items-center gap-1">
+                            <span className={`min-w-0 truncate text-xs font-medium ${isLight ? 'text-slate-800' : 'text-gray-100'}`}>
+                                {displayName}
+                            </span>
+                            <span className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded font-medium ${isLight ? 'bg-indigo-100 text-indigo-700' : 'bg-indigo-500/25 text-indigo-200'}`}>
+                                {language === 'he' ? `${defPct}% יתרה` : `${defPct}% remaining`}
+                            </span>
+                            {def.coefficient && (
+                                <span className={`shrink-0 text-[10px] px-1 py-0.5 rounded ${isLight ? 'bg-slate-200/80 text-slate-700' : 'bg-white/10 text-gray-300'}`}>
+                                    {language === 'he' ? 'מקדם' : 'Coef.'} {def.coefficient}
+                                </span>
+                            )}
+                        </div>
+                        <div className={`flex flex-wrap items-center gap-1.5 text-xs ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                            <span>
+                                {t('fromAge') || 'מגיל'} <strong className={isDefShifted ? (isLight ? 'text-indigo-700' : 'text-indigo-300') : ''}>{def.startAge}</strong>
+                            </span>
+                            <span className="inline-flex items-center gap-0.5" title={language === 'he' ? 'שנה את גיל המשיכה של החלק שנותר — המקדם מתעדכן אקטוארית אוטומטית' : 'Adjust start age of the remaining slice — coefficient updates actuarially'}>
+                                <button
+                                    type="button"
+                                    disabled={!Number.isFinite(defAge) || defAge <= minDefAge}
+                                    onClick={(e) => { e.stopPropagation(); handleStepStartAge(numericStartAge, earlyClaimPct / 100, defAge - 1); }}
+                                    aria-label={language === 'he' ? 'הקדם יתרה בשנה' : 'Earlier remaining by 1 year'}
+                                    className={`p-0.5 rounded border transition-colors ${!Number.isFinite(defAge) || defAge <= minDefAge
+                                        ? (isLight ? 'border-slate-200 text-slate-300 cursor-not-allowed' : 'border-white/10 text-gray-600 cursor-not-allowed')
+                                        : (isLight ? 'border-slate-300 bg-white text-slate-700 hover:bg-indigo-50 hover:border-indigo-300' : 'border-white/15 bg-white/5 text-gray-200 hover:bg-indigo-500/20 hover:border-indigo-400/40')}`}
+                                >
+                                    <Minus size={10} />
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={!Number.isFinite(defAge) || defAge >= MAX_ANNUITY_AGE}
+                                    onClick={(e) => { e.stopPropagation(); handleStepStartAge(numericStartAge, earlyClaimPct / 100, defAge + 1); }}
+                                    aria-label={language === 'he' ? 'דחה יתרה בשנה' : 'Later remaining by 1 year'}
+                                    className={`p-0.5 rounded border transition-colors ${!Number.isFinite(defAge) || defAge >= MAX_ANNUITY_AGE
+                                        ? (isLight ? 'border-slate-200 text-slate-300 cursor-not-allowed' : 'border-white/10 text-gray-600 cursor-not-allowed')
+                                        : (isLight ? 'border-slate-300 bg-white text-slate-700 hover:bg-indigo-50 hover:border-indigo-300' : 'border-white/15 bg-white/5 text-gray-200 hover:bg-indigo-500/20 hover:border-indigo-400/40')}`}
+                                >
+                                    <Plus size={10} />
+                                </button>
+                                {isDefShifted && (
+                                    <button
+                                        type="button"
+                                        onClick={(e) => { e.stopPropagation(); handleStepStartAge(numericStartAge, earlyClaimPct / 100, baseAnchorAge); }}
+                                        title={language === 'he' ? `החזר לגיל הבסיס (${baseAnchorAge})` : `Reset to base age (${baseAnchorAge})`}
+                                        className={`ms-0.5 inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[10px] transition-colors ${isLight ? 'bg-indigo-100 text-indigo-800 hover:bg-indigo-200' : 'bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/30'}`}
+                                    >
+                                        <RotateCcw size={9} />
+                                        <span>{baseAnchorAge}</span>
+                                    </button>
+                                )}
+                            </span>
+                        </div>
+                    </div>
+                    <div className={`shrink-0 text-sm font-bold ${isLight ? 'text-indigo-900' : 'text-indigo-200'}`}>
+                        {formatCurrency(def.amount)}
+                        <span className="text-[10px] font-normal ms-1 opacity-60">
+                            {source.isTaxable !== false ? (language === 'he' ? '(ברוטו)' : '(Gross)') : ''}
+                        </span>
+                    </div>
+                    <span className="p-1 w-[21px]" aria-hidden="true" />
+                </div>
+            );
+        })()}
         </>
     );
 }

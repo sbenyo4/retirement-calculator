@@ -26,13 +26,13 @@ function SplitLines({ savings, sources, language, isLight, formatCurrency, testI
 export function MilestoneSummary({ milestone, range161d = null, reserveRangeSpace = false, showCapitalSplit = false, t, language, isLight, pensionInterestRate }) {
     const formatCurrency = (val) => formatCurrencyUtil(val, language);
 
-    const { age, income, accumulatedCapital, capitalFromSavings = accumulatedCapital || 0, capitalFromSources = 0, capitalBreakdown = [], monthlyDeficit, monthlySurplus, ageAtDepletion } = milestone;
+    const { age, income, accumulatedCapital, capitalFromSavings = accumulatedCapital || 0, capitalFromSources = 0, capitalBreakdown = [], monthlyDeficit, monthlySurplus, ageAtDepletion, avgAdditionalIncomeMonthly = 0 } = milestone;
     const isPositive = monthlySurplus > 0 || monthlyDeficit === 0;
     const incomeSourcesByAmount = [...income.sources].sort((a, b) =>
         (parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0)
     );
     const interestOnlyMonthly = Math.round((accumulatedCapital || 0) * (pensionInterestRate / 100) / 12);
-    const totalCombinedMonthly = (income.totalNet || 0) + interestOnlyMonthly;
+    const totalCombinedMonthly = (income.totalNet || 0) + interestOnlyMonthly + (avgAdditionalIncomeMonthly || 0);
     // Split of the capital / interest: savings accumulated in the plan vs pension capital sources
     const interestFromSavings = Math.round((capitalFromSavings || 0) * (pensionInterestRate / 100) / 12);
     const interestFromSources = interestOnlyMonthly - interestFromSavings;
@@ -154,6 +154,13 @@ export function MilestoneSummary({ milestone, range161d = null, reserveRangeSpac
                         <span className="text-[10px] font-normal opacity-75 ms-0.5">{t('perMonth') || '/חו׳'}</span>
                     </div>
                 </div>
+
+                {avgAdditionalIncomeMonthly > 0 && (
+                    <div className={`mt-2 px-3 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-xs tabular-nums ${isLight ? 'bg-sky-50 border-sky-200 text-sky-900' : 'bg-sky-500/10 border-sky-400/25 text-sky-200'}`}>
+                        <span>{language === 'he' ? 'הכנסה נוספת מוגדרת (ממוצע)' : 'Additional configured income (avg)'}</span>
+                        <span className="font-bold">+{formatCurrency(avgAdditionalIncomeMonthly)}{t('perMonth') || '/חו׳'}</span>
+                    </div>
+                )}
 
                 {/* Income Test Warning - HIDDEN as per user request */}
 

@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { SensitivityRangeButton, SensitivityHeatmapButton, InflationButton } from '../ResultsToolbarButtons';
 import { PensionIncomeButton } from '../PensionIncomeButton';
 import { CalendarRange, GripVertical } from 'lucide-react';
 import { ProfileDifferences } from './ProfileDifferences';
 import { Assumptions } from './Assumptions';
+import { computeAge67ComparisonMetrics } from '../../utils/totalBalances';
 
 export function ComparisonTable({
     selectedProfileIds, orderedSelections, setOrderedSelections, setSelectedProfileIds,
@@ -81,6 +82,23 @@ export function ComparisonTable({
             setShowIncomeSensitivity(false);
         }
     };
+
+    // Precompute age-67 comparison metrics (net monthly pension + liquid savings excluding provident/pension capital)
+    const age67ByCol = useMemo(() => {
+        return orderedColumns.map((col) => {
+            const colInputs = col.profileData ?? inputs;
+            return col.data ? computeAge67ComparisonMetrics(colInputs, col.data, 67) : null;
+        });
+    }, [orderedColumns, inputs]);
+
+    const age67Sensitivity = useMemo(() => {
+        if (!sensitivityResults || orderedColumns.length === 0) return null;
+        const baseInputs = orderedColumns[0]?.profileData ?? inputs;
+        return {
+            minus: sensitivityResults.minus ? computeAge67ComparisonMetrics(baseInputs, sensitivityResults.minus, 67) : null,
+            plus: sensitivityResults.plus ? computeAge67ComparisonMetrics(baseInputs, sensitivityResults.plus, 67) : null,
+        };
+    }, [sensitivityResults, orderedColumns, inputs]);
 
     return (
         <div className={orderedColumns.length > 1 ? "overflow-x-auto" : "overflow-x-hidden"}>
@@ -301,12 +319,34 @@ export function ComparisonTable({
                         { label: t('surplus') + '/' + t('deficit'), key: 'surplus' },
                         { label: t('neededToday'), key: 'pvOfDeficit', highlightColor: 'orange' },
                         { label: t('balanceAtEnd'), key: 'balanceAtEnd', highlightColor: 'emerald' },
+                        {
+                            label: language === 'he' ? 'קצבה נטו בגיל סיום (פרישה)' : 'Net Pension at End Age',
+                            key: 'pensionNetAtEnd',
+                            highlightColor: 'indigo',
+                            isAge67: true,
+                            showEndAgeTag: true,
+                            suffix: language === 'he' ? '/ח׳' : '/mo',
+                        },
+                        {
+                            label: language === 'he' ? 'קצבה נטו בגיל 67' : 'Net Pension at 67',
+                            key: 'pensionNetAt67',
+                            highlightColor: 'indigo',
+                            isAge67: true,
+                            suffix: language === 'he' ? '/ח׳' : '/mo',
+                        },
+                        {
+                            label: language === 'he' ? 'חיסכון כולל בגיל 67 (ללא גמל/פנסיה)' : 'Liquid Savings at 67 (excl. pension)',
+                            key: 'savingsAt67',
+                            highlightColor: 'emerald',
+                            isAge67: true,
+                        },
                         { label: t('capitalPreservation'), key: 'requiredCapitalForPerpetuity', highlightColor: 'cyan' },
                         { label: t('neededToday'), key: 'pvOfCapitalPreservation', highlightColor: 'orange' },
                     ].map((row, idx) => {
                         const getRowStyles = (color) => {
                             if (color === 'orange') return { bg: isLight ? 'bg-orange-50' : 'bg-orange-500/10', text: isLight ? 'text-orange-700 font-bold' : 'text-orange-300 font-bold' };
                             if (color === 'emerald') return { bg: isLight ? 'bg-emerald-50' : 'bg-emerald-500/10', text: isLight ? 'text-emerald-700 font-bold' : 'text-emerald-300 font-bold' };
+                            if (color === 'indigo') return { bg: isLight ? 'bg-indigo-50' : 'bg-indigo-500/10', text: isLight ? 'text-indigo-700 font-bold' : 'text-indigo-300 font-bold' };
                             if (color === 'cyan') return { bg: isLight ? 'bg-cyan-50' : 'bg-cyan-500/10', text: isLight ? 'text-cyan-700 font-bold' : 'text-cyan-300 font-bold' };
                             // Zebra striping for light mode
                             const zebraBg = isLight ? (idx % 2 === 0 ? 'bg-white hover:bg-slate-50' : 'bg-slate-50 hover:bg-slate-100') : 'hover:bg-white/5';
@@ -314,24 +354,42 @@ export function ComparisonTable({
                         };
                         const styles = getRowStyles(row.highlightColor);
                         const valueTextClass = row.highlightColor ? styles.text : (isLight ? 'text-slate-900' : 'text-white');
+                        const renderVal = (val, ageTag = null) => {
+                            if (val == null) return '-';
+                            return (
+                                <>
+                                    {`${formatCurrency(val)}${row.suffix || ''}`}
+                                    {row.showEndAgeTag && Number.isFinite(ageTag) && (
+                                        <span className="text-[11px] font-normal opacity-70 ms-1.5" dir={language === 'he' ? 'rtl' : 'ltr'}>
+                                            ({language === 'he' ? `גיל ${ageTag}` : `age ${ageTag}`})
+                                        </span>
+                                    )}
+                                </>
+                            );
+                        };
 
                         return (
                             <tr key={idx} className={`transition-colors ${styles.bg}`}>
                                 <td className={`p-2 text-sm ${styles.text}`}>{row.label}</td>
 
-                                {orderedColumns.map((col, i) => (
+                                {orderedColumns.map((col, i) => {
+                                    const minusVal = row.isAge67 ? age67Sensitivity?.minus?.[row.key] : sensitivityResults?.minus?.[row.key];
+                                    const colVal = row.isAge67 ? age67ByCol[i]?.[row.key] : col.data?.[row.key];
+                                    const colEndAge = age67ByCol[i]?.endAge;
+                                    const plusVal = row.isAge67 ? age67Sensitivity?.plus?.[row.key] : sensitivityResults?.plus?.[row.key];
+                                    return (
                                     <React.Fragment key={col.type === 'profile' ? col.id : col.type}>
                                         {/* Sensitivity -1 (Only for first column and if canShowMinus) */}
                                         {i === 0 && sensitivityResults && sensitivityResults.canShowMinus && sensitivityResults.minus && (
-                                            <td className={`p-2 text-sm font-medium ${row.key === 'surplus' ? (sensitivityResults.minus[row.key] >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-red-600' : 'text-red-400')) : valueTextClass} bg-white/5 opacity-70`} dir="ltr">
-                                                {formatCurrency(sensitivityResults.minus[row.key])}
+                                            <td className={`p-2 text-sm font-medium ${row.key === 'surplus' ? (minusVal >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-red-600' : 'text-red-400')) : valueTextClass} bg-white/5 opacity-70`} dir="ltr">
+                                                {renderVal(minusVal, age67Sensitivity?.minus?.endAge)}
                                             </td>
                                         )}
 
                                         {/* Column Data */}
-                                        <td className={`p-2 text-sm font-medium ${row.key === 'surplus' && col.data ? (col.data[row.key] >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-red-600' : 'text-red-400')) : valueTextClass} ${col.bgClass}`} dir="ltr">
+                                        <td className={`p-2 text-sm font-medium ${row.key === 'surplus' && col.data ? (colVal >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-red-600' : 'text-red-400')) : valueTextClass} ${col.bgClass}`} dir="ltr">
                                             {col.data ? (
-                                                formatCurrency(col.data[row.key])
+                                                renderVal(colVal, colEndAge)
                                             ) : (
                                                 <span className="opacity-70">{col.pending ? '...' : '-'}</span>
                                             )}
@@ -339,12 +397,13 @@ export function ComparisonTable({
 
                                         {/* Sensitivity +1% (Only for first column) */}
                                         {i === 0 && sensitivityResults && (
-                                            <td className={`p-2 text-sm font-medium ${row.key === 'surplus' ? (sensitivityResults.plus[row.key] >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-red-600' : 'text-red-400')) : valueTextClass} bg-white/5 opacity-70`} dir="ltr">
-                                                {formatCurrency(sensitivityResults.plus[row.key])}
+                                            <td className={`p-2 text-sm font-medium ${row.key === 'surplus' ? (plusVal >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-red-600' : 'text-red-400')) : valueTextClass} bg-white/5 opacity-70`} dir="ltr">
+                                                {renderVal(plusVal, age67Sensitivity?.plus?.endAge)}
                                             </td>
                                         )}
                                     </React.Fragment>
-                                ))}
+                                    );
+                                })}
                             </tr>
                         );
                     })}
