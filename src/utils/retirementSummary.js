@@ -772,6 +772,22 @@ export function buildBudgetIncomeByYear(
     let count = 0;
     let usesSavedRetirementTotals = false;
 
+    // Find the last saved retirement year total so post-bridge pension years (e.g. beyond the saved
+    // retirementEndYear in RetirementJourneyView) carry forward the retirement-mode budget instead of
+    // suddenly dropping retirement adjustments (`effectiveRetirementAdj`) at an arbitrary year.
+    let maxSavedYear = -Infinity;
+    let lastSavedTotal = NaN;
+    if (savedYearTotals) {
+        for (const [yrKey, val] of Object.entries(savedYearTotals)) {
+            const yrNum = parseInt(yrKey, 10);
+            const numVal = parseFloat(val);
+            if (Number.isFinite(yrNum) && Number.isFinite(numVal) && numVal >= 0 && yrNum > maxSavedYear) {
+                maxSavedYear = yrNum;
+                lastSavedTotal = numVal;
+            }
+        }
+    }
+
     for (const rawYear of years) {
         const y = parseInt(rawYear, 10);
         if (!Number.isFinite(y)) continue;
@@ -780,6 +796,9 @@ export function buildBudgetIncomeByYear(
         let budgetAmount;
         if (Number.isFinite(savedTotal) && savedTotal >= 0) {
             budgetAmount = savedTotal;
+            usesSavedRetirementTotals = true;
+        } else if (Number.isFinite(lastSavedTotal) && y > maxSavedYear) {
+            budgetAmount = lastSavedTotal;
             usesSavedRetirementTotals = true;
         } else {
             const resolvedY = resolveBudgetItemsForYear(items, yearAmounts, y, baseYear);

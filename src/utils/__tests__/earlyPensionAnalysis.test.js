@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
     actuarialAnnuityCoefficient,
+    buildEarlyPensionMatrix,
     getEligibleEarlyPensionSources,
     runEarlyPensionAnalysis,
 } from '../earlyPensionAnalysis';
@@ -340,5 +341,18 @@ describe('earlyPensionAnalysis', () => {
         const r60 = optFromPreShifted.rows.find((r) => r.claimAge === 60);
         expect(r60.netPensionAtOfficial).toBeGreaterThanOrEqual(nearMaxTarget);
         expect(r60.perSource.some((p) => p.earlyFractionPct > 0 && p.earlyFractionPct < 100)).toBe(true);
+    });
+
+    it('builds a 2D early-pension matrix with progressive tiers and ages 60..66 for heatmap & frontier', () => {
+        const matrix = buildEarlyPensionMatrix(SAMPLE_INPUTS, { targetWealthAge: 90 });
+        expect(matrix.hasEligibleSources).toBe(true);
+        expect(matrix.ages).toEqual([60, 61, 62, 63, 64, 65, 66]);
+        expect(matrix.tiers.length).toBe(6);
+        expect(matrix.baseline).toBeTruthy();
+        expect(matrix.bestCell).toBeTruthy();
+        // Every tier has a cell for every age 60..66, and higher claim tiers yield lower pension at 67
+        const firstTier60 = matrix.tiers[0].cells[0];
+        const lastTier60 = matrix.tiers[matrix.tiers.length - 1].cells[0];
+        expect(firstTier60.netPensionAtOfficial).toBeGreaterThan(lastTier60.netPensionAtOfficial);
     });
 });

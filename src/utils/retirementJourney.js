@@ -2,11 +2,10 @@ import { EVENT_TYPES } from '../constants';
 import { isNominalModel } from './calculator';
 import { isLifeEventPast } from './calculators/helpers';
 import {
+    buildPensionProjectionModel,
+    buildProjectedPensionLumpSums,
     calculateIncomeAtAge,
     calculateNationalInsurance,
-    getIncomeSourcesWithProvidentAnnuities,
-    getNationalInsuranceSourceParameters,
-    projectCurrentPensionSource,
     resolveContributionYears,
 } from './pensionCalculator';
 import { buildBudgetIncomeByYear } from './retirementSummary';
@@ -19,42 +18,24 @@ function buildPensionModel(inputs, fiscalParameters, familyStatus) {
         : [];
     if (rawSources.length === 0) return null;
 
-    const currentAge = parseFloat(inputs?.currentAge) || 30;
-    const officialAge = parseFloat(inputs?.pensionOfficialRetirementAge) || 67;
-    const pensionRate = parseFloat(inputs?.pensionInterestRate) || 4;
-    const contribYears = resolveContributionYears(inputs?.contributionYears);
-    const resolvedFamilyStatus = familyStatus || inputs?.familyStatus || 'single';
-    const ignoreIncomeTest = Boolean(fiscalParameters?.ignoreIncomeTest ?? inputs?.fiscalParameters?.ignoreIncomeTest ?? true);
-    const form161d = inputs?.pensionForm161d || null;
-    const baseFiscal = fiscalParameters || inputs?.fiscalParameters || {};
-    const baseParams = {
-        ...baseFiscal,
-        retirementAge: officialAge,
-        officialRetirementAge: officialAge,
-        familyStatus: resolvedFamilyStatus,
-        ignoreIncomeTest,
-        ...(form161d ? { form161d } : {}),
-    };
-
-    const projected = rawSources.map((s) => (
-        s?.currentAsset && !(parseFloat(s.amount) > 0)
-            ? projectCurrentPensionSource(s, currentAge, officialAge, pensionRate)
-            : s
-    ));
-    const annuitySources = getIncomeSourcesWithProvidentAnnuities(projected);
-    const nonNISources = annuitySources.filter((s) => s.type !== 'nationalInsurance');
-    const niSource = annuitySources.find((s) => s.type === 'nationalInsurance') || null;
-    const niParams = getNationalInsuranceSourceParameters(niSource, baseParams);
+    const model = buildPensionProjectionModel(
+        {
+            ...inputs,
+            ...(fiscalParameters ? { fiscalParameters } : {}),
+            ...(familyStatus ? { familyStatus } : {}),
+        },
+        { deflateReturns: false }
+    );
 
     return {
-        officialAge,
-        annuitySources,
-        nonNISources,
-        niSource,
-        niParams,
-        baseParams,
-        contribYears,
-        familyStatus: resolvedFamilyStatus,
+        officialAge: model.officialAge,
+        annuitySources: model.annuitySources,
+        nonNISources: model.nonNISources,
+        niSource: model.niSource,
+        niParams: model.niParams,
+        baseParams: model.baseParams,
+        contribYears: model.contribYears,
+        familyStatus: model.familyStatus,
     };
 }
 
@@ -253,8 +234,7 @@ export function buildRetirementJourney({
 
     const nominalModel = isNominalModel(inputs);
     const cpiPct = Math.max(0, parseFloat(inputs.inflationRate) || 0);
-    // In nominal account view (not deflated to today's purchasing power), CPI-linked pensions grow with CPI
-    const shouldInflateNominalPension = nominalModel && !purchasingPowerView && cpiPct > 0;
+    const officialAgeInt = Math.round(officialAge);
 
     const pensionModel = buildPensionModel(inputs, fiscalParameters, familyStatus);
     const hasPension = Boolean(pensionModel);
@@ -356,14 +336,37 @@ export function buildRetirementJourney({
         return nomPct / 100;
     };
 
-    const rateGeneral = toEffectiveRate(parseFloat(inputs.annualReturnRate) || 0);
-    const rateSafe = toEffectiveRate(parseFloat(inputs.bucketSafeRate) || 0);
-    const rateSurplus = toEffectiveRate(parseFloat(inputs.bucketSurplusRate ?? inputs.annualReturnRate) || 0);
+    // Post-bridge portfolio growth uses the user's configured conservative `pensionInterestRate` (e.g. 4%),
+    // matching PensionIncomeModal, AgeHorizonModal, EarlyPensionTab, and TotalBalancesModal.
+    const nominalPensionRatePct = inputs.pensionInterestRate !== undefined && inputs.pensionInterestRate !== ''
+        ? parseFloat(inputs.pensionInterestRate)
+        : (parseFloat(inputs.annualReturnRate) || 4);
+    const safePensionRatePct = Number.isFinite(nominalPensionRatePct) ? nominalPensionRatePct : 4;
+    const ratePostBridge = toEffectiveRate(safePensionRatePct);
+    const rateSafe = hasBuckets
+        ? toEffectiveRate(Math.min(safePensionRatePct, parseFloat(inputs.bucketSafeRate) || safePensionRatePct))
+        : ratePostBridge;
+    const rateSurplus = ratePostBridge;
 
-    const officialAgeInt = Math.round(officialAge);
-    const commutationLumpSum = Math.max(0, parseFloat(inputs.pensionForm161d?.commutationAmount) || 0);
-    const commutationAlreadyInProjection = Boolean(inputs.includePensionInProjection) && officialAge <= retEndAge;
-    let commutationInjected = commutationAlreadyInProjection;
+    // Collect ALL projected pension lump-sum capital sources (provident funds, severance, 161d commutation)
+    // that mature in Phase 3 (not already merged into the Phase 2 projection).
+    const includePensionInProj = Boolean(inputs.includePensionInProjection);
+    const lumpSumsByAge = new Map();
+    try {
+        const projectedLumps = buildProjectedPensionLumpSums({ ...inputs, includePensionInProjection: true }) || [];
+        for (const lump of projectedLumps) {
+            if (!lump || !(lump.amount > 0) || !Number.isFinite(lump.age)) continue;
+            const lumpAgeInt = Math.round(lump.age);
+            // Skip lump sums already merged into the bridge projection up to retEndAge
+            if (includePensionInProj && lumpAgeInt <= retEndAgeInt) continue;
+            if (lumpAgeInt < firstPensionAge || lumpAgeInt > journeyEndAge) continue;
+            const yearsToLump = Math.max(0, lumpAgeInt - currentAge);
+            const scaledAmt = purchasingPowerView && nominalModel && cpiPct > 0
+                ? lump.amount / Math.pow(1 + cpiPct / 100, yearsToLump)
+                : lump.amount;
+            lumpSumsByAge.set(lumpAgeInt, (lumpSumsByAge.get(lumpAgeInt) || 0) + Math.round(scaledAmt));
+        }
+    } catch { /* ignore lump-sum errors */ }
 
     let runningBal = lastCore ? lastCore.endBalance : 0;
     let runningSafe = hasBuckets ? (lastCore?.safeBucket || 0) : 0;
@@ -379,20 +382,14 @@ export function buildRetirementJourney({
             runningSurplus = Math.max(0, runningSurplus * (1 + rateSurplus));
             runningBal = runningSafe + runningSurplus;
         } else {
-            runningBal = Math.max(0, runningBal * (1 + rateGeneral));
+            runningBal = Math.max(0, runningBal * (1 + ratePostBridge));
         }
 
         const interestEarned = runningBal - startBalance;
-        let injectedCommutation = 0;
-        if (commutationLumpSum > 0 && !commutationInjected && age >= officialAgeInt) {
-            const yearsFromNow = Math.max(0, year - baseYear);
-            const scaledComm = shouldInflateNominalPension
-                ? commutationLumpSum * Math.pow(1 + cpiPct / 100, yearsFromNow)
-                : commutationLumpSum;
-            runningBal += scaledComm;
-            if (hasBuckets) runningSurplus += scaledComm;
-            injectedCommutation = scaledComm;
-            commutationInjected = true;
+        const injectedCommutation = lumpSumsByAge.get(age) || 0;
+        if (injectedCommutation > 0) {
+            runningBal += injectedCommutation;
+            if (hasBuckets) runningSurplus += injectedCommutation;
         }
 
         pensionRows.push({

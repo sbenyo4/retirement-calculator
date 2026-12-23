@@ -877,3 +877,145 @@ export function runEarlyPensionAnalysis(inputs, options = {}) {
         rows,
     };
 }
+
+/**
+ * Builds a 2D matrix of (progressive early-claim tier × claiming age 60..officialAge-1)
+ * powering both the Heatmap and the Efficient Frontier (Pension at 67 vs Lifetime Wealth) views.
+ *
+ * Tiers are ordered by source efficiency (lowest permanent penalty per early shekel first —
+ * e.g. managers insurance before pension fund).
+ */
+export function buildEarlyPensionMatrix(inputs, options = {}) {
+    const eligibleSources = getEligibleEarlyPensionSources(inputs);
+    if (eligibleSources.length === 0) {
+        return { hasEligibleSources: false, ages: [], tiers: [], baseline: null };
+    }
+
+    const officialAge = Math.round(parseFloat(inputs.pensionOfficialRetirementAge) || 67);
+    const retirementStartAge = parseFloat(inputs.retirementStartAge) || 55;
+    const minAge = Math.max(EARLY_PENSION_MIN_AGE, Math.ceil(retirementStartAge));
+    const safePensionRate = inputs.pensionInterestRate !== undefined && inputs.pensionInterestRate !== ''
+        ? (parseFloat(inputs.pensionInterestRate) || 4)
+        : (parseFloat(inputs.annualReturnRate) || 4);
+
+    // Rank sources by lowest permanent penalty per shekel at minAge (highest retentionRatio first)
+    const ranked = eligibleSources
+        .map((src) => {
+            const yearsEarly = Math.max(0, src.baseStartAge - minAge);
+            const coeffRatio = actuarialAnnuityCoefficient(minAge) / actuarialAnnuityCoefficient(src.baseStartAge);
+            const srcNom = src.raw?.currentAsset?.returnRate !== undefined && src.raw?.currentAsset?.returnRate !== ''
+                ? parseFloat(src.raw.currentAsset.returnRate)
+                : safePensionRate;
+            const srcNomDec = (Number.isFinite(srcNom) ? srcNom : safePensionRate) / 100;
+            const retentionRatio = 1 / (Math.pow(1 + srcNomDec, yearsEarly) * coeffRatio);
+            return { src, retentionRatio };
+        })
+        .sort((a, b) => b.retentionRatio - a.retentionRatio)
+        .map((r) => r.src);
+
+    const shortName = (name) => {
+        const clean = String(name || '').trim();
+        if (clean.length <= 16) return clean;
+        return `${clean.slice(0, 15)}…`;
+    };
+
+    const tierDefs = [];
+    if (ranked.length === 1) {
+        const s0 = ranked[0];
+        for (const pct of [25, 50, 75, 100]) {
+            tierDefs.push({
+                id: `single_${pct}`,
+                labelHe: `${pct}% ${shortName(s0.name)}`,
+                labelEn: `${pct}% ${shortName(s0.name)}`,
+                fractions: { [s0.id]: pct / 100 },
+            });
+        }
+    } else {
+        const primary = ranked[0];
+        const rest = ranked.slice(1);
+        const restLabel = rest.length === 1 ? shortName(rest[0].name) : 'שאר המקורות';
+        const restLabelEn = rest.length === 1 ? shortName(rest[0].name) : 'Other sources';
+        const makeFracs = (pFrac, rFrac) => {
+            const f = { [primary.id]: pFrac };
+            for (const r of rest) f[r.id] = rFrac;
+            return f;
+        };
+        tierDefs.push(
+            { id: 'p50', labelHe: `50% ${shortName(primary.name)}`, labelEn: `50% ${shortName(primary.name)}`, fractions: makeFracs(0.5, 0) },
+            { id: 'p100', labelHe: `100% ${shortName(primary.name)}`, labelEn: `100% ${shortName(primary.name)}`, fractions: makeFracs(1, 0) },
+            { id: 'p100_r25', labelHe: `100% ${shortName(primary.name)} + 25% ${restLabel}`, labelEn: `100% ${shortName(primary.name)} + 25% ${restLabelEn}`, fractions: makeFracs(1, 0.25) },
+            { id: 'p100_r50', labelHe: `100% ${shortName(primary.name)} + 50% ${restLabel}`, labelEn: `100% ${shortName(primary.name)} + 50% ${restLabelEn}`, fractions: makeFracs(1, 0.5) },
+            { id: 'p100_r75', labelHe: `100% ${shortName(primary.name)} + 75% ${restLabel}`, labelEn: `100% ${shortName(primary.name)} + 75% ${restLabelEn}`, fractions: makeFracs(1, 0.75) },
+            { id: 'all100', labelHe: '100% מכל המקורות', labelEn: '100% All Sources', fractions: makeFracs(1, 1) },
+        );
+    }
+
+    const ages = [];
+    for (let a = minAge; a < officialAge; a++) ages.push(a);
+
+    let baseline = null;
+    let minDelta = Infinity;
+    let maxDelta = -Infinity;
+    let bestCell = null;
+
+    const tiers = tierDefs.map((def) => {
+        const res = runEarlyPensionAnalysis(inputs, {
+            sourceFractions: def.fractions,
+            targetWealthAge: options.targetWealthAge ?? 90,
+            purchasingPower: Boolean(options.purchasingPower),
+            claimMode: 'custom',
+            maxClaimAge: officialAge,
+        });
+
+        if (!baseline && res?.baselineRow) {
+            baseline = {
+                claimAge: res.baselineRow.claimAge,
+                netPensionAtOfficial: res.baselineRow.netPensionAtOfficial,
+                netWorthAtTarget: res.baselineRow.netWorthAtTarget,
+                portfolioAtHorizon: res.baselineRow.portfolioAtHorizon,
+            };
+        }
+
+        const cellsByAge = new Map();
+        for (const r of (res?.rows || [])) {
+            if (r.claimAge >= officialAge) continue;
+            const claimPoint = r.yearlyPath?.find((p) => p.age === r.claimAge);
+            const livingExpAtClaim = claimPoint?.livingExpenseMonthly ?? 0;
+            const cell = {
+                tierId: def.id,
+                tierLabelHe: def.labelHe,
+                tierLabelEn: def.labelEn,
+                fractions: def.fractions,
+                claimAge: r.claimAge,
+                netPensionAtClaim: r.netPensionAtClaim,
+                netPensionAtOfficial: r.netPensionAtOfficial,
+                portfolioAtHorizon: r.portfolioAtHorizon,
+                portfolioDeltaAtOfficial: r.portfolioDeltaAtOfficial,
+                netWorthAtTarget: r.netWorthAtTarget,
+                netWorthDeltaAtTarget: r.netWorthDeltaAtTarget,
+                coversSpendingAtClaim: livingExpAtClaim > 0 ? r.netPensionAtClaim >= livingExpAtClaim : false,
+            };
+            cellsByAge.set(r.claimAge, cell);
+            if (cell.netWorthDeltaAtTarget < minDelta) minDelta = cell.netWorthDeltaAtTarget;
+            if (cell.netWorthDeltaAtTarget > maxDelta) maxDelta = cell.netWorthDeltaAtTarget;
+            if (!bestCell || cell.netWorthAtTarget > bestCell.netWorthAtTarget) bestCell = cell;
+        }
+
+        return {
+            ...def,
+            cells: ages.map((a) => cellsByAge.get(a) || null),
+        };
+    });
+
+    return {
+        hasEligibleSources: true,
+        officialAge,
+        targetWealthAge: options.targetWealthAge ?? 90,
+        ages,
+        tiers,
+        baseline,
+        bestCell,
+        minDelta: Number.isFinite(minDelta) ? minDelta : 0,
+        maxDelta: Number.isFinite(maxDelta) ? maxDelta : 0,
+    };
+}

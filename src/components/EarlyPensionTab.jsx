@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bar, Chart as ReactChart } from 'react-chartjs-2';
+import { Bar, Chart as ReactChart, Scatter } from 'react-chartjs-2';
 import {
     Chart as ChartJS,
     CategoryScale,
@@ -11,13 +11,14 @@ import {
     Tooltip,
     Legend,
 } from 'chart.js';
-import { Landmark, Sparkles, Info, TrendingUp, X, ChevronDown, ChevronUp } from 'lucide-react';
+import { Landmark, Sparkles, Info, TrendingUp, X, ChevronDown, ChevronUp, Grid3x3, BarChart3, LineChart } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { getUserSettings, setUserSettings } from '../utils/db';
 import { ValueViewToggle } from './common/ValueViewToggle';
 import { useDisplayPref } from '../utils/displayPrefs';
 import { canShowPurchasingPower } from '../utils/valueView';
 import {
+    buildEarlyPensionMatrix,
     getEligibleEarlyPensionSources,
     runEarlyPensionAnalysis,
 } from '../utils/earlyPensionAnalysis';
@@ -117,6 +118,8 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
     const [chartMetric, setChartMetric] = useState(() => (
         initialPrefs?.chartMetric === 'income' ? 'income' : 'netWorth'
     )); // 'netWorth' | 'income'
+    const [visualMode, setVisualMode] = useState('bar'); // 'bar' | 'heatmap' | 'frontier'
+    const [frontierYAxis, setFrontierYAxis] = useState('netWorth'); // 'netWorth' | 'portfolio70'
     const [highlightedAge, setHighlightedAge] = useState(() => (
         Number.isFinite(initialPrefs?.highlightedAge) ? initialPrefs.highlightedAge : null
     ));
@@ -237,6 +240,152 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
         }),
         [inputs, effectiveFractions, targetWealthAge, purchasingPowerView, activeClaimMode, parsedTargetAt67]
     );
+
+    // Lazy-computed 2D matrix (tier × claimAge) — only runs when Heatmap or Efficient Frontier view is open!
+    const matrix = useMemo(() => {
+        if (visualMode === 'bar') return null;
+        return buildEarlyPensionMatrix(inputs, {
+            targetWealthAge,
+            purchasingPower: purchasingPowerView,
+        });
+    }, [visualMode, inputs, targetWealthAge, purchasingPowerView]);
+
+    const frontierChartData = useMemo(() => {
+        if (visualMode !== 'frontier' || !matrix?.hasEligibleSources || !matrix.ages.length) return null;
+        // Pick up to 4 well-spaced early ages (e.g. 60, 62, 64, 66) so curves stay clean and readable
+        const agesToPlot = matrix.ages.length <= 4
+            ? matrix.ages
+            : matrix.ages.filter((a, idx) => idx === 0 || idx === matrix.ages.length - 1 || idx % 2 === 0);
+        const palette = ['#10b981', '#38bdf8', '#a78bfa', '#f59e0b', '#fb7185'];
+        const datasets = agesToPlot.map((age, idx) => {
+            const ageIdx = matrix.ages.indexOf(age);
+            const pts = matrix.tiers
+                .map((tier) => tier.cells[ageIdx])
+                .filter(Boolean)
+                .map((cell) => ({
+                    x: cell.netPensionAtOfficial,
+                    y: frontierYAxis === 'portfolio70' ? cell.portfolioAtHorizon : cell.netWorthAtTarget,
+                    meta: cell,
+                }))
+                .sort((a, b) => a.x - b.x);
+            const color = palette[idx % palette.length];
+            return {
+                label: isHe ? `התחלה בגיל ${age}` : `Start at ${age}`,
+                data: pts,
+                showLine: true,
+                borderColor: color,
+                backgroundColor: color,
+                borderWidth: idx === 0 ? 2.5 : 1.75,
+                pointRadius: idx === 0 ? 5 : 4,
+                pointHoverRadius: 7,
+                tension: 0.2,
+            };
+        });
+        if (matrix.baseline) {
+            datasets.push({
+                label: isHe ? `המתנה ל־${matrix.officialAge} (בסיס)` : `Wait to ${matrix.officialAge} (Base)`,
+                data: [{
+                    x: matrix.baseline.netPensionAtOfficial,
+                    y: frontierYAxis === 'portfolio70' ? matrix.baseline.portfolioAtHorizon : matrix.baseline.netWorthAtTarget,
+                    meta: {
+                        isBaseline: true,
+                        claimAge: matrix.officialAge,
+                        netPensionAtOfficial: matrix.baseline.netPensionAtOfficial,
+                        netWorthAtTarget: matrix.baseline.netWorthAtTarget,
+                        portfolioAtHorizon: matrix.baseline.portfolioAtHorizon,
+                        netWorthDeltaAtTarget: 0,
+                    },
+                }],
+                showLine: false,
+                pointStyle: 'rectRot',
+                pointRadius: 8,
+                pointHoverRadius: 10,
+                borderColor: '#f59e0b',
+                backgroundColor: '#f59e0b',
+            });
+        }
+        return { datasets };
+    }, [visualMode, matrix, frontierYAxis, isHe]);
+
+    const frontierChartOptions = useMemo(() => ({
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+            legend: {
+                display: true,
+                position: 'top',
+                labels: {
+                    color: isLight ? '#334155' : '#cbd5e1',
+                    font: { size: 11 },
+                    boxWidth: 12,
+                    padding: 10,
+                },
+            },
+            tooltip: {
+                backgroundColor: 'rgba(15, 23, 42, 0.96)',
+                titleColor: '#f8fafc',
+                bodyColor: '#e2e8f0',
+                padding: 10,
+                callbacks: {
+                    title: (items) => {
+                        const meta = items?.[0]?.raw?.meta;
+                        if (!meta) return '';
+                        if (meta.isBaseline) return isHe ? `המתנה לגיל ${meta.claimAge} (בסיס)` : `Wait to ${meta.claimAge} (Base)`;
+                        return isHe
+                            ? `גיל ${meta.claimAge} · ${meta.tierLabelHe}`
+                            : `Age ${meta.claimAge} · ${meta.tierLabelEn}`;
+                    },
+                    label: (ctx) => {
+                        const meta = ctx.raw?.meta;
+                        if (!meta) return '';
+                        const lines = [
+                            `${isHe ? `קצבה נטו ב־${analysis?.officialAge ?? 67}: ` : `Net pension at ${analysis?.officialAge ?? 67}: `}${formatCurrency(meta.netPensionAtOfficial)}/ח׳`,
+                        ];
+                        if (!meta.isBaseline && meta.netPensionAtClaim > 0) {
+                            lines.push(`${isHe ? `קצבה בהתחלה (גיל ${meta.claimAge}): ` : `At start (${meta.claimAge}): `}${formatCurrency(meta.netPensionAtClaim)}/ח׳`);
+                        }
+                        lines.push(`${isHe ? `עושר בגיל ${targetWealthAge}: ` : `Wealth at ${targetWealthAge}: `}${fmtShort(meta.netWorthAtTarget, isHe)}${!meta.isBaseline ? ` (${fmtSignedShort(meta.netWorthDeltaAtTarget, isHe)})` : ''}`);
+                        lines.push(`${isHe ? 'תיק בגיל 70: ' : 'Portfolio at 70: '}${fmtShort(meta.portfolioAtHorizon, isHe)}`);
+                        return lines;
+                    },
+                },
+            },
+        },
+        scales: {
+            x: {
+                type: 'linear',
+                title: {
+                    display: true,
+                    text: isHe ? `קצבה חודשית נטו בגיל ${analysis?.officialAge ?? 67}` : `Net Monthly Pension at ${analysis?.officialAge ?? 67}`,
+                    color: isLight ? '#475569' : '#94a3b8',
+                    font: { size: 11, weight: '600' },
+                },
+                grid: { color: isLight ? 'rgba(148,163,184,0.2)' : 'rgba(255,255,255,0.07)' },
+                ticks: {
+                    color: isLight ? '#475569' : '#94a3b8',
+                    font: { size: 10 },
+                    callback: (v) => fmtShort(v, isHe),
+                },
+            },
+            y: {
+                type: 'linear',
+                title: {
+                    display: true,
+                    text: frontierYAxis === 'portfolio70'
+                        ? (isHe ? 'תיק השקעות בגיל 70' : 'Portfolio at Age 70')
+                        : (isHe ? `עושר בגיל ${targetWealthAge}` : `Wealth at Age ${targetWealthAge}`),
+                    color: isLight ? '#475569' : '#94a3b8',
+                    font: { size: 11, weight: '600' },
+                },
+                grid: { color: isLight ? 'rgba(148,163,184,0.2)' : 'rgba(255,255,255,0.07)' },
+                ticks: {
+                    color: isLight ? '#475569' : '#94a3b8',
+                    font: { size: 10 },
+                    callback: (v) => fmtShort(v, isHe),
+                },
+            },
+        },
+    }), [isLight, isHe, formatCurrency, targetWealthAge, frontierYAxis, analysis]);
 
     const cardBg = isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10';
     const muted = isLight ? 'text-slate-500' : 'text-slate-400';
@@ -764,29 +913,203 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
                 </div>
             )}
 
-            {/* Chart */}
+            {/* Chart / Heatmap / Efficient Frontier Card */}
             {chartData && (
                 <div className={`rounded-xl border p-3 ${cardBg}`}>
-                    <div className="h-44">
-                        <Bar data={chartData} options={chartOptions} />
-                    </div>
-                    <div className={`mt-1.5 flex items-center justify-between flex-wrap gap-2 text-[11px] ${muted}`}>
-                        <div className="flex items-center gap-3">
-                            <span className="inline-flex items-center gap-1">
-                                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
-                                {isHe ? 'הגיל המיטבי' : 'Optimal Age'}
-                            </span>
-                            <span className="inline-flex items-center gap-1">
-                                <span className="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block" />
-                                {isHe ? `גיל פרישה רשמי (${analysis.officialAge})` : `Official Age (${analysis.officialAge})`}
-                            </span>
+                    {/* Visual Mode Switcher */}
+                    <div className="flex items-center justify-between flex-wrap gap-2 mb-2.5">
+                        <div className="inline-flex items-center gap-1 p-0.5 rounded-lg border border-white/10 bg-black/10">
+                            <button
+                                type="button"
+                                onClick={() => setVisualMode('bar')}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                                    visualMode === 'bar'
+                                        ? (isLight ? 'bg-indigo-600 text-white shadow-sm' : 'bg-indigo-500 text-white shadow-sm')
+                                        : (isLight ? 'text-slate-600 hover:bg-white/80' : 'text-slate-300 hover:bg-white/10')
+                                }`}
+                            >
+                                <BarChart3 size={12} />
+                                <span>{isHe ? 'גרף עמודות' : 'Bar Chart'}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setVisualMode('heatmap')}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                                    visualMode === 'heatmap'
+                                        ? (isLight ? 'bg-indigo-600 text-white shadow-sm' : 'bg-indigo-500 text-white shadow-sm')
+                                        : (isLight ? 'text-slate-600 hover:bg-white/80' : 'text-slate-300 hover:bg-white/10')
+                                }`}
+                            >
+                                <Grid3x3 size={12} />
+                                <span>{isHe ? 'מפת חום (גיל × אחוזים)' : 'Heatmap (Age × Split)'}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setVisualMode('frontier')}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                                    visualMode === 'frontier'
+                                        ? (isLight ? 'bg-indigo-600 text-white shadow-sm' : 'bg-indigo-500 text-white shadow-sm')
+                                        : (isLight ? 'text-slate-600 hover:bg-white/80' : 'text-slate-300 hover:bg-white/10')
+                                }`}
+                            >
+                                <LineChart size={12} />
+                                <span>{isHe ? 'חזית יעילה (קצבה מול הון)' : 'Efficient Frontier'}</span>
+                            </button>
                         </div>
-                        <span>
-                            {purchasingPowerView
-                                ? (isHe ? 'במונחי כוח קנייה של היום (ריאלי)' : 'In today’s purchasing power (real)')
-                                : (isHe ? 'בסכומים נומינליים (שקלים בחשבון)' : 'In nominal account values')}
-                        </span>
+                        {visualMode === 'frontier' && (
+                            <div className="inline-flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setFrontierYAxis('netWorth')}
+                                    className={pillBtn(frontierYAxis === 'netWorth')}
+                                >
+                                    {isHe ? `ציר Y: עושר ב־${targetWealthAge}` : `Y: Wealth @ ${targetWealthAge}`}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setFrontierYAxis('portfolio70')}
+                                    className={pillBtn(frontierYAxis === 'portfolio70')}
+                                >
+                                    {isHe ? 'ציר Y: תיק ב־70' : 'Y: Portfolio @ 70'}
+                                </button>
+                            </div>
+                        )}
                     </div>
+
+                    {visualMode === 'bar' && (
+                        <>
+                            <div className="h-44">
+                                <Bar data={chartData} options={chartOptions} />
+                            </div>
+                            <div className={`mt-1.5 flex items-center justify-between flex-wrap gap-2 text-[11px] ${muted}`}>
+                                <div className="flex items-center gap-3">
+                                    <span className="inline-flex items-center gap-1">
+                                        <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
+                                        {isHe ? 'הגיל המיטבי' : 'Optimal Age'}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1">
+                                        <span className="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block" />
+                                        {isHe ? `גיל פרישה רשמי (${analysis.officialAge})` : `Official Age (${analysis.officialAge})`}
+                                    </span>
+                                </div>
+                                <span>
+                                    {purchasingPowerView
+                                        ? (isHe ? 'במונחי כוח קנייה של היום (ריאלי)' : 'In today’s purchasing power (real)')
+                                        : (isHe ? 'בסכומים נומינליים (שקלים בחשבון)' : 'In nominal account values')}
+                                </span>
+                            </div>
+                        </>
+                    )}
+
+                    {visualMode === 'heatmap' && matrix?.hasEligibleSources && (
+                        <div className="space-y-2">
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-xs border-separate border-spacing-1">
+                                    <thead>
+                                        <tr>
+                                            <th className={`text-start px-2 py-1 font-semibold ${muted}`}>
+                                                {isHe ? 'שילוב מקורות \\ גיל התחלה' : 'Split \\ Claim Age'}
+                                            </th>
+                                            {matrix.ages.map((age) => (
+                                                <th key={age} className={`text-center px-1.5 py-1 font-bold tabular-nums ${strong}`}>
+                                                    {isHe ? `גיל ${age}` : age}
+                                                </th>
+                                            ))}
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {matrix.tiers.map((tier) => (
+                                            <tr key={tier.id}>
+                                                <td className={`px-2 py-1.5 font-semibold whitespace-nowrap text-[11px] ${strong}`}>
+                                                    {isHe ? tier.labelHe : tier.labelEn}
+                                                </td>
+                                                {tier.cells.map((cell, idx) => {
+                                                    if (!cell) return <td key={idx} className="text-center opacity-40">—</td>;
+                                                    const delta = cell.netWorthDeltaAtTarget;
+                                                    const isBest = matrix.bestCell && matrix.bestCell.tierId === cell.tierId && matrix.bestCell.claimAge === cell.claimAge;
+                                                    let bgStyle;
+                                                    if (delta >= 0) {
+                                                        const ratio = matrix.maxDelta > 0 ? Math.min(1, delta / matrix.maxDelta) : 0.5;
+                                                        const alpha = isLight ? (0.1 + ratio * 0.28) : (0.12 + ratio * 0.34);
+                                                        bgStyle = { backgroundColor: `rgba(16, 185, 129, ${alpha.toFixed(2)})` };
+                                                    } else {
+                                                        const ratio = matrix.minDelta < 0 ? Math.min(1, delta / matrix.minDelta) : 0.5;
+                                                        const alpha = isLight ? (0.1 + ratio * 0.25) : (0.14 + ratio * 0.30);
+                                                        bgStyle = { backgroundColor: `rgba(244, 63, 94, ${alpha.toFixed(2)})` };
+                                                    }
+                                                    return (
+                                                        <td key={cell.claimAge} className="p-0">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setMatchSpending(false);
+                                                                    setTargetAt67Enabled(false);
+                                                                    setSourceFractions(cell.fractions);
+                                                                    openPathForAge(cell.claimAge);
+                                                                }}
+                                                                style={bgStyle}
+                                                                title={isHe
+                                                                    ? `${tier.labelHe} בגיל ${cell.claimAge}\nקצבה בהתחלה: ${formatCurrency(cell.netPensionAtClaim)}/ח׳\nקצבה ב־${matrix.officialAge}: ${formatCurrency(cell.netPensionAtOfficial)}/ח׳\nתיק ב־70: ${fmtShort(cell.portfolioAtHorizon, true)}\nעושר ב־${targetWealthAge}: ${fmtShort(cell.netWorthAtTarget, true)} (${fmtSignedShort(delta, true)})\nלחץ להחלה והצגת מסלול`
+                                                                    : `${tier.labelEn} at ${cell.claimAge}\nStart: ${formatCurrency(cell.netPensionAtClaim)}/mo\nAt ${matrix.officialAge}: ${formatCurrency(cell.netPensionAtOfficial)}/mo\nWealth @ ${targetWealthAge}: ${fmtShort(cell.netWorthAtTarget, false)} (${fmtSignedShort(delta, false)})`}
+                                                                className={`w-full rounded-lg px-1.5 py-1.5 text-center transition-all hover:brightness-110 cursor-pointer relative ${
+                                                                    isBest
+                                                                        ? 'ring-2 ring-emerald-400'
+                                                                        : (isLight ? 'border border-slate-200/70' : 'border border-white/10')
+                                                                }`}
+                                                            >
+                                                                <div className={`font-bold tabular-nums text-[12px] leading-tight ${strong}`}>
+                                                                    {fmtShort(cell.netPensionAtOfficial, isHe)}
+                                                                </div>
+                                                                <div className={`text-[10px] font-semibold tabular-nums leading-tight mt-0.5 ${
+                                                                    delta >= 0
+                                                                        ? (isLight ? 'text-emerald-800' : 'text-emerald-200')
+                                                                        : (isLight ? 'text-rose-700' : 'text-rose-200')
+                                                                }`} dir="ltr">
+                                                                    {fmtSignedShort(delta, isHe)}
+                                                                </div>
+                                                                {cell.coversSpendingAtClaim && (
+                                                                    <span
+                                                                        className="absolute top-1 end-1 w-1.5 h-1.5 rounded-full bg-sky-400"
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                )}
+                                                            </button>
+                                                        </td>
+                                                    );
+                                                })}
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div className={`flex items-center justify-between flex-wrap gap-2 text-[11px] ${muted}`}>
+                                <div className="flex items-center gap-3 flex-wrap">
+                                    <span>{isHe ? 'למעלה: קצבה נטו ב־67 · למטה: פער עושר ב־' + targetWealthAge + ' מול המתנה ל־67' : `Top: Net pension @ 67 · Bottom: Wealth delta @ ${targetWealthAge} vs 67`}</span>
+                                    <span className="inline-flex items-center gap-1">
+                                        <span className="w-2 h-2 rounded-full bg-sky-400 inline-block" />
+                                        {isHe ? 'הקצבה מכסה את יעד ההוצאות כבר מההתחלה' : 'Covers spending from start'}
+                                    </span>
+                                </div>
+                                <span>{isHe ? 'לחץ על כל תא להחלת החלוקה והצגת המסלול' : 'Click any cell to apply & view path'}</span>
+                            </div>
+                        </div>
+                    )}
+
+                    {visualMode === 'frontier' && frontierChartData && (
+                        <div className="space-y-1.5">
+                            <div className="h-60">
+                                <Scatter data={frontierChartData} options={frontierChartOptions} />
+                            </div>
+                            <div className={`flex items-center justify-between flex-wrap gap-2 text-[11px] ${muted}`}>
+                                <span>
+                                    {isHe
+                                        ? 'כל נקודה על עקומה היא שילוב מקורות (משמאל: 100% הכל → מימין: 50% מהמקור היעיל). יהלום כתום = המתנה ל־67.'
+                                        : 'Each point along a curve is a source split (left: 100% all → right: 50% primary). Gold diamond = wait to 67.'}
+                                </span>
+                                <span>{isHe ? 'ככל שלמעלה וימינה יותר — גם יותר קצבה וגם יותר הון' : 'Up & right = higher pension and higher wealth'}</span>
+                            </div>
+                        </div>
+                    )}
                 </div>
             )}
 

@@ -447,7 +447,7 @@ function MainApp({ onRetry }) {
 
       // Results-side modals — need ResultsDashboard mounted
       if (['open:pension', 'open:fiscal', 'open:amortization', 'open:accumulationBreakdown', 'open:levers',
-           'open:taxEfficiency', 'open:strategyComparison', 'open:ageHorizon', 'open:inflationCheck',
+           'open:taxEfficiency', 'open:strategyComparison', 'open:ageHorizon', 'open:journey', 'open:totalBalances', 'open:inflationCheck',
            'open:sensitivityRange', 'open:heatmap',
            'open:budgetAI', 'open:budgetStats', 'open:budgetFixedVar', 'open:budgetLocations'].includes(id)) {
         ensureResultsMode(id);

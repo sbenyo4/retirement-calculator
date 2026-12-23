@@ -604,9 +604,12 @@ function SelectedYearCard({
                         </button>
                     </div>
 
-                    <div className="flex items-baseline gap-2 tabular-nums">
+                    <div className="flex items-center gap-2 tabular-nums">
                         <span className={`text-2xl font-extrabold leading-none ${textPrimary}`}>{row.year}</span>
-                        <span className={`text-sm font-semibold ${textMuted}`}>
+                        <span className={`text-base font-bold leading-none px-2.5 py-1 rounded-lg border ${isLight
+                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                            : 'bg-indigo-500/20 text-indigo-200 border-indigo-400/35'}`}
+                        >
                             {isHe ? `גיל ${row.ageInt}` : `Age ${row.ageInt}`}
                         </span>
                     </div>
@@ -706,7 +709,10 @@ function SelectedYearCard({
                                     <span className={`text-xs font-bold ${isLight ? 'text-emerald-800' : 'text-emerald-300'}`}>
                                         {isHe ? 'סך הכנסות (נטו)' : 'Total Income (Net)'}
                                     </span>
-                                    <span className={`text-[11px] font-medium ${isLight ? 'text-emerald-700/80' : 'text-emerald-300/80'}`}>
+                                    <span className={`px-3 py-1 rounded-full text-sm sm:text-[15px] font-extrabold border tabular-nums shadow-sm ${isLight
+                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                        : 'bg-emerald-500/25 text-emerald-100 border-emerald-400/50'}`}
+                                    >
                                         {isHe ? `${fmt(totalMonthlyIncome)}/חו׳` : `${fmt(totalMonthlyIncome)}/mo`}
                                     </span>
                                 </div>
@@ -746,7 +752,10 @@ function SelectedYearCard({
                                     <span className={`text-xs font-bold ${textPrimary}`}>
                                         {isHe ? 'סך הוצאות' : 'Total Expenses'}
                                     </span>
-                                    <span className={`text-[11px] font-medium ${textMuted}`}>
+                                    <span className={`px-3 py-1 rounded-full text-sm sm:text-[15px] font-extrabold border tabular-nums shadow-sm ${isLight
+                                        ? 'bg-slate-200/90 text-slate-900 border-slate-300'
+                                        : 'bg-white/15 text-white border-white/25'}`}
+                                    >
                                         {isHe ? `${fmt(totalMonthlyExpense)}/חו׳` : `${fmt(totalMonthlyExpense)}/mo`}
                                     </span>
                                 </div>
@@ -780,6 +789,12 @@ function SelectedYearCard({
                                         {monthlyGap >= 0
                                             ? (isHe ? 'עודף שנתי (הכנסות מול הוצאות)' : 'Annual Surplus')
                                             : (isHe ? 'גירעון שנתי (הכנסות מול הוצאות)' : 'Annual Deficit')}
+                                    </span>
+                                    <span className={`px-3 py-1 rounded-full text-sm sm:text-[15px] font-extrabold border tabular-nums shadow-sm ${monthlyGap >= 0
+                                        ? (isLight ? 'bg-blue-100 text-blue-800 border-blue-300' : 'bg-blue-500/25 text-blue-100 border-blue-400/50')
+                                        : (isLight ? 'bg-rose-100 text-rose-800 border-rose-300' : 'bg-rose-500/25 text-rose-100 border-rose-400/50')}`}
+                                    >
+                                        {isHe ? `${formatSignedCurrency(monthlyGap, language)}/חו׳` : `${formatSignedCurrency(monthlyGap, language)}/mo`}
                                     </span>
                                 </div>
                                 <div className={`text-2xl font-extrabold mt-1 ${monthlyGap >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-300') : (isLight ? 'text-rose-600' : 'text-rose-400')}`}>

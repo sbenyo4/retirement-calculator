@@ -44,7 +44,7 @@ describe('RetirementJourneyView', () => {
         expect(card.textContent).toContain('שנה 1 מתוך');
         expect(screen.queryByText(/תקציב/)).toBeNull();
 
-        // Step forward with Right Arrow key on keyboard
+        // Step forward with Right Arrow key on keyboard (matches LTR chart timeline)
         fireEvent.keyDown(window, { key: 'ArrowRight' });
         expect(screen.getByTestId('journey-selected-year-card').textContent).toContain('שנה 2 מתוך');
 

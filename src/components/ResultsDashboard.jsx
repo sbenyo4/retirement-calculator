@@ -132,6 +132,11 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
             if (id === 'open:taxEfficiency')    setShowTaxEfficiencyModal(true);
             if (id === 'open:strategyComparison') { setActiveTab('numerical'); setShowStrategyComparison(true); }
             if (id === 'open:ageHorizon')       setShowAgeHorizonModal(true);
+            if (id === 'open:totalBalances')    setShowTotalBalancesModal(true);
+            if (id === 'open:journey') {
+                setActiveTab('summary');
+                setTimeout(() => window.dispatchEvent(new CustomEvent('app:summaryCommand', { detail: 'open:journey' })), 150);
+            }
             if (id === 'open:historicalBacktest') setShowHistoricalBacktestModal(true);
             if (id === 'open:actualsCheckIn')   onOpenActualsCheckIn?.();
             if (id === 'open:budgetAI' || id === 'open:budgetStats' || id === 'open:budgetFixedVar' || id === 'open:budgetLocations') {
