@@ -31,6 +31,7 @@ const COMMANDS = [
     { id: 'open:levers', en: 'Levers: raise the end balance', he: 'מנופים לשיפור הסכום הסופי', kw: 'levers מנופים חיסכון savings end balance סכום סופי הוצאות עבודה תשואה' },
     { id: 'open:taxEfficiency', en: 'Tax Efficiency Analysis', he: 'ניתוח יעילות מס', kw: 'tax מס רווחי הון efficiency יעילות קרן השתלמות exempt פטור' },
     { id: 'open:strategyComparison', en: 'Withdrawal Strategy Comparison', he: 'השוואת אסטרטגיות משיכה', kw: 'strategy אסטרטגיות comparison השוואה 4% guardrails vpw cape dynamic' },
+    { id: 'open:withdrawalFrequency', en: 'Withdrawal Frequency Simulator (Monthly vs Annual)', he: 'סימולטור תדירות משיכות (חודשית / רבעונית / שנתית)', kw: 'withdrawal frequency תדירות משיכות חודשית דו חודשית רבעונית שנתית דלי בטוח עמלות' },
     { id: 'open:ageHorizon', en: 'By Age — Balance & Income (to 100)', he: 'לפי גיל — יתרה והכנסה עד גיל 100', kw: 'by age לפי גיל עד 100 יתרה והכנסה age horizon אופק גילאים longevity תוחלת חיים compare השוואה' },
     { id: 'open:journey', en: 'Retirement Journey (Annual Timeline)', he: 'מסע לפרישה (ציר זמן שנתי מלא)', kw: 'journey מסע פרישה timeline ציר זמן שנים הוצאות הכנסות פנסיה אירועים' },
     { id: 'open:totalBalances', en: 'Total Balances (Savings + Pension)', he: 'יתרות כוללות (חיסכון + פנסיה)', kw: 'total balances יתרות כוללות חיסכון פנסיה הון נזיל' },

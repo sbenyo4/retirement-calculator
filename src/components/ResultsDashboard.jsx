@@ -36,6 +36,7 @@ const PensionIncomeModal = React.lazy(() => import('./PensionIncomeModal'));
 const FiscalUpdateModal = React.lazy(() => import('./FiscalUpdateModal').then(m => ({ default: m.FiscalUpdateModal })));
 const AgeHorizonModal = React.lazy(() => import('./AgeHorizonModal'));
 const TotalBalancesModal = React.lazy(() => import('./TotalBalancesModal'));
+const WithdrawalFrequencyModal = React.lazy(() => import('./WithdrawalFrequencyModal'));
 const RetirementSummaryView = React.lazy(() => import('./RetirementSummaryView'));
 
 export const ResultsDashboard = React.memo(function ResultsDashboard({ results: rawResults, inputs, setInputs, t, language, calculationMode, aiResults, simulationResults, aiLoading, aiError, profiles, selectedProfileIds, setSelectedProfileIds, profileResults, showInterestSensitivity, setShowInterestSensitivity, showIncomeSensitivity, setShowIncomeSensitivity, showAgeSensitivity, setShowAgeSensitivity, aiProvider, aiModel, apiKeyOverride, aiInsightsData, setAiInsightsData, fiscalParameters, fiscalParametersUpdatedAt, familyStatus, onUpdateFiscalData, saveGlobalPension, geminiApiKey, onFullWidthChange, activeProfileId, onOpenActualsCheckIn, onOpenProfileHistory, onOpenLifeEvents }) {
@@ -62,6 +63,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
     const [showFiscalModal, setShowFiscalModal] = useState(false);
     const [showAgeHorizonModal, setShowAgeHorizonModal] = useState(false);
     const [showTotalBalancesModal, setShowTotalBalancesModal] = useState(false);
+    const [showWithdrawalFrequencyModal, setShowWithdrawalFrequencyModal] = useState(false);
     const pensionAiCacheRef = useRef(new Map());
     const [activeTab, setActiveTab] = useState('numerical'); // 'numerical' | 'insights' | 'budget'
     const [showStrategyComparison, setShowStrategyComparison] = useState(false);
@@ -131,6 +133,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
             if (id === 'open:levers')           setShowLeversModal(true);
             if (id === 'open:taxEfficiency')    setShowTaxEfficiencyModal(true);
             if (id === 'open:strategyComparison') { setActiveTab('numerical'); setShowStrategyComparison(true); }
+            if (id === 'open:withdrawalFrequency') setShowWithdrawalFrequencyModal(true);
             if (id === 'open:ageHorizon')       setShowAgeHorizonModal(true);
             if (id === 'open:totalBalances')    setShowTotalBalancesModal(true);
             if (id === 'open:journey') {
@@ -772,6 +775,16 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                         accountResults={rawResults}
                         onClose={() => setShowTotalBalancesModal(false)}
                         onOpenPension={() => setShowPensionModal(true)}
+                        language={language}
+                    />
+                </Suspense>
+            )}
+            {showWithdrawalFrequencyModal && (
+                <Suspense fallback={null}>
+                    <WithdrawalFrequencyModal
+                        inputs={modalInputs}
+                        accountResults={rawResults}
+                        onClose={() => setShowWithdrawalFrequencyModal(false)}
                         language={language}
                     />
                 </Suspense>
