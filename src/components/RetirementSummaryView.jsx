@@ -1117,9 +1117,6 @@ export default function RetirementSummaryView({
                     )}
                     <Assumptions inputs={configuredInputs} result={results} language={language} light={isLight}
                         today={purchasingPowerView} fiscalUpdatedAt={fiscalParametersUpdatedAt} />
-                    {valueViewEnabled && (
-                        <ValueViewToggle inputs={configuredInputs} language={language} isLight={isLight} variant="pill" />
-                    )}
                     <button
                         type="button"
                         onClick={() => setShowJourneyView(true)}
@@ -1135,6 +1132,9 @@ export default function RetirementSummaryView({
                         <CalendarRange size={13} />
                         <span>{isHe ? 'מסע לפרישה' : 'Journey Timeline'}</span>
                     </button>
+                    {valueViewEnabled && (
+                        <ValueViewToggle inputs={configuredInputs} language={language} isLight={isLight} variant="pill" />
+                    )}
                     <button
                         type="button"
                         onClick={() => setShowReport(true)}

@@ -112,6 +112,8 @@ function statusBadgeMeta(status, isHe, isLight) {
  */
 function JourneyTimelineChart({
     rows,
+    summary,
+    inputs,
     hasBuckets,
     selectedYear,
     hoveredYear,
@@ -122,11 +124,11 @@ function JourneyTimelineChart({
     language,
 }) {
     const W = 960;
-    const H = 228;
+    const H = 300;
     const padL = 62;
     const padR = 20;
-    const padTop = 30;
-    const padBot = 34;
+    const padTop = 50;
+    const padBot = 72;
     const plotW = W - padL - padR;
     const plotH = H - padTop - padBot;
 
@@ -148,6 +150,84 @@ function JourneyTimelineChart({
         }
         return bands;
     }, [rows]);
+
+    // 4 logical timeline segments matching the vertical milestone dividers:
+    // accumulation | bridge | post-bridge early pension (< officialAge) | official pension (67+)
+    const chartSegments = useMemo(() => {
+        const offIdx = rows.findIndex((r) => r.milestones.some((m) => m.key === 'official_age'));
+        const segs = [];
+        const getSegKey = (row, idx) => {
+            if (row.phase === 'accumulation') return 'accumulation';
+            if (row.phase === 'bridge') return 'bridge';
+            if (offIdx >= 0 && idx >= offIdx) return 'official_pension';
+            return 'early_pension';
+        };
+        for (let i = 0; i < rows.length; i++) {
+            const key = getSegKey(rows[i], i);
+            const prev = segs[segs.length - 1];
+            if (!prev || prev.key !== key) {
+                segs.push({ key, phase: rows[i].phase, startIdx: i, endIdx: i });
+            } else {
+                prev.endIdx = i;
+            }
+        }
+        return segs.map((seg) => {
+            const slice = rows.slice(seg.startIdx, seg.endIdx + 1);
+            const n = Math.max(1, slice.length);
+            if (seg.key === 'accumulation') {
+                const totalContrib = slice.reduce((s, r) => s + (r.yearlyContribution || 0), 0);
+                const avgMonthlyContrib = Math.round(slice.reduce((s, r) => s + (r.monthlyContribution || 0), 0) / n);
+                return {
+                    ...seg,
+                    isAccum: true,
+                    totalNetFlow: Math.round(totalContrib),
+                    avgMonthlyIncome: avgMonthlyContrib,
+                };
+            }
+            const totalNetFlow = Math.round(slice.reduce((s, r) => s + ((r.monthlyGap ?? 0) * 12), 0));
+            const avgMonthlyIncome = Math.round(slice.reduce((s, r) => s + (r.totalMonthlyIncome ?? 0), 0) / n);
+            return {
+                ...seg,
+                isAccum: false,
+                totalNetFlow,
+                avgMonthlyIncome,
+            };
+        });
+    }, [rows]);
+
+    const formatRateLabel = useCallback((segKey) => {
+        const fmtPct = (v) => {
+            const n = parseFloat(v);
+            if (!Number.isFinite(n)) return '0%';
+            return `${Number.isInteger(n) ? n : Math.round(n * 10) / 10}%`;
+        };
+        const annual = parseFloat(inputs?.annualReturnRate) || 0;
+        const pensionRate = inputs?.pensionInterestRate !== undefined && inputs?.pensionInterestRate !== ''
+            ? (parseFloat(inputs.pensionInterestRate) || 0)
+            : annual;
+        const safeRate = parseFloat(inputs?.bucketSafeRate);
+        const surplusRate = parseFloat(inputs?.bucketSurplusRate ?? inputs?.annualReturnRate);
+
+        if (segKey === 'accumulation') {
+            return fmtPct(annual);
+        }
+        if (segKey === 'bridge') {
+            if (hasBuckets && Number.isFinite(safeRate) && Number.isFinite(surplusRate) && Math.abs(safeRate - surplusRate) > 0.01) {
+                return isHe
+                    ? `בטוח ${fmtPct(safeRate)} · עודף ${fmtPct(surplusRate)}`
+                    : `Safe ${fmtPct(safeRate)} · Surplus ${fmtPct(surplusRate)}`;
+            }
+            return fmtPct(annual);
+        }
+        // Post-bridge pension segments (early_pension & official_pension)
+        const effSafe = hasBuckets && Number.isFinite(safeRate) ? Math.min(pensionRate, safeRate) : pensionRate;
+        if (hasBuckets && Math.abs(effSafe - pensionRate) > 0.01) {
+            return isHe
+                ? `בטוח ${fmtPct(effSafe)} · עודף ${fmtPct(pensionRate)}`
+                : `Safe ${fmtPct(effSafe)} · Surplus ${fmtPct(pensionRate)}`;
+        }
+        return fmtPct(pensionRate);
+    }, [inputs, hasBuckets, isHe]);
 
     const linePath = rows
         .map((r, i) => `${i === 0 ? 'M' : 'L'}${xOfIdx(i).toFixed(1)},${yOf(r.endBalance).toFixed(1)}`)
@@ -227,7 +307,7 @@ function JourneyTimelineChart({
                 }}
                 className="cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 rounded-lg"
             >
-                <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[210px] sm:h-[235px] overflow-visible" dir="ltr">
+                <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[270px] sm:h-[300px] overflow-visible" dir="ltr">
                     <defs>
                         <linearGradient id="rcJourneyAreaGrad" x1="0" y1="0" x2="0" y2="1">
                             <stop offset="0%" stopColor={isLight ? '#2563eb' : '#60a5fa'} stopOpacity="0.28" />
@@ -261,6 +341,81 @@ function JourneyTimelineChart({
                                         opacity={isLight ? 0.85 : 0.9}
                                     >
                                         {isHe ? meta.he : meta.en}
+                                    </text>
+                                )}
+                            </g>
+                        );
+                    })}
+
+                    {/* Segment summary annotations: top = total (income - expenses), bottom row 1 = avg monthly income, bottom row 2 = uniform rate row */}
+                    {chartSegments.map((seg) => {
+                        const x1 = seg.startIdx === 0 ? padL : (xOfIdx(seg.startIdx - 1) + xOfIdx(seg.startIdx)) / 2;
+                        const x2 = seg.endIdx === count - 1 ? padL + plotW : (xOfIdx(seg.endIdx) + xOfIdx(seg.endIdx + 1)) / 2;
+                        const width = Math.max(0, x2 - x1);
+                        const cx = x1 + width / 2;
+                        const rateText = formatRateLabel(seg.key);
+                        const showRate = width >= 44;
+                        const rateY = H - 5;
+                        const avgY = H - 20;
+
+                        if (seg.isAccum) {
+                            return showRate ? (
+                                <text
+                                    key={`seg_rate_${seg.key}_${seg.startIdx}`}
+                                    x={cx}
+                                    y={rateY}
+                                    textAnchor="middle"
+                                    fontSize="9.5"
+                                    fontWeight="600"
+                                    fill={isLight ? '#64748b' : '#94a3b8'}
+                                >
+                                    {rateText}
+                                </text>
+                            ) : null;
+                        }
+                        if (width < 58) return null;
+                        const topText = isHe
+                            ? `נטו: ${formatShortCurrency(seg.totalNetFlow, language, true)}`
+                            : `Net: ${formatShortCurrency(seg.totalNetFlow, language, true)}`;
+                        const botText = isHe
+                            ? `ממוצע ${formatShortCurrency(seg.avgMonthlyIncome, language)}/ח׳`
+                            : `Avg ${formatShortCurrency(seg.avgMonthlyIncome, language)}/mo`;
+                        const topColor = seg.totalNetFlow >= 0
+                            ? (isLight ? '#047857' : '#6ee7b7')
+                            : (isLight ? '#be123c' : '#fda4af');
+                        const botColor = isLight ? '#1d4ed8' : '#7dd3fc';
+                        return (
+                            <g key={`seg_stats_${seg.key}_${seg.startIdx}`}>
+                                <text
+                                    x={cx}
+                                    y={padTop - 8}
+                                    textAnchor="middle"
+                                    fontSize="10.5"
+                                    fontWeight="700"
+                                    fill={topColor}
+                                >
+                                    {topText}
+                                </text>
+                                <text
+                                    x={cx}
+                                    y={avgY}
+                                    textAnchor="middle"
+                                    fontSize="10.5"
+                                    fontWeight="700"
+                                    fill={botColor}
+                                >
+                                    {botText}
+                                </text>
+                                {showRate && (
+                                    <text
+                                        x={cx}
+                                        y={rateY}
+                                        textAnchor="middle"
+                                        fontSize="9.5"
+                                        fontWeight="600"
+                                        fill={isLight ? '#64748b' : '#94a3b8'}
+                                    >
+                                        {rateText}
                                     </text>
                                 )}
                             </g>
@@ -355,6 +510,97 @@ function JourneyTimelineChart({
                         );
                     })}
 
+                    {/* Accumulated balance callouts at Start (today), every milestone, and End of chart */}
+                    {(() => {
+                        const pointMap = new Map();
+                        const addPoint = (idx, color, exactBalance = null) => {
+                            if (idx < 0 || idx >= count) return;
+                            if (!pointMap.has(idx)) pointMap.set(idx, { idx, color, exactBalance });
+                        };
+                        addPoint(0, isLight ? '#2563eb' : '#60a5fa', summary?.startBalance ?? rows[0]?.startBalance);
+                        markers.forEach((m) => {
+                            const row = rows[m.idx];
+                            let exactBal = row?.endBalance;
+                            if (row?.milestones?.some((ms) => ms.key === 'ret_start') && summary?.balanceAtRetirement != null) {
+                                exactBal = summary.balanceAtRetirement;
+                            } else if (row?.milestones?.some((ms) => ms.key === 'bridge_end') && summary?.balanceAtBridgeEnd != null) {
+                                exactBal = summary.balanceAtBridgeEnd;
+                            }
+                            addPoint(m.idx, m.color, exactBal);
+                        });
+                        addPoint(count - 1, isLight ? '#2563eb' : '#60a5fa', rows[count - 1]?.endBalance);
+
+                        const sorted = Array.from(pointMap.values()).sort((a, b) => a.idx - b.idx);
+                        const placedRects = [];
+
+                        return sorted.map((pt) => {
+                            const row = rows[pt.idx];
+                            const x = xOfIdx(pt.idx);
+                            const balVal = pt.exactBalance ?? row.endBalance;
+                            const y = yOf(row.endBalance);
+                            const valText = formatShortCurrency(balVal, language);
+                            const pillW = Math.max(48, valText.length * 6.0 + 12);
+                            const pillH = 16;
+                            const pillX = Math.max(padL + 2, Math.min(padL + plotW - pillW - 2, x - pillW / 2));
+
+                            const aboveY = Math.max(padTop + 2, y - pillH - 8);
+                            const belowY = Math.min(padTop + plotH - pillH - 2, y + 9);
+                            const overlapsAny = (candY) => placedRects.some((r) => (
+                                pillX < r.right + 6 &&
+                                (pillX + pillW) > r.left - 6 &&
+                                candY < r.bottom + 4 &&
+                                (candY + pillH) > r.top - 4
+                            ));
+
+                            // Prefer below for the very first point (stays clear of Y-axis labels) or when near top ceiling;
+                            // otherwise prefer above and flip below if overlapping a previously placed pill.
+                            const nearTop = (y - pillH - 8) < (padTop + 14);
+                            let pillY = (pt.idx === 0 || nearTop) ? belowY : aboveY;
+                            if (overlapsAny(pillY)) {
+                                pillY = pillY === aboveY ? belowY : aboveY;
+                            }
+                            placedRects.push({
+                                left: pillX,
+                                right: pillX + pillW,
+                                top: pillY,
+                                bottom: pillY + pillH,
+                            });
+
+                            return (
+                                <g key={`bal_pt_${pt.idx}`} pointerEvents="none">
+                                    <circle
+                                        cx={x}
+                                        cy={y}
+                                        r="3.5"
+                                        fill={pt.color}
+                                        stroke={isLight ? '#ffffff' : '#0f172a'}
+                                        strokeWidth="1.5"
+                                    />
+                                    <rect
+                                        x={pillX}
+                                        y={pillY}
+                                        width={pillW}
+                                        height={pillH}
+                                        rx="4"
+                                        fill={isLight ? 'rgba(255,255,255,0.92)' : 'rgba(15,23,42,0.88)'}
+                                        stroke={pt.color}
+                                        strokeWidth="0.9"
+                                    />
+                                    <text
+                                        x={pillX + pillW / 2}
+                                        y={pillY + 11.2}
+                                        textAnchor="middle"
+                                        fontSize="9.5"
+                                        fontWeight="700"
+                                        fill={isLight ? '#0f172a' : '#f8fafc'}
+                                    >
+                                        {valText}
+                                    </text>
+                                </g>
+                            );
+                        });
+                    })()}
+
                     {/* Per-year status & event dots along bottom rail */}
                     {rows.map((r, i) => {
                         const x = xOfIdx(i);
@@ -389,7 +635,7 @@ function JourneyTimelineChart({
                                 {((i % xStep === 0 && (count - 1 - i) >= Math.max(1, xStep * 0.6)) || i === count - 1) && (
                                     <text
                                         x={x}
-                                        y={H - 6}
+                                        y={padTop + plotH + 22}
                                         textAnchor="middle"
                                         fontSize="10"
                                         fill={isLight ? '#64748b' : '#94a3b8'}
@@ -1262,6 +1508,8 @@ export default function RetirementJourneyView({
 
                 <JourneyTimelineChart
                     rows={rows}
+                    summary={summary}
+                    inputs={inputs}
                     hasBuckets={journey.hasBuckets}
                     selectedYear={activeYear}
                     hoveredYear={hoveredYear}

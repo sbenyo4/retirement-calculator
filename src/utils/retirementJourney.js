@@ -432,7 +432,6 @@ export function buildRetirementJourney({
     const hasBudget = Boolean(budgetPlan?.hasBudget);
 
     // 4. Enrich every row with income, expenses, gap, status, events, and milestones
-    const retStartAgeInt = Math.round(retStartAge);
     const ranOutAgeInt = results?.ranOutAtAge != null ? Math.floor(results.ranOutAtAge) : null;
 
     const milestones = [];
@@ -485,15 +484,17 @@ export function buildRetirementJourney({
 
             const pensionInfo = getPensionAtAge(pensionModel, raw.ageInt);
             const includePensionThisRow = raw.phase === 'pension' || Boolean(inputs.includePensionInProjection);
-            // Pension & NI figures match PensionIncomeModal & Summary directly (net amounts, not double-inflated)
-            const pensionNetMonthly = includePensionThisRow ? Math.round(pensionInfo.pensionNetMonthly) : 0;
-            const pensionTaxMonthly = includePensionThisRow ? Math.round(pensionInfo.pensionTaxMonthly) : 0;
-            const niMonthly = includePensionThisRow ? Math.round(pensionInfo.niMonthly) : 0;
+            const ppDivisor = purchasingPowerView && nominalModel && cpiPct > 0
+                ? Math.pow(1 + cpiPct / 100, yearsFromNow)
+                : 1;
+            const pensionNetMonthly = includePensionThisRow ? Math.round(pensionInfo.pensionNetMonthly / ppDivisor) : 0;
+            const pensionTaxMonthly = includePensionThisRow ? Math.round(pensionInfo.pensionTaxMonthly / ppDivisor) : 0;
+            const niMonthly = includePensionThisRow ? Math.round(pensionInfo.niMonthly / ppDivisor) : 0;
             const activePensionSources = includePensionThisRow
                 ? pensionInfo.activeSources.map((s) => ({
                     ...s,
-                    grossMonthly: Math.round(s.grossMonthly),
-                    netMonthly: Math.round(s.netMonthly),
+                    grossMonthly: Math.round(s.grossMonthly / ppDivisor),
+                    netMonthly: Math.round(s.netMonthly / ppDivisor),
                 }))
                 : [];
 
@@ -576,9 +577,6 @@ export function buildRetirementJourney({
         }
 
         // Standard lifecycle milestones
-        if (raw.ageInt === retStartAgeInt && (raw.phase === 'bridge' || raw.isTransitionYear)) {
-            addMilestone(enriched, 'ret_start', 'retirement', `תחילת פרישה (גיל ${retStartAgeInt})`, `Retirement start (Age ${retStartAgeInt})`);
-        }
         if (raw.ageInt === retEndAgeInt && raw.phase === 'pension') {
             addMilestone(enriched, 'bridge_end', 'bridgeEnd', `סיום גישור (גיל ${retEndAgeInt})`, `Bridge end (Age ${retEndAgeInt})`);
         }
@@ -586,7 +584,14 @@ export function buildRetirementJourney({
             addMilestone(enriched, 'official_age', 'pension', `גיל פנסיה רשמי (${officialAgeInt})`, `Official pension (${officialAgeInt})`);
         }
         if (raw.injectedCommutation > 0) {
-            addMilestone(enriched, 'commutation_161d', 'lump', 'היוון 161ד', 'Form 161d lump sum');
+            const has161d = (parseFloat(inputs.pensionForm161d?.commutationAmount) || 0) > 0;
+            addMilestone(
+                enriched,
+                'commutation_161d',
+                'lump',
+                has161d ? 'הון פנסיוני / 161ד' : 'הון פנסיוני / גמל',
+                has161d ? 'Pension Capital / 161d' : 'Pension Capital / Provident'
+            );
         }
         if (ranOutAgeInt != null && raw.ageInt === ranOutAgeInt && raw.phase === 'bridge') {
             addMilestone(enriched, 'depletion', 'warning', `אזילת הון (גיל ${ranOutAgeInt})`, `Capital depleted (Age ${ranOutAgeInt})`);
@@ -595,12 +600,12 @@ export function buildRetirementJourney({
         return enriched;
     });
 
-    // Ensure retirementStart milestone exists even if fractional age rounded slightly off
-    if (!milestones.some((m) => m.key === 'ret_start')) {
-        const firstBridge = rows.find((r) => r.phase === 'bridge');
-        if (firstBridge) {
-            addMilestone(firstBridge, 'ret_start', 'retirement', `תחילת פרישה (גיל ${firstBridge.ageInt})`, `Retirement start (Age ${firstBridge.ageInt})`);
-        }
+    // Place `ret_start` milestone on the ACTUAL first bridge year (aligned with the start of the bridge band
+    // and where startBalance === balanceAtRetirement, even when retirementStartAge is fractional like 53.7)
+    const firstBridge = rows.find((r) => r.phase === 'bridge');
+    if (firstBridge) {
+        const retLabelAge = Number.isInteger(retStartAge) ? String(retStartAge) : retStartAge.toFixed(1);
+        addMilestone(firstBridge, 'ret_start', 'retirement', `תחילת פרישה (גיל ${retLabelAge})`, `Retirement start (Age ${retLabelAge})`);
     }
 
     const firstRow = rows[0];
