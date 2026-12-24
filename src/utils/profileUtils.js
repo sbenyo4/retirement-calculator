@@ -341,7 +341,7 @@ export const estimateInitialRealGainFromHistory = (
     entries,
     currentSavings = null,
     inflationRate = 0,
-    nowMs = Date.now()
+    nowMs = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate())
 ) => {
     if (!Array.isArray(entries) || entries.length === 0) return null;
     const MS_PER_MONTH = 1000 * 60 * 60 * 24 * 30.4375;

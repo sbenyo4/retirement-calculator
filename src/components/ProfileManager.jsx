@@ -95,6 +95,12 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
             }
         }
 
+        // 3. When initialRealGain is auto-derived from profile history, treat its numeric value as computed
+        if (rest.initialRealGainFromHistory !== false) {
+            rest.initialRealGainFromHistory = true;
+            delete rest.initialRealGain;
+        }
+
         // 2. Ignore bucket-specific settings if buckets are disabled
         if (!rest.enableBuckets) {
             delete rest.bucketSafeRate;

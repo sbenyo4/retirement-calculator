@@ -75,18 +75,20 @@ export default function InputForm({
         [profileHistoryState?.entries, inputs.currentSavings, inputs.inflationRate]
     );
 
+    const isAutoRealGain = inputs.initialRealGainFromHistory !== false;
+
     // Keep initialRealGain synced with profile change history when auto-history mode is active
     useEffect(() => {
-        if (!inputs.initialRealGainFromHistory || !historyGainEstimate) return;
+        if (!isAutoRealGain || !historyGainEstimate) return;
         const currentVal = parseFloat(inputs.initialRealGain) || 0;
         if (Math.abs(currentVal - historyGainEstimate.realGain) >= 1) {
             setInputs(prev => (
-                prev.initialRealGainFromHistory
-                    ? { ...prev, initialRealGain: historyGainEstimate.realGain }
+                prev.initialRealGainFromHistory !== false
+                    ? { ...prev, initialRealGain: historyGainEstimate.realGain, initialRealGainFromHistory: true }
                     : prev
             ));
         }
-    }, [inputs.initialRealGainFromHistory, inputs.initialRealGain, historyGainEstimate, setInputs]);
+    }, [isAutoRealGain, inputs.initialRealGain, historyGainEstimate, setInputs]);
 
     // Theme-aware styles
     const containerClass = isLight ? "bg-white border border-gray-200 shadow-sm" : "bg-white/5 border border-white/10";
@@ -923,8 +925,9 @@ export default function InputForm({
                                                     <button
                                                         type="button"
                                                         onClick={() => {
+                                                            setRealGainPctDraft(null);
                                                             setInputs(prev => {
-                                                                const nextAuto = !prev.initialRealGainFromHistory;
+                                                                const nextAuto = !(prev.initialRealGainFromHistory !== false);
                                                                 return {
                                                                     ...prev,
                                                                     initialRealGainFromHistory: nextAuto,
@@ -932,13 +935,13 @@ export default function InputForm({
                                                                 };
                                                             });
                                                         }}
-                                                        className={`inline-flex items-center gap-1 h-6 px-2 rounded-md border text-[11px] font-medium transition-colors ${
-                                                            inputs.initialRealGainFromHistory
-                                                                ? (isLight ? 'bg-amber-200/80 border-amber-500 text-amber-950' : 'bg-amber-500/30 border-amber-400 text-amber-100')
-                                                                : (isLight ? 'bg-white border-slate-300 text-slate-600 hover:border-amber-400' : 'bg-black/25 border-white/15 text-slate-300 hover:border-amber-400/50')
+                                                        className={`inline-flex items-center gap-1 h-6 px-2.5 rounded-md border text-[11px] font-bold transition-colors ${
+                                                            isAutoRealGain
+                                                                ? (isLight ? 'bg-amber-500 border-amber-600 text-white shadow-sm' : 'bg-amber-500 border-amber-400 text-slate-950 shadow-sm')
+                                                                : (isLight ? 'bg-white border-slate-300 text-slate-600 hover:border-amber-400' : 'bg-black/30 border-white/20 text-slate-400 hover:border-amber-400/50')
                                                         }`}
                                                     >
-                                                        <History size={11} />
+                                                        {isAutoRealGain ? <Check size={12} strokeWidth={3} /> : <History size={11} />}
                                                         <span>{language === 'he' ? 'אוטומטי מהיסטוריה' : 'Auto from history'}</span>
                                                     </button>
                                                 )}
