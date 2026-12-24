@@ -114,6 +114,7 @@ export default function InputForm({
     const safeTaxBtnRef = useRef(null);
     const safeTaxPopoverRef = useRef(null);
     const [showTaxExemptRow, setShowTaxExemptRow] = useState(false);
+    const [realGainPctDraft, setRealGainPctDraft] = useState(null);
     const { dragStyle: taxBasisDragStyle, overlayStyle: taxBasisOverlayStyle, onDragMouseDown: onTaxBasisDragMouseDown } = useDraggable(showTaxExemptRow, { constrainToViewport: true, viewportMargin: 16, onEscape: () => setShowTaxExemptRow(false) });
     const scenarioSnapshotRef = useRef(null);
     const variableRatesSnapshotRef = useRef(null);
@@ -943,26 +944,66 @@ export default function InputForm({
                                                 )}
                                             </div>
                                             <div className="flex items-center gap-2">
-                                                <span className="opacity-60 font-semibold">{currency}</span>
-                                                <input
-                                                    type="number"
-                                                    min={0}
-                                                    max={parseFloat(inputs.currentSavings) || undefined}
-                                                    name="initialRealGain"
-                                                    value={inputs.initialRealGain || ''}
-                                                    placeholder="0"
-                                                    onChange={(e) => {
-                                                        const raw = e.target.value;
-                                                        const num = raw === '' ? 0 : Math.max(0, parseFloat(raw) || 0);
-                                                        const maxSav = parseFloat(inputs.currentSavings) || 0;
-                                                        setInputs(prev => ({
-                                                            ...prev,
-                                                            initialRealGain: maxSav > 0 ? Math.min(num, maxSav) : num,
-                                                            initialRealGainFromHistory: false,
-                                                        }));
-                                                    }}
-                                                    className={`flex-1 h-8 px-2.5 rounded-lg border text-sm font-semibold ${isLight ? 'bg-white border-amber-300 text-slate-900' : 'bg-black/30 border-amber-400/30 text-white'}`}
-                                                />
+                                                <div className="flex items-center gap-1.5 flex-1">
+                                                    <span className="opacity-60 font-semibold">{currency}</span>
+                                                    <input
+                                                        type="number"
+                                                        min={0}
+                                                        max={parseFloat(inputs.currentSavings) || undefined}
+                                                        name="initialRealGain"
+                                                        value={inputs.initialRealGain || ''}
+                                                        placeholder="0"
+                                                        onChange={(e) => {
+                                                            const raw = e.target.value;
+                                                            const num = raw === '' ? 0 : Math.max(0, parseFloat(raw) || 0);
+                                                            const maxSav = parseFloat(inputs.currentSavings) || 0;
+                                                            setRealGainPctDraft(null);
+                                                            setInputs(prev => ({
+                                                                ...prev,
+                                                                initialRealGain: maxSav > 0 ? Math.min(num, maxSav) : num,
+                                                                initialRealGainFromHistory: false,
+                                                            }));
+                                                        }}
+                                                        className={`w-full h-8 px-2.5 rounded-lg border text-sm font-semibold ${isLight ? 'bg-white border-amber-300 text-slate-900' : 'bg-black/30 border-amber-400/30 text-white'}`}
+                                                    />
+                                                </div>
+                                                <div className="flex items-center gap-1 w-24 shrink-0">
+                                                    <input
+                                                        type="number"
+                                                        min={0}
+                                                        max={100}
+                                                        step="0.1"
+                                                        name="initialRealGainPct"
+                                                        disabled={!(parseFloat(inputs.currentSavings) > 0)}
+                                                        value={(() => {
+                                                            if (realGainPctDraft !== null) return realGainPctDraft;
+                                                            const sav = parseFloat(inputs.currentSavings) || 0;
+                                                            const gain = Math.min(sav, parseFloat(inputs.initialRealGain) || 0);
+                                                            if (sav <= 0 || gain <= 0) return '';
+                                                            return String(Math.round((gain / sav) * 1000) / 10);
+                                                        })()}
+                                                        placeholder="0"
+                                                        onFocus={() => {
+                                                            const sav = parseFloat(inputs.currentSavings) || 0;
+                                                            const gain = Math.min(sav, parseFloat(inputs.initialRealGain) || 0);
+                                                            setRealGainPctDraft(sav > 0 && gain > 0 ? String(Math.round((gain / sav) * 1000) / 10) : '');
+                                                        }}
+                                                        onBlur={() => setRealGainPctDraft(null)}
+                                                        onChange={(e) => {
+                                                            const raw = e.target.value;
+                                                            setRealGainPctDraft(raw);
+                                                            const sav = parseFloat(inputs.currentSavings) || 0;
+                                                            const pct = raw === '' ? 0 : Math.min(100, Math.max(0, parseFloat(raw) || 0));
+                                                            setInputs(prev => ({
+                                                                ...prev,
+                                                                initialRealGain: Math.round((sav * pct) / 100),
+                                                                initialRealGainFromHistory: false,
+                                                            }));
+                                                        }}
+                                                        className={`w-full h-8 px-2 rounded-lg border text-sm font-semibold text-center ${isLight ? 'bg-white border-amber-300 text-slate-900' : 'bg-black/30 border-amber-400/30 text-white'}`}
+                                                    />
+                                                    <span className="opacity-60 font-semibold">%</span>
+                                                </div>
                                             </div>
                                             {historyGainEstimate && (
                                                 <div className={`text-[11px] ${isLight ? 'text-amber-800/80' : 'text-amber-200/80'}`}>
