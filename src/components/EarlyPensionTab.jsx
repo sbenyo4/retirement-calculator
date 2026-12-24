@@ -1227,8 +1227,8 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
                                             {r.isBeforeOfficial && (
                                                 <div className="text-[10px] text-amber-400">
                                                     {isHe
-                                                        ? `בגיל ${r.claimAge}: ${formatCurrency(r.netPensionAtClaim)} (מס ${r.taxPctAtClaim}%)`
-                                                        : `At ${r.claimAge}: ${formatCurrency(r.netPensionAtClaim)} (${r.taxPctAtClaim}% tax)`}
+                                                        ? `בגיל ${r.claimAge}: ${formatCurrency(r.netPensionAtClaim)} (מס+ב״ל ${r.taxPctAtClaim}%)`
+                                                        : `At ${r.claimAge}: ${formatCurrency(r.netPensionAtClaim)} (${r.taxPctAtClaim}% tax+NI)`}
                                                 </div>
                                             )}
                                         </td>

@@ -8,6 +8,7 @@ import {
     DEFAULT_NATIONAL_INSURANCE,
     DEFAULT_TAX_BRACKETS,
     DEFAULT_PENSION_EXEMPTION,
+    DEFAULT_EARLY_PENSION_NI,
 } from './fiscalDefaults.js';
 
 const PROXIES = [
@@ -17,6 +18,8 @@ const PROXIES = [
 
 const BTL_RATES_URL =
     'https://www.btl.gov.il/benefits/old_age/Shum/Pages/Shum.aspx';
+const BTL_EARLY_PENSION_RATES_URL =
+    'https://www.btl.gov.il/Insurance/Rates/Pages/%D7%9C%D7%9E%D7%A7%D7%91%D7%9C%D7%99%20%D7%A4%D7%A0%D7%A1%D7%99%D7%94%20%D7%9E%D7%95%D7%A7%D7%93%D7%9E%D7%AA.aspx';
 const BTL_WORK_INCOME_URL =
     'https://www.btl.gov.il/benefits/old_age/Conditions_of_eligibility/Pages/hachnasotMewavoda.aspx';
 const TAX_AUTHORITY_BOOKLET_URL =
@@ -164,6 +167,41 @@ function parseBtlRates(html) {
 }
 
 /**
+ * Parse BTL early-pension NI + Health deduction brackets from btl.gov.il.
+ * Looks for the two monthly ceilings (60% avg wage & max insurable income) and combined % rates.
+ * Returns { reducedCeiling, maxCeiling, reducedRate, regularRate } or null.
+ */
+function parseBtlEarlyPensionRates(html) {
+    const normalized = String(html || '')
+        .replace(/ש&quot;ח/gi, 'שח')
+        .replace(/ש"ח/g, 'שח');
+    const text = stripHtml(normalized);
+    if (!text) return null;
+
+    // Match ceilings (e.g. "7,703 שח" and "51,910 שח")
+    const ceilingMatches = [...text.matchAll(/(\d{1,2},\d{3})\s*(?:שח|₪)/g)]
+        .map((m) => parseInt(m[1].replace(/,/g, ''), 10))
+        .filter((n) => Number.isFinite(n));
+    const reducedCeiling = ceilingMatches.find((n) => n >= 4000 && n <= 15000) ?? null;
+    const maxCeiling = ceilingMatches.find((n) => n >= 30000 && n <= 120000) ?? null;
+
+    // Match combined percentage rates (e.g. "4.25%" and "11.96%")
+    const pctMatches = [...text.matchAll(/(\d{1,2}\.\d{1,2})\s*%/g)]
+        .map((m) => parseFloat(m[1]) / 100)
+        .filter((n) => Number.isFinite(n));
+    const reducedRate = pctMatches.find((r) => r >= 0.025 && r <= 0.07) ?? null;
+    const regularRate = pctMatches.find((r) => r >= 0.08 && r <= 0.18) ?? null;
+
+    if (!reducedCeiling && !maxCeiling && !reducedRate && !regularRate) return null;
+    return {
+        reducedCeiling: reducedCeiling ?? DEFAULT_EARLY_PENSION_NI.reducedCeiling,
+        maxCeiling: maxCeiling ?? DEFAULT_EARLY_PENSION_NI.maxCeiling,
+        reducedRate: reducedRate ?? DEFAULT_EARLY_PENSION_NI.reducedRate,
+        regularRate: regularRate ?? DEFAULT_EARLY_PENSION_NI.regularRate,
+    };
+}
+
+/**
  * Fetch Israeli fiscal data directly from btl.gov.il (via CORS proxy).
  *
  * @param {object}   [opts]
@@ -180,10 +218,14 @@ export async function fetchFiscalDataFromWeb({ onStatus, signal } = {}) {
         params: { year: 2026 }
     });
 
+    const [ratesRes, earlyRes] = await Promise.allSettled([
+        fetchPage(BTL_RATES_URL, signal),
+        fetchPage(BTL_EARLY_PENSION_RATES_URL, signal),
+    ]);
+
     let niRates = null;
-    try {
-        const html = await fetchPage(BTL_RATES_URL, signal);
-        niRates = parseBtlRates(html);
+    if (ratesRes.status === 'fulfilled') {
+        niRates = parseBtlRates(ratesRes.value);
         if (niRates) {
             sources.push({
                 titleKey: 'fiscalSourceBtlRates',
@@ -194,8 +236,19 @@ export async function fetchFiscalDataFromWeb({ onStatus, signal } = {}) {
         } else {
             errors.push('btl.gov.il: page fetched but pension rates could not be parsed');
         }
-    } catch (e) {
-        errors.push(`btl.gov.il: ${e.message}`);
+    } else {
+        errors.push(`btl.gov.il: ${ratesRes.reason?.message || 'fetch failed'}`);
+    }
+
+    let earlyPensionNI = null;
+    if (earlyRes.status === 'fulfilled') {
+        earlyPensionNI = parseBtlEarlyPensionRates(earlyRes.value);
+        if (earlyPensionNI) {
+            sources.push({
+                title: 'btl.gov.il - early pension NI & health rates 2026',
+                url: BTL_EARLY_PENSION_RATES_URL,
+            });
+        }
     }
 
     if (!niRates) errors.push('Live BTL fetch unavailable; using verified 2026 BTL defaults');
@@ -228,6 +281,12 @@ export async function fetchFiscalDataFromWeb({ onStatus, signal } = {}) {
             url: BTL_RATES_URL
         });
     }
+    if (!sources.some(source => source.url === BTL_EARLY_PENSION_RATES_URL)) {
+        sources.push({
+            title: 'btl.gov.il - early pension NI & health rates 2026',
+            url: BTL_EARLY_PENSION_RATES_URL
+        });
+    }
     sources.push({
         titleKey: 'fiscalSourceBtlIncomeTest',
         titleParams: { year: 2026 },
@@ -247,6 +306,7 @@ export async function fetchFiscalDataFromWeb({ onStatus, signal } = {}) {
             nationalInsurance,
             taxBrackets: DEFAULT_TAX_BRACKETS,
             pensionExemption: DEFAULT_PENSION_EXEMPTION,
+            earlyPensionNI: earlyPensionNI || DEFAULT_EARLY_PENSION_NI,
         },
         sources,
         errors,

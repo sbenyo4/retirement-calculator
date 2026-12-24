@@ -51,11 +51,22 @@ export const DEFAULT_TAX_CREDIT_POINTS = {
     defaultPoints: 2.25        // 2.25 standard resident (2.75 for women)
 };
 
+// Israeli National Insurance + Health Insurance deductions on EARLY pension (before official retirement age 67)
+// Applies to early retirees receiving a pension before official retirement age (no special exemption).
+// Source: https://www.btl.gov.il/Insurance/Rates/Pages/למקבלי%20פנסיה%20מוקדמת.aspx (January 2026)
+export const DEFAULT_EARLY_PENSION_NI = {
+    reducedCeiling: 7703,   // 60% of average wage (2026)
+    maxCeiling: 51910,      // Max insurable monthly income (2026)
+    reducedRate: 0.0425,    // 4.25% (NI + Health) up to reducedCeiling
+    regularRate: 0.1196     // 11.96% (NI + Health) from reducedCeiling up to maxCeiling
+};
+
 export const DEFAULT_FISCAL_PARAMETERS = {
     nationalInsurance: DEFAULT_NATIONAL_INSURANCE,
     taxBrackets: DEFAULT_TAX_BRACKETS,
     pensionExemption: DEFAULT_PENSION_EXEMPTION,
-    taxCreditPoints: DEFAULT_TAX_CREDIT_POINTS
+    taxCreditPoints: DEFAULT_TAX_CREDIT_POINTS,
+    earlyPensionNI: DEFAULT_EARLY_PENSION_NI
 };
 
 // Sanity ranges — very wide bounds to catch obvious hallucinations only.

@@ -7,7 +7,8 @@ import {
     DEFAULT_NATIONAL_INSURANCE,
     DEFAULT_TAX_BRACKETS,
     DEFAULT_PENSION_EXEMPTION,
-    DEFAULT_TAX_CREDIT_POINTS
+    DEFAULT_TAX_CREDIT_POINTS,
+    DEFAULT_EARLY_PENSION_NI
 } from './fiscalDefaults.js';
 
 // Re-export centralized defaults for backward compatibility
@@ -210,6 +211,42 @@ export function calculateNationalInsurance(age, contributionYears = 35, paramete
         netMonthly: totalMonthly - healthInsuranceDeduction,
         incomeTest: { applied: incomeTestApplied, threshold, otherIncome, reductionAmount },
         details: { contributionYears, age, familyStatus: status }
+    };
+}
+
+/**
+ * Calculate mandatory Israeli National Insurance + Health Insurance deductions on EARLY pension
+ * (received before official retirement age, e.g. age 60–66 for men).
+ * Per Bituach Leumi 2026 rules (assuming no special exemption):
+ *   - 4.25% up to ₪7,703/mo (60% of average wage)
+ *   - 11.96% from ₪7,703/mo up to ₪51,910/mo (max insurable income)
+ * Drops to ₪0 once `age >= officialRetirementAge`.
+ */
+export function calculateEarlyPensionNIDeduction(qualifiedPensionMonthly, age, officialRetirementAge = 67, parameters = null) {
+    const gross = Math.max(0, Number(qualifiedPensionMonthly) || 0);
+    if (gross <= 0 || !Number.isFinite(age) || age >= officialRetirementAge) {
+        return { totalMonthly: 0, reducedBracketAmount: 0, regularBracketAmount: 0, effectiveRate: 0 };
+    }
+    const rules = {
+        ...DEFAULT_EARLY_PENSION_NI,
+        ...(parameters?.earlyPensionNI || {}),
+    };
+    const reducedCeiling = Math.max(0, Number(rules.reducedCeiling) || DEFAULT_EARLY_PENSION_NI.reducedCeiling);
+    const maxCeiling = Math.max(reducedCeiling, Number(rules.maxCeiling) || DEFAULT_EARLY_PENSION_NI.maxCeiling);
+    const reducedRate = Math.max(0, Number(rules.reducedRate) || DEFAULT_EARLY_PENSION_NI.reducedRate);
+    const regularRate = Math.max(0, Number(rules.regularRate) || DEFAULT_EARLY_PENSION_NI.regularRate);
+
+    const insurable = Math.min(gross, maxCeiling);
+    const inReduced = Math.min(insurable, reducedCeiling);
+    const inRegular = Math.max(0, insurable - reducedCeiling);
+    const reducedBracketAmount = inReduced * reducedRate;
+    const regularBracketAmount = inRegular * regularRate;
+    const totalMonthly = reducedBracketAmount + regularBracketAmount;
+    return {
+        totalMonthly: Math.round(totalMonthly),
+        reducedBracketAmount: Math.round(reducedBracketAmount),
+        regularBracketAmount: Math.round(regularBracketAmount),
+        effectiveRate: gross > 0 ? Math.round((totalMonthly / gross) * 1000) / 10 : 0,
     };
 }
 
@@ -817,6 +854,15 @@ export function calculateIncomeAtAge(incomeSources, age, parameters = null) {
         officialRetAge
     );
 
+    const earlyNIDeduction = calculateEarlyPensionNIDeduction(
+        effectiveQualifiedPension,
+        age,
+        officialRetAge,
+        parameters
+    );
+    const totalDeductions = taxCalc.taxMonthly + earlyNIDeduction.totalMonthly;
+    const totalNet = Math.max(0, taxCalc.netMonthly - earlyNIDeduction.totalMonthly) + taxExemptIncome;
+
     return {
         age,
         sources: activeIncome,
@@ -827,9 +873,11 @@ export function calculateIncomeAtAge(incomeSources, age, parameters = null) {
         nonWorkIncome,
         workIncome,
         tax: taxCalc.taxMonthly,
-        totalNet: taxCalc.netMonthly + taxExemptIncome,
+        earlyPensionNIDeduction: earlyNIDeduction.totalMonthly,
+        totalDeductions,
+        totalNet,
         effectiveTaxRate: effectiveTotalGross > 0
-            ? Math.round((taxCalc.taxMonthly / effectiveTotalGross) * 1000) / 10
+            ? Math.round((totalDeductions / effectiveTotalGross) * 1000) / 10
             : 0
     };
 }

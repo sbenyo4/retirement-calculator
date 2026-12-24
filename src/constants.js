@@ -17,6 +17,8 @@ export const DEFAULT_INPUTS = {
     retirementEndAge: 67,
     currentSavings: 0,
     taxExemptSavings: 0,
+    initialRealGain: 0,
+    initialRealGainFromHistory: true,
     monthlyContribution: 0,
     monthlyNetIncomeDesired: 4000,
     annualReturnRate: 5,

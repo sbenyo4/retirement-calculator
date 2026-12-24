@@ -24,6 +24,7 @@ export function calculateAccumulation({
     retirementStartAge,
     currentSavings,
     taxExemptSavings = 0,
+    initialRealGain = 0,
     monthlyContribution,
     annualReturnRate,
     variableRates,
@@ -39,7 +40,10 @@ export function calculateAccumulation({
     const monthsToRetirement = getMonthsBetweenAges(currentAge, retirementStartAge);
 
     let balance = currentSavings;
-    let totalPrincipal = currentSavings; // Track principal for tax basis
+    // Subtract pre-existing accumulated real gain from starting cost basis (principal),
+    // clamped to [0, currentSavings], so proportional capital-gains tax reflects gains already accrued today.
+    const clampedInitialGain = Math.min(Math.max(0, currentSavings), Math.max(0, parseFloat(initialRealGain) || 0));
+    let totalPrincipal = Math.max(0, currentSavings - clampedInitialGain); // Track principal for tax basis
     // Tax-exempt portion of currentSavings (e.g. Keren Hishtalmut), compounded alongside the portfolio
     let taxExemptBalance = Math.min(Math.max(0, currentSavings), Math.max(0, parseFloat(taxExemptSavings) || 0));
     let history = [];

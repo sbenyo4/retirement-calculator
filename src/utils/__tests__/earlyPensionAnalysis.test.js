@@ -7,6 +7,8 @@ import {
 } from '../earlyPensionAnalysis';
 import {
     adjustPensionSourceStartAge,
+    calculateEarlyPensionNIDeduction,
+    calculateIncomeAtAge,
     calculateRetirementIncomeSummary,
     MIN_LEGAL_ANNUITY_AGE,
 } from '../pensionCalculator';
@@ -354,5 +356,20 @@ describe('earlyPensionAnalysis', () => {
         const firstTier60 = matrix.tiers[0].cells[0];
         const lastTier60 = matrix.tiers[matrix.tiers.length - 1].cells[0];
         expect(firstTier60.netPensionAtOfficial).toBeGreaterThan(lastTier60.netPensionAtOfficial);
+    });
+
+    it('deducts Bituach Leumi + Health Insurance (2026 brackets) on early pension before 67 and stops at 67', () => {
+        // 4.25% up to 7,703 + 11.96% from 7,703 to 51,910
+        const d18k = calculateEarlyPensionNIDeduction(18_182, 60, 67);
+        expect(d18k.totalMonthly).toBe(Math.round(7703 * 0.0425 + (18182 - 7703) * 0.1196));
+        expect(calculateEarlyPensionNIDeduction(18_182, 67, 67).totalMonthly).toBe(0);
+
+        // Verify calculateIncomeAtAge subtracts it at age 60 and zeroes it at age 67
+        const sources = [{ id: 'p', type: 'pension', amount: 18_182, startAge: 60, isTaxable: true, enabled: true }];
+        const at60 = calculateIncomeAtAge(sources, 60, { officialRetirementAge: 67 });
+        const at67 = calculateIncomeAtAge(sources, 67, { officialRetirementAge: 67 });
+        expect(at60.earlyPensionNIDeduction).toBe(d18k.totalMonthly);
+        expect(at60.totalNet).toBe(Math.round(18_182 - at60.tax - at60.earlyPensionNIDeduction));
+        expect(at67.earlyPensionNIDeduction).toBe(0);
     });
 });

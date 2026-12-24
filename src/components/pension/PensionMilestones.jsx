@@ -203,7 +203,7 @@ export function PensionMilestones({
                                             </span>
                                             {isBeforeOfficial && (
                                                 <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300'}`}>
-                                                    {language === 'he' ? 'לפני 161ד · ללא ביטוח לאומי' : 'Pre-161d · No NI'}
+                                                    {language === 'he' ? 'לפני 161ד · כולל ניכוי ב״ל ובריאות' : 'Pre-161d · Incl. NI & Health'}
                                                 </span>
                                             )}
                                         </div>
@@ -214,8 +214,8 @@ export function PensionMilestones({
                                             </div>
                                             <div className={`text-[10px] tabular-nums ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
                                                 {language === 'he'
-                                                    ? `ברוטו ${formatCurrency(em.income?.totalGross || 0)} · מס ${formatCurrency(em.income?.tax || 0)}`
-                                                    : `Gross ${formatCurrency(em.income?.totalGross || 0)} · Tax ${formatCurrency(em.income?.tax || 0)}`}
+                                                    ? `ברוטו ${formatCurrency(em.income?.totalGross || 0)} · מס ${formatCurrency(em.income?.tax || 0)}${(em.income?.earlyPensionNIDeduction || 0) > 0 ? ` · ב״ל ובריאות ${formatCurrency(em.income.earlyPensionNIDeduction)}` : ''}`
+                                                    : `Gross ${formatCurrency(em.income?.totalGross || 0)} · Tax ${formatCurrency(em.income?.tax || 0)}${(em.income?.earlyPensionNIDeduction || 0) > 0 ? ` · NI & Health ${formatCurrency(em.income.earlyPensionNIDeduction)}` : ''}`}
                                             </div>
                                         </div>
                                     </div>

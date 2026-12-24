@@ -34,7 +34,7 @@ export const normalizeInputs = (data) => {
 
     // 4. Ensure numeric fields are numbers (not strings from Inputs)
     const numericFields = [
-        'currentSavings', 'taxExemptSavings', 'monthlyContribution', 'monthlyNetIncomeDesired',
+        'currentSavings', 'taxExemptSavings', 'initialRealGain', 'monthlyContribution', 'monthlyNetIncomeDesired',
         'annualReturnRate', 'taxRate', 'retirementStartAge',
         'retirementEndAge', 'currentAge',
         'bucketSafeRate', 'bucketSurplusRate', 'withdrawalPercentage',
@@ -69,6 +69,10 @@ export const normalizeInputs = (data) => {
     normalized.bucketSafeRefill = Boolean(normalized.bucketSafeRefill);
     normalized.bucketSafeRefillTaxable = normalized.bucketSafeRefillTaxable !== false;
     normalized.includePensionInProjection = Boolean(normalized.includePensionInProjection);
+    normalized.initialRealGain = Math.max(0, Number(normalized.initialRealGain) || 0);
+    normalized.initialRealGainFromHistory = data.initialRealGainFromHistory !== undefined && data.initialRealGainFromHistory !== null
+        ? Boolean(data.initialRealGainFromHistory)
+        : normalized.initialRealGain === 0;
 
     // 5. Normalize and Prune nested rate objects
     const rateMappings = {
@@ -314,4 +318,97 @@ export const getDetailedDiff = (obj1, obj2) => {
         }
     });
     return diffs;
+};
+
+/**
+ * Estimate the accumulated real (CPI-adjusted) investment gain already present in
+ * `currentSavings`, derived from the profile's saved change-history snapshots.
+ *
+ * Uses the same interval decomposition as ProfileHistoryModal:
+ *   - Starts with cost basis = first snapshot's `currentSavings`.
+ *   - Across each chronological interval, indexes the running cost basis by `inflationRate`
+ *     and adds `monthlyContribution * months` (indexed at half-interval CPI).
+ *   - Compares the latest balance (live `currentSavings` if provided, otherwise last snapshot)
+ *     against the CPI-indexed cost basis to obtain the real taxable gain.
+ *
+ * @param {Array} entries - Profile history entries sorted in any order
+ * @param {number} [currentSavings] - Optional live currentSavings to extend past the last snapshot
+ * @param {number} [inflationRate=0] - Annual CPI % used to index the cost basis
+ * @param {number} [nowMs=Date.now()] - Reference timestamp for extending to live currentSavings
+ * @returns {Object|null} { realGain, nominalGain, indexedPrincipal, monthsElapsed, firstDate, lastDate, entriesUsed }
+ */
+export const estimateInitialRealGainFromHistory = (
+    entries,
+    currentSavings = null,
+    inflationRate = 0,
+    nowMs = Date.now()
+) => {
+    if (!Array.isArray(entries) || entries.length === 0) return null;
+    const MS_PER_MONTH = 1000 * 60 * 60 * 24 * 30.4375;
+    const cpiPct = Math.max(0, parseFloat(inflationRate) || 0);
+
+    const asc = entries
+        .filter((e) => e && Number.isFinite(Number(e.createdAt)) && !isNaN(parseFloat(e.data?.currentSavings)))
+        .sort((a, b) => Number(a.createdAt) - Number(b.createdAt));
+
+    if (asc.length === 0) return null;
+
+    const first = asc[0];
+    const firstBalance = Math.max(0, parseFloat(first.data.currentSavings) || 0);
+    let indexedPrincipal = firstBalance;
+    let nominalPrincipal = firstBalance;
+    let totalMonths = 0;
+
+    for (let i = 1; i < asc.length; i++) {
+        const prev = asc[i - 1];
+        const cur = asc[i];
+        const months = Math.max(0, (Number(cur.createdAt) - Number(prev.createdAt)) / MS_PER_MONTH);
+        const monthlyContrib = parseFloat(prev.data?.monthlyContribution) || 0;
+        const contrib = monthlyContrib * months;
+        const cpiFactor = (cpiPct > 0 && months > 0) ? Math.pow(1 + cpiPct / 100, months / 12) : 1;
+
+        indexedPrincipal = indexedPrincipal * cpiFactor + contrib * Math.sqrt(cpiFactor);
+        nominalPrincipal += contrib;
+        totalMonths += months;
+    }
+
+    const last = asc[asc.length - 1];
+    const lastSnapshotBalance = Math.max(0, parseFloat(last.data.currentSavings) || 0);
+    const liveSavings = parseFloat(currentSavings);
+    const hasLive = Number.isFinite(liveSavings) && liveSavings > 0;
+
+    // Require either at least 2 history snapshots, or 1 snapshot with a distinct live balance
+    if (asc.length < 2 && (!hasLive || Math.abs(liveSavings - lastSnapshotBalance) < 1)) {
+        return null;
+    }
+
+    let finalBalance = lastSnapshotBalance;
+    let lastDate = Number(last.createdAt);
+
+    if (hasLive) {
+        const extraMonths = Math.max(0, (nowMs - Number(last.createdAt)) / MS_PER_MONTH);
+        if (extraMonths > 0.01) {
+            const monthlyContrib = parseFloat(last.data?.monthlyContribution) || 0;
+            const contrib = monthlyContrib * extraMonths;
+            const cpiFactor = cpiPct > 0 ? Math.pow(1 + cpiPct / 100, extraMonths / 12) : 1;
+            indexedPrincipal = indexedPrincipal * cpiFactor + contrib * Math.sqrt(cpiFactor);
+            nominalPrincipal += contrib;
+            totalMonths += extraMonths;
+            lastDate = nowMs;
+        }
+        finalBalance = liveSavings;
+    }
+
+    const nominalGain = Math.max(0, Math.min(finalBalance, Math.round(finalBalance - nominalPrincipal)));
+    const realGain = Math.max(0, Math.min(finalBalance, Math.round(finalBalance - indexedPrincipal)));
+
+    return {
+        realGain,
+        nominalGain,
+        indexedPrincipal: Math.round(indexedPrincipal),
+        monthsElapsed: Math.round(totalMonths * 10) / 10,
+        firstDate: Number(first.createdAt),
+        lastDate,
+        entriesUsed: asc.length,
+    };
 };

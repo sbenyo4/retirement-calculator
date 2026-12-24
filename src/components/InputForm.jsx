@@ -1,7 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../contexts/ThemeContext';
+import { useAuth } from '../contexts/AuthContext';
 import { useDraggable } from '../hooks/useDraggable';
+import { useProfileHistory } from '../hooks/useProfileHistory';
+import { estimateInitialRealGainFromHistory } from '../utils/profileUtils';
 import { getAvailableProviders, getAvailableModels } from '../config/ai-models';
 import { ageIssues, MAX_AGE } from '../utils/ageValidation';
 import { calculateAgeFromDate, getProjectedYear as getProjectedYearUtil } from '../utils/dateUtils';
@@ -58,8 +61,32 @@ export default function InputForm({
     // Note: sensitivity props (showInterestSensitivity, etc.) were previously passed but are not used in this component
 }) {
     const { theme } = useTheme();
+    const { currentUser } = useAuth();
+    const profileHistoryState = useProfileHistory(currentUser?.uid, currentProfileId);
     const isLight = theme === 'light';
     const currency = language === 'he' ? '₪' : '$';
+
+    const historyGainEstimate = useMemo(
+        () => estimateInitialRealGainFromHistory(
+            profileHistoryState?.entries,
+            inputs.currentSavings,
+            inputs.inflationRate
+        ),
+        [profileHistoryState?.entries, inputs.currentSavings, inputs.inflationRate]
+    );
+
+    // Keep initialRealGain synced with profile change history when auto-history mode is active
+    useEffect(() => {
+        if (!inputs.initialRealGainFromHistory || !historyGainEstimate) return;
+        const currentVal = parseFloat(inputs.initialRealGain) || 0;
+        if (Math.abs(currentVal - historyGainEstimate.realGain) >= 1) {
+            setInputs(prev => (
+                prev.initialRealGainFromHistory
+                    ? { ...prev, initialRealGain: historyGainEstimate.realGain }
+                    : prev
+            ));
+        }
+    }, [inputs.initialRealGainFromHistory, inputs.initialRealGain, historyGainEstimate, setInputs]);
 
     // Theme-aware styles
     const containerClass = isLight ? "bg-white border border-gray-200 shadow-sm" : "bg-white/5 border border-white/10";
@@ -87,6 +114,7 @@ export default function InputForm({
     const safeTaxBtnRef = useRef(null);
     const safeTaxPopoverRef = useRef(null);
     const [showTaxExemptRow, setShowTaxExemptRow] = useState(false);
+    const { dragStyle: taxBasisDragStyle, overlayStyle: taxBasisOverlayStyle, onDragMouseDown: onTaxBasisDragMouseDown } = useDraggable(showTaxExemptRow, { constrainToViewport: true, viewportMargin: 16, onEscape: () => setShowTaxExemptRow(false) });
     const scenarioSnapshotRef = useRef(null);
     const variableRatesSnapshotRef = useRef(null);
     const safeBucketSnapshotRef = useRef(null);
@@ -709,10 +737,23 @@ export default function InputForm({
                                     <button
                                         type="button"
                                         onClick={() => setShowTaxExemptRow(v => !v)}
-                                        className={`absolute ${language === 'he' ? 'left-5' : 'right-1.5'} top-1/2 -translate-y-1/2 p-0.5 rounded transition-colors ${(parseFloat(inputs.taxExemptSavings) || 0) > 0
+                                        className={`absolute ${language === 'he' ? 'left-5' : 'right-1.5'} top-1/2 -translate-y-1/2 p-0.5 rounded transition-colors ${(parseFloat(inputs.taxExemptSavings) || 0) > 0 || (parseFloat(inputs.initialRealGain) || 0) > 0
                                             ? 'text-emerald-400 hover:text-emerald-300'
                                             : (isLight ? 'text-gray-400 hover:text-gray-600' : 'text-gray-500 hover:text-gray-300')}`}
-                                        title={language === 'he' ? 'הון פטור ממס מתוך החיסכון (קרן השתלמות)' : 'Tax-exempt portion of savings (e.g. Keren Hishtalmut)'}
+                                        title={(() => {
+                                            const ex = Math.round(parseFloat(inputs.taxExemptSavings) || 0);
+                                            const gain = Math.round(parseFloat(inputs.initialRealGain) || 0);
+                                            if (language === 'he') {
+                                                const parts = ['בסיס מס לחיסכון (קה״ש ורווח ריאלי צבור)'];
+                                                if (ex > 0) parts.push(`פטור ממס: ${currency}${ex.toLocaleString()}`);
+                                                if (gain > 0) parts.push(`רווח צבור: ${currency}${gain.toLocaleString()}${inputs.initialRealGainFromHistory ? ' (מהיסטוריה)' : ''}`);
+                                                return parts.join(' · ');
+                                            }
+                                            const parts = ['Savings tax basis (tax-exempt & accrued real gain)'];
+                                            if (ex > 0) parts.push(`Exempt: ${currency}${ex.toLocaleString()}`);
+                                            if (gain > 0) parts.push(`Accrued gain: ${currency}${gain.toLocaleString()}${inputs.initialRealGainFromHistory ? ' (history)' : ''}`);
+                                            return parts.join(' · ');
+                                        })()}
                                     >
                                         <ShieldCheck size={13} />
                                     </button>
@@ -803,38 +844,176 @@ export default function InputForm({
                             );
                         })()}
 
-                        {(showTaxExemptRow || (parseFloat(inputs.taxExemptSavings) || 0) > 0) && (
-                            <div className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${isLight ? 'bg-emerald-50/70 border-emerald-200 text-slate-700' : 'bg-emerald-500/10 border-emerald-400/25 text-emerald-100'}`}>
-                                <ShieldCheck size={13} className="text-emerald-400 shrink-0" />
-                                <span className="shrink-0 font-medium">
-                                    {language === 'he' ? 'מתוכם פטור ממס (קה״ש):' : 'Tax-exempt (Hishtalmut):'}
-                                </span>
-                                <input
-                                    type="number"
-                                    min={0}
-                                    max={parseFloat(inputs.currentSavings) || undefined}
-                                    name="taxExemptSavings"
-                                    value={inputs.taxExemptSavings || ''}
-                                    placeholder="0"
-                                    onChange={(e) => {
-                                        const raw = e.target.value;
-                                        const num = raw === '' ? 0 : Math.max(0, parseFloat(raw) || 0);
-                                        const maxSav = parseFloat(inputs.currentSavings) || 0;
-                                        setInputs(prev => ({ ...prev, taxExemptSavings: maxSav > 0 ? Math.min(num, maxSav) : num }));
-                                    }}
-                                    className={`w-28 h-6 px-2 rounded border text-xs font-semibold ${isLight ? 'bg-white border-emerald-300 text-slate-900' : 'bg-black/30 border-emerald-400/30 text-white'}`}
-                                />
-                                {(() => {
-                                    const sav = parseFloat(inputs.currentSavings) || 0;
-                                    const ex = Math.min(sav, parseFloat(inputs.taxExemptSavings) || 0);
-                                    const pct = sav > 0 ? Math.round((ex / sav) * 100) : 0;
-                                    return (
-                                        <span className={`text-[11px] ms-auto ${isLight ? 'text-emerald-700' : 'text-emerald-300/90'}`}>
-                                            {pct}% {language === 'he' ? 'פטור ממס רווחי הון' : 'tax-exempt'}
-                                        </span>
-                                    );
-                                })()}
-                            </div>
+                        {showTaxExemptRow && createPortal(
+                            <div
+                                style={taxBasisOverlayStyle}
+                                className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 backdrop-blur-[1px] p-4"
+                                onMouseDown={(e) => { if (e.target === e.currentTarget) setShowTaxExemptRow(false); }}
+                            >
+                                <div
+                                    style={taxBasisDragStyle}
+                                    dir={language === 'he' ? 'rtl' : 'ltr'}
+                                    className={`w-full max-w-md rounded-xl border shadow-2xl overflow-hidden ${isLight ? 'bg-white border-slate-200 text-slate-800' : 'bg-[#0f172a] border-white/15 text-slate-100'}`}
+                                >
+                                    <div
+                                        onMouseDown={onTaxBasisDragMouseDown}
+                                        className={`flex items-center justify-between px-4 py-3 border-b cursor-move select-none ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}
+                                    >
+                                        <div className="flex items-center gap-2 font-bold text-sm">
+                                            <ShieldCheck size={16} className="text-emerald-400" />
+                                            <span>{language === 'he' ? 'בסיס מס לחיסכון הנוכחי' : 'Current Savings Tax Basis'}</span>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowTaxExemptRow(false)}
+                                            className={`p-1 rounded-lg transition-colors ${isLight ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-white/10 text-slate-400'}`}
+                                        >
+                                            <X size={16} />
+                                        </button>
+                                    </div>
+
+                                    <div className="p-4 space-y-4 text-xs">
+                                        {/* Row 1: Tax-exempt savings */}
+                                        <div className={`p-3 rounded-lg border space-y-2 ${isLight ? 'bg-emerald-50/60 border-emerald-200' : 'bg-emerald-500/10 border-emerald-400/25'}`}>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="font-semibold flex items-center gap-1.5">
+                                                    <ShieldCheck size={14} className="text-emerald-400" />
+                                                    {language === 'he' ? 'חלק פטור ממס (קרן השתלמות)' : 'Tax-exempt portion (Keren Hishtalmut)'}
+                                                </span>
+                                                {(() => {
+                                                    const sav = parseFloat(inputs.currentSavings) || 0;
+                                                    const ex = Math.min(sav, parseFloat(inputs.taxExemptSavings) || 0);
+                                                    const pct = sav > 0 ? Math.round((ex / sav) * 100) : 0;
+                                                    return (
+                                                        <span className={`text-[11px] font-medium ${isLight ? 'text-emerald-700' : 'text-emerald-300'}`}>
+                                                            {pct}% {language === 'he' ? 'מהחיסכון' : 'of savings'}
+                                                        </span>
+                                                    );
+                                                })()}
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <span className="opacity-60 font-semibold">{currency}</span>
+                                                <input
+                                                    type="number"
+                                                    min={0}
+                                                    max={parseFloat(inputs.currentSavings) || undefined}
+                                                    name="taxExemptSavings"
+                                                    value={inputs.taxExemptSavings || ''}
+                                                    placeholder="0"
+                                                    onChange={(e) => {
+                                                        const raw = e.target.value;
+                                                        const num = raw === '' ? 0 : Math.max(0, parseFloat(raw) || 0);
+                                                        const maxSav = parseFloat(inputs.currentSavings) || 0;
+                                                        setInputs(prev => ({ ...prev, taxExemptSavings: maxSav > 0 ? Math.min(num, maxSav) : num }));
+                                                    }}
+                                                    className={`flex-1 h-8 px-2.5 rounded-lg border text-sm font-semibold ${isLight ? 'bg-white border-emerald-300 text-slate-900' : 'bg-black/30 border-emerald-400/30 text-white'}`}
+                                                />
+                                            </div>
+                                        </div>
+
+                                        {/* Row 2: Accrued real gain today */}
+                                        <div className={`p-3 rounded-lg border space-y-2 ${isLight ? 'bg-amber-50/60 border-amber-200' : 'bg-amber-500/10 border-amber-400/25'}`}>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="font-semibold flex items-center gap-1.5">
+                                                    <TrendingUp size={14} className="text-amber-400" />
+                                                    {language === 'he' ? 'רווח ריאלי צבור היום' : 'Accrued real gain today'}
+                                                </span>
+                                                {historyGainEstimate && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setInputs(prev => {
+                                                                const nextAuto = !prev.initialRealGainFromHistory;
+                                                                return {
+                                                                    ...prev,
+                                                                    initialRealGainFromHistory: nextAuto,
+                                                                    ...(nextAuto ? { initialRealGain: historyGainEstimate.realGain } : {}),
+                                                                };
+                                                            });
+                                                        }}
+                                                        className={`inline-flex items-center gap-1 h-6 px-2 rounded-md border text-[11px] font-medium transition-colors ${
+                                                            inputs.initialRealGainFromHistory
+                                                                ? (isLight ? 'bg-amber-200/80 border-amber-500 text-amber-950' : 'bg-amber-500/30 border-amber-400 text-amber-100')
+                                                                : (isLight ? 'bg-white border-slate-300 text-slate-600 hover:border-amber-400' : 'bg-black/25 border-white/15 text-slate-300 hover:border-amber-400/50')
+                                                        }`}
+                                                    >
+                                                        <History size={11} />
+                                                        <span>{language === 'he' ? 'אוטומטי מהיסטוריה' : 'Auto from history'}</span>
+                                                    </button>
+                                                )}
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <span className="opacity-60 font-semibold">{currency}</span>
+                                                <input
+                                                    type="number"
+                                                    min={0}
+                                                    max={parseFloat(inputs.currentSavings) || undefined}
+                                                    name="initialRealGain"
+                                                    value={inputs.initialRealGain || ''}
+                                                    placeholder="0"
+                                                    onChange={(e) => {
+                                                        const raw = e.target.value;
+                                                        const num = raw === '' ? 0 : Math.max(0, parseFloat(raw) || 0);
+                                                        const maxSav = parseFloat(inputs.currentSavings) || 0;
+                                                        setInputs(prev => ({
+                                                            ...prev,
+                                                            initialRealGain: maxSav > 0 ? Math.min(num, maxSav) : num,
+                                                            initialRealGainFromHistory: false,
+                                                        }));
+                                                    }}
+                                                    className={`flex-1 h-8 px-2.5 rounded-lg border text-sm font-semibold ${isLight ? 'bg-white border-amber-300 text-slate-900' : 'bg-black/30 border-amber-400/30 text-white'}`}
+                                                />
+                                            </div>
+                                            {historyGainEstimate && (
+                                                <div className={`text-[11px] ${isLight ? 'text-amber-800/80' : 'text-amber-200/80'}`}>
+                                                    {language === 'he'
+                                                        ? `לפי היסטוריית השינויים (${historyGainEstimate.entriesUsed} רשומות · ${historyGainEstimate.monthsElapsed} חודשים): רווח ריאלי משוער ${currency}${historyGainEstimate.realGain.toLocaleString()} (נומינלי ${currency}${historyGainEstimate.nominalGain.toLocaleString()})`
+                                                        : `From profile history (${historyGainEstimate.entriesUsed} snapshots · ${historyGainEstimate.monthsElapsed} mo): est. real gain ${currency}${historyGainEstimate.realGain.toLocaleString()} (nominal ${currency}${historyGainEstimate.nominalGain.toLocaleString()})`}
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {/* Effective tax summary */}
+                                        {(() => {
+                                            const sav = parseFloat(inputs.currentSavings) || 0;
+                                            const ex = Math.min(sav, parseFloat(inputs.taxExemptSavings) || 0);
+                                            const gain = Math.min(sav, parseFloat(inputs.initialRealGain) || 0);
+                                            const gainPct = sav > 0 ? (gain / sav) * 100 : 0;
+                                            const taxPct = parseFloat(inputs.taxRate) || 0;
+                                            const effTaxToday = sav > 0 ? (gain / sav) * (1 - ex / sav) * taxPct : 0;
+                                            const sampleNet = 15000;
+                                            const sampleGross = effTaxToday < 100 ? Math.round(sampleNet / (1 - effTaxToday / 100)) : sampleNet;
+                                            return (
+                                                <div className={`p-2.5 rounded-lg border flex flex-col gap-1 text-[11px] ${isLight ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-white/5 border-white/10 text-slate-300'}`}>
+                                                    <div className="flex items-center justify-between">
+                                                        <span>{language === 'he' ? 'שיעור רווח ריאלי היום:' : 'Real gain share today:'}</span>
+                                                        <span className="font-semibold">{gainPct.toFixed(1)}%</span>
+                                                    </div>
+                                                    <div className="flex items-center justify-between">
+                                                        <span>{language === 'he' ? 'מס אפקטיבי על משיכה היום:' : 'Effective withdrawal tax today:'}</span>
+                                                        <span className="font-semibold text-amber-400">{effTaxToday.toFixed(2)}%</span>
+                                                    </div>
+                                                    <div className="flex items-center justify-between opacity-80">
+                                                        <span>{language === 'he' ? `לדוגמה, למשיכת ${currency}15,000 נטו:` : `E.g. for ${currency}15,000 net:`}</span>
+                                                        <span className="font-semibold">{currency}{sampleGross.toLocaleString()} {language === 'he' ? 'ברוטו' : 'gross'}</span>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })()}
+                                    </div>
+
+                                    <div className={`flex justify-end px-4 py-2.5 border-t ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowTaxExemptRow(false)}
+                                            className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors"
+                                        >
+                                            {language === 'he' ? 'סגור' : 'Close'}
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>,
+                            document.body
                         )}
 
                         <div className="grid grid-cols-[1.3fr_0.7fr] gap-3">

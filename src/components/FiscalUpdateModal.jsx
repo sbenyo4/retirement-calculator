@@ -305,7 +305,8 @@ Re-search the web and double-check:
                 const fiscalData = {
                     nationalInsurance: rawFiscalData.nationalInsurance,
                     taxBrackets: rawFiscalData.taxBrackets,
-                    pensionExemption: rawFiscalData.pensionExemption
+                    pensionExemption: rawFiscalData.pensionExemption,
+                    ...(rawFiscalData.earlyPensionNI ? { earlyPensionNI: rawFiscalData.earlyPensionNI } : {}),
                 };
 
                 // STEP 1: Run comprehensive validation
@@ -476,9 +477,10 @@ Re-search the web and double-check:
     // Note: We access taxBrackets safely
     const taxChanged = !areTaxBracketsEqual(baseParameters.taxBrackets, proposedParameters?.taxBrackets);
     const exemptionChanged = !deepEqual(baseParameters.pensionExemption, proposedParameters?.pensionExemption);
+    const earlyNIChanged = Boolean(proposedParameters?.earlyPensionNI) && !deepEqual(baseParameters.earlyPensionNI, proposedParameters?.earlyPensionNI);
 
     // 3. Combined visible change flag
-    const hasVisibleParametersChanged = proposedParameters && (niChanged || taxChanged || exemptionChanged);
+    const hasVisibleParametersChanged = proposedParameters && (niChanged || taxChanged || exemptionChanged || earlyNIChanged);
     // Alias for backward compatibility with JSX
     const hasParametersChanged = hasVisibleParametersChanged;
 
@@ -754,6 +756,14 @@ Re-search the web and double-check:
                                                     <span className="opacity-70">{language === 'he' ? 'פטור קצבה מזכה:' : 'Qualifying Pension Exemption:'}</span>
                                                     <span className="font-mono font-medium text-emerald-500">
                                                         {formatCurrency(proposedParameters?.pensionExemption?.maxMonthly || 0)}
+                                                    </span>
+                                                </div>
+                                            )}
+                                            {earlyNIChanged && (
+                                                <div className="flex justify-between items-center py-1 border-t border-emerald-500/10">
+                                                    <span className="opacity-70">{language === 'he' ? 'ב״ל ובריאות (פנסיה מוקדמת):' : 'Early Pension NI & Health:'}</span>
+                                                    <span className="font-mono font-medium text-emerald-500 text-xs">
+                                                        {`${((proposedParameters.earlyPensionNI.reducedRate || 0) * 100).toFixed(2)}% / ${((proposedParameters.earlyPensionNI.regularRate || 0) * 100).toFixed(2)}%`}
                                                     </span>
                                                 </div>
                                             )}

@@ -25,7 +25,7 @@ const PASSTHROUGH_INPUT_KEYS = new Set([
     'additionalYearlyIncome', 'yearlyIncomeOverrides', 'yearlyIncomeOverridesParked', 'capeRatio', 'scenarioEnabled', 'scenario',
     'pensionIncomeSources', 'includePensionInProjection', 'familyStatus', 'pensionInterestRate',
     'pensionOfficialRetirementAge', 'pensionForm161d', 'manualAge', 'birthdate', 'fiscalParameters',
-    'inflationModel',
+    'inflationModel', 'initialRealGainFromHistory',
 ]);
 
 /**
@@ -185,6 +185,7 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         retirementStartAge,
         currentSavings,
         taxExemptSavings: parsedInputs.taxExemptSavings || 0,
+        initialRealGain: parsedInputs.initialRealGain || 0,
         monthlyContribution,
         annualReturnRate: realReturnRate,
         variableRates: realVariableRates,
