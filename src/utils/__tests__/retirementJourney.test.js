@@ -142,6 +142,55 @@ describe('buildRetirementJourney', () => {
         expect(age67.totalMonthlyIncome).toBe(age67.pensionNetMonthly + age67.niMonthly + age67.additionalIncomeMonthly);
     });
 
+    describe('CPI-linked pension income', () => {
+        const rowAt = (age, { view, sources, ...overrides }) => {
+            const inputs = makeBaseInputs({ ...overrides, ...(sources ? { pensionIncomeSources: sources } : {}) });
+            return buildRetirementJourney({
+                inputs,
+                results: calculateRetirementProjection(inputs),
+                purchasingPowerView: view === 'today',
+                now: new Date(2026, 0, 1),
+            }).rows.find((r) => r.ageInt === age);
+        };
+
+        it('keeps its purchasing power, and grows with the CPI in the account view', () => {
+            for (const age of [67, 72]) {
+                const today = rowAt(age, { view: 'today' });
+                const account = rowAt(age, { view: 'account' });
+                const cpi = Math.pow(1.02, account.year - 2026);
+                expect(today.niMonthly).toBe(2_800);
+                expect(account.niMonthly).toBe(Math.round(2_800 * cpi));
+                expect(Math.abs(account.pensionNetMonthly - today.pensionNetMonthly * cpi)).toBeLessThan(2);
+            }
+        });
+
+        it('deflates a pension projected from savings until it starts, then keeps it stable', () => {
+            const sources = [{
+                id: 'p1', type: 'pension', name: 'קרן פנסיה', startAge: 67, amount: 0, isTaxable: false, enabled: true,
+                currentAsset: { kind: 'pension', balance: 1_000_000, returnRate: 4, coefficient: 200, ageAtDate: 50 },
+            }];
+            const expected = (1_000_000 * Math.pow(1.04 / 1.02, 17)) / 200;
+            for (const age of [67, 72]) {
+                const row = rowAt(age, { view: 'today', sources });
+                expect(Math.abs(row.activePensionSources[0].grossMonthly - expected)).toBeLessThan(2);
+            }
+        });
+
+        it('treats pension lump sums the same way', () => {
+            const sources = [{
+                id: 'g1', type: 'capital', name: 'גמל', startAge: 67, amount: 100_000, isLumpSum: true, isTaxable: false, enabled: true,
+            }];
+            expect(rowAt(67, { view: 'today', sources }).injectedCommutation).toBe(100_000);
+            expect(rowAt(67, { view: 'account', sources }).injectedCommutation).toBe(Math.round(100_000 * Math.pow(1.02, 17)));
+        });
+
+        it('is the same in both views without inflation', () => {
+            const today = rowAt(67, { view: 'today', inflationRate: 0 });
+            expect(today.niMonthly).toBe(2_800);
+            expect(rowAt(67, { view: 'account', inflationRate: 0 }).totalMonthlyIncome).toBe(today.totalMonthlyIncome);
+        });
+    });
+
     it('handles empty or missing inputs safely', () => {
         const journey = buildRetirementJourney({ inputs: null, results: null });
         expect(journey.rows).toEqual([]);

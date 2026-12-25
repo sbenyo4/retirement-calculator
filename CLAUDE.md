@@ -44,8 +44,9 @@ On Windows, run Vitest from a path with an uppercase drive letter (`C:\...`). Fr
 
 ## Secrets
 
-Vite copies every `VITE_*` value the code uses into the built files. With AI keys in `.env`, `dist/` contains them,
-so do not publish such a build. Firebase web config values are not secret.
+Published files are public, and every push to `main` is deployed by Vercel. `envPrefix` in `vite.config.js` therefore
+lets only `VITE_FIREBASE_*` values (not secret) into a build. AI keys in `.env` work in the dev server only; on the
+site each user enters their own key in the AI settings. Do not widen `envPrefix` for builds.
 
 ## Dependencies
 

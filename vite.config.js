@@ -1,8 +1,11 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ mode, command }) => ({
   plugins: [react()],
+  // Published files are public, so builds only get the Firebase web config (not secret).
+  // AI keys from .env work in the dev server only; on the site they come from the user's settings.
+  envPrefix: command === 'build' ? 'VITE_FIREBASE_' : 'VITE_',
   esbuild: {
     drop: mode === 'production' ? ['console', 'debugger'] : [],
   },

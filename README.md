@@ -42,7 +42,7 @@ Firebase. Failed tests save screenshots under `test-results/`.
       VITE_OPENAI_API_KEY=your_openai_key_here
       VITE_ANTHROPIC_API_KEY=your_anthropic_key_here
       ```
-    - *Note: You don't need all keys. The app will only show providers for which you have keys configured.*
+    - *Note: You don't need all keys. AI keys in `.env` are used by the local dev server only and are never included in a build. On a published site, enter your key in the AI settings.*
 
 4.  **Start the Application**
     ```bash

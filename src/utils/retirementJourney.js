@@ -24,7 +24,8 @@ function buildPensionModel(inputs, fiscalParameters, familyStatus) {
             ...(fiscalParameters ? { fiscalParameters } : {}),
             ...(familyStatus ? { familyStatus } : {}),
         },
-        { deflateReturns: false }
+        // Amounts in today's money, like the main projection: savings grow at the real rate until the annuity starts
+        { deflateReturns: true }
     );
 
     return {
@@ -348,6 +349,12 @@ export function buildRetirementJourney({
         : ratePostBridge;
     const rateSurplus = ratePostBridge;
 
+    // Pension, National Insurance and pension lump sums are in today's money and CPI-linked (as in the main
+    // projection): unchanged in the purchasing-power view, growing with the CPI in the account view.
+    const pensionCpiFactor = (yearsFromNow) => (
+        nominalModel && !purchasingPowerView && cpiPct > 0 ? Math.pow(1 + cpiPct / 100, yearsFromNow) : 1
+    );
+
     // Collect ALL projected pension lump-sum capital sources (provident funds, severance, 161d commutation)
     // that mature in Phase 3 (not already merged into the Phase 2 projection).
     const includePensionInProj = Boolean(inputs.includePensionInProjection);
@@ -361,9 +368,7 @@ export function buildRetirementJourney({
             if (includePensionInProj && lumpAgeInt <= retEndAgeInt) continue;
             if (lumpAgeInt < firstPensionAge || lumpAgeInt > journeyEndAge) continue;
             const yearsToLump = Math.max(0, lumpAgeInt - currentAge);
-            const scaledAmt = purchasingPowerView && nominalModel && cpiPct > 0
-                ? lump.amount / Math.pow(1 + cpiPct / 100, yearsToLump)
-                : lump.amount;
+            const scaledAmt = lump.amount * pensionCpiFactor(yearsToLump);
             lumpSumsByAge.set(lumpAgeInt, (lumpSumsByAge.get(lumpAgeInt) || 0) + Math.round(scaledAmt));
         }
     } catch { /* ignore lump-sum errors */ }
@@ -484,17 +489,15 @@ export function buildRetirementJourney({
 
             const pensionInfo = getPensionAtAge(pensionModel, raw.ageInt);
             const includePensionThisRow = raw.phase === 'pension' || Boolean(inputs.includePensionInProjection);
-            const ppDivisor = purchasingPowerView && nominalModel && cpiPct > 0
-                ? Math.pow(1 + cpiPct / 100, yearsFromNow)
-                : 1;
-            const pensionNetMonthly = includePensionThisRow ? Math.round(pensionInfo.pensionNetMonthly / ppDivisor) : 0;
-            const pensionTaxMonthly = includePensionThisRow ? Math.round(pensionInfo.pensionTaxMonthly / ppDivisor) : 0;
-            const niMonthly = includePensionThisRow ? Math.round(pensionInfo.niMonthly / ppDivisor) : 0;
+            const pensionFactor = pensionCpiFactor(yearsFromNow);
+            const pensionNetMonthly = includePensionThisRow ? Math.round(pensionInfo.pensionNetMonthly * pensionFactor) : 0;
+            const pensionTaxMonthly = includePensionThisRow ? Math.round(pensionInfo.pensionTaxMonthly * pensionFactor) : 0;
+            const niMonthly = includePensionThisRow ? Math.round(pensionInfo.niMonthly * pensionFactor) : 0;
             const activePensionSources = includePensionThisRow
                 ? pensionInfo.activeSources.map((s) => ({
                     ...s,
-                    grossMonthly: Math.round(s.grossMonthly / ppDivisor),
-                    netMonthly: Math.round(s.netMonthly / ppDivisor),
+                    grossMonthly: Math.round(s.grossMonthly * pensionFactor),
+                    netMonthly: Math.round(s.netMonthly * pensionFactor),
                 }))
                 : [];
 
