@@ -576,8 +576,9 @@ describe('retirementSummary utilities', () => {
             { bufferPct: 5, baseYear: 2026 }
         );
         expect(withSavedRetirementTotals.usesSavedRetirementTotals).toBe(true);
-        expect(withSavedRetirementTotals.rawByYear).toEqual({ 2030: 18000, 2031: 10000 });
-        expect(withSavedRetirementTotals.byYear).toEqual({ 2030: 18900, 2031: 10500 });
+        // Years after the last saved one carry its total forward
+        expect(withSavedRetirementTotals.rawByYear).toEqual({ 2030: 18000, 2031: 18000 });
+        expect(withSavedRetirementTotals.byYear).toEqual({ 2030: 18900, 2031: 18900 });
 
         expect(buildBudgetIncomeByYear(null, [2030]).hasBudget).toBe(false);
         expect(buildBudgetIncomeByYear({ items: [] }, [2030]).hasBudget).toBe(false);
