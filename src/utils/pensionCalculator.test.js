@@ -319,7 +319,7 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
         expect(halfExempt.balanceAtEnd).toBeGreaterThan(fullyTaxable.balanceAtEnd);
     });
 
-    it('integrates net pension & NI into main projection only when includePensionInProjection is enabled', () => {
+    it('integrates net pension & NI into main projection from their start age', () => {
         const baseInputs = {
             currentAge: 50,
             retirementStartAge: 60,
@@ -336,8 +336,8 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
                 { id: 'ni', type: 'nationalInsurance', name: 'ביטוח לאומי', amount: 2_700, startAge: 67, endAge: null, isTaxable: false, enabled: true, autoCalculated: false },
             ],
         };
-        const withoutPension = calculateRetirementProjection({ ...baseInputs, includePensionInProjection: false });
-        const withPension = calculateRetirementProjection({ ...baseInputs, includePensionInProjection: true });
+        const withoutPension = calculateRetirementProjection({ ...baseInputs, pensionIncomeSources: [] });
+        const withPension = calculateRetirementProjection(baseInputs);
 
         expect(withPension.balanceAtEnd).toBeGreaterThan(withoutPension.balanceAtEnd);
         expect(withPension.requiredCapitalAtRetirement).toBeLessThan(withoutPension.requiredCapitalAtRetirement);
@@ -368,7 +368,7 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
         const source = { type: 'nationalInsurance', startAge, autoCalculated: true };
         const inputs = {
             retirementStartAge: 62, pensionOfficialRetirementAge: startAge, contributionYears: 35,
-            includePensionInProjection: true, pensionIncomeSources: [source],
+            pensionIncomeSources: [source],
         };
         const estimate = buildProjectedPensionSchedule(inputs, 2026, 1, 0, 12);
         expect([...estimate.byMonth.slice(1, 5)]).toEqual([0, 0, 0, 0]);
@@ -379,12 +379,11 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
         expect(exempt.byMonth[5]).toBe(2757);
     });
 
-    it('deflates currentAsset pension returns by inflationRate in buildProjectedPensionSchedule', () => {
+    it('pays the pension in account shekels in the nominal model and in today\'s money in the real model', () => {
         const common = {
             currentAge: 45,
             retirementStartAge: 60,
             retirementEndAge: 75,
-            includePensionInProjection: true,
             pensionOfficialRetirementAge: 67,
             pensionInterestRate: 6,
             pensionIncomeSources: [
@@ -402,11 +401,15 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
             ]
         };
         const noInf = buildProjectedPensionSchedule({ ...common, inflationRate: 0 }, 2026, 1, 180, 180);
-        const withInf = buildProjectedPensionSchedule({ ...common, inflationRate: 3 }, 2026, 1, 180, 180);
+        const nominal = buildProjectedPensionSchedule({ ...common, inflationRate: 3 }, 2026, 1, 180, 180);
+        const real = buildProjectedPensionSchedule({ ...common, inflationRate: 3, inflationModel: 'real' }, 2026, 1, 180, 180);
 
-        // At age 67+ (month 90 into retirement), real pension with 3% inflation must be substantially lower than nominal
-        expect(withInf.byMonth[90]).toBeGreaterThan(0);
-        expect(withInf.byMonth[90]).toBeLessThan(noInf.byMonth[90] * 0.7);
+        // First pension month (age 67): the same shekels with or without inflation; then it rises with the CPI
+        expect(nominal.byMonth[85]).toBeCloseTo(noInf.byMonth[85], -1);
+        expect(nominal.byMonth[97]).toBeGreaterThan(nominal.byMonth[85] * 1.015);
+        // In today's money the same pension is substantially lower
+        expect(real.byMonth[90]).toBeGreaterThan(0);
+        expect(real.byMonth[90]).toBeLessThan(noInf.byMonth[90] * 0.7);
     });
 
     it('reduces taxExemptSavings proportionally on ONE_TIME_EXPENSE during accumulation', () => {
@@ -485,7 +488,6 @@ describe('Israeli pension tax accuracy & Section B projection upgrades', () => {
             currentAge: 65,
             retirementStartAge: 67,
             retirementEndAge: 72,
-            includePensionInProjection: true,
             pensionOfficialRetirementAge: 67,
             pensionInterestRate: 0,
             inflationRate: 0,

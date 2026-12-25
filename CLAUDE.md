@@ -33,6 +33,12 @@ On Windows, run Vitest from a path with an uppercase drive letter (`C:\...`). Fr
 - Deposits and withdrawals are fixed in shekels. Budget expenses rise with inflation.
 - The entered return rate is already net of management fees; never subtract fees again.
 - Pension and manager's insurance that start at or after the plan's end age fund later years, not the plan itself.
+- Savings grow at the plan's return until the plan's end age (or the later `pensionRateStartAge` the user set), then at the
+  pension window's rate. Buckets exist only until that age; after it the savings are one sum at that rate. Every screen
+  must use `src/utils/postPlanGrowth.js` for this.
+- After the plan's end age the pension pays for the target of the plan's last year (fixed shekels). What it does not cover
+  is drawn from the savings with the tax on it; a surplus is added to them. Every screen must take balances and draws
+  from `src/utils/postPlanSavings.js`, never compute its own.
 - The spending goal is a user setting (default 75%); do not hard-code it.
 
 ## UI rules

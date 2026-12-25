@@ -70,12 +70,12 @@ describe('useRetirementData', () => {
         const { result } = renderHook(() => useRetirementData(profile));
         await waitFor(() => expect(result.current.inputsLoaded).toBe(true));
         setPensionSources.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined);
-        const save = () => result.current.saveGlobalPension([], 4, null, null, { officialRetirementAge: 67 });
+        const save = () => result.current.saveGlobalPension([], 4, null, null, { officialRetirementAge: 67, rateStartAge: 70 });
         await expect(save()).rejects.toThrow('offline');
         await save();
         expect(setPensionSources).toHaveBeenCalledTimes(2);
         expect(setPensionSources).toHaveBeenLastCalledWith('uid-test', {
-            interestRate: 4, maslekaSummary: null, officialRetirementAge: 67,
+            interestRate: 4, maslekaSummary: null, officialRetirementAge: 67, rateStartAge: 70,
         });
     });
 
@@ -107,6 +107,7 @@ describe('useRetirementData', () => {
         getPensionSources.mockResolvedValue({
             sources: [{ id: 's1', type: 'pension', amount: 8000 }],
             interestRate: 4.5,
+            rateStartAge: 70,
             officialRetirementAge: 67,
             managerInsuranceAge: 60,
             form161d,
@@ -122,6 +123,7 @@ describe('useRetirementData', () => {
         expect(result.current.inputs.pensionForm161d).toEqual(form161d);
         expect(result.current.inputs.pensionMaslekaSummary).toEqual(maslekaSummary);
         expect(result.current.inputs.pensionOfficialRetirementAge).toBe(67);
+        expect(result.current.inputs.pensionRateStartAge).toBe(70);
 
         // Partial replacement omitting global pension fields must preserve them
         act(() => {

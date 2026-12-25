@@ -1,13 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Scale, CheckCircle2, Coins, CalendarClock, Info, RotateCcw } from 'lucide-react';
-import { calculateForm161dOptimization } from '../../utils/pensionCalculator';
+import { calculateForm161dOptimization, resolvePensionExemption } from '../../utils/pensionCalculator';
 import { formatCurrency as formatCurrencyUtil } from '../../utils/formatters';
 
 export function Form161dSimulator({
     defaultMonthlyGrossPension = 0,
     officialRetirementAge = 67,
     defaultYearsInRetirement = 23,
-    portfolioRealReturnPct = 4,
+    realReturnPctOver = () => 4,
     form161d = null,
     onChangeForm161d = null,
     fiscalParameters,
@@ -28,7 +28,7 @@ export function Form161dSimulator({
     const commutationAmount = onChangeForm161d ? (parseFloat(form161d?.commutationAmount) || 0) : localCommutationAmount;
     const commutationSource = onChangeForm161d ? (form161d?.commutationSource === 'pension' ? 'pension' : 'provident') : localCommutationSource;
 
-    const maxMonthlyExemption = fiscalParameters?.pensionExemption?.maxMonthly ?? 5422;
+    const maxMonthlyExemption = resolvePensionExemption(fiscalParameters, officialRetirementAge).maxMonthly;
     const totalExemptBasket = maxMonthlyExemption * 180;
 
     const setPastSeverance = (val) => {
@@ -70,6 +70,7 @@ export function Form161dSimulator({
         officialRetirementAge,
     }), [fiscalParameters, familyStatus, officialRetirementAge]);
 
+    const portfolioRealReturnPct = realReturnPctOver(yearsInRetirement);
     const result = useMemo(() => calculateForm161dOptimization({
         monthlyGrossPension: activeGrossPension,
         pastExemptSeverance: pastSeverance,
@@ -373,7 +374,7 @@ export function Form161dSimulator({
                             <strong className={isLight ? 'text-emerald-700' : 'text-emerald-300'}>+{fmt(result.lumpSumMonthly4Pct)}{isHe ? '/חו׳' : '/mo'}</strong>
                         </span>
                         <span>
-                            {isHe ? `צבירה עתידית (${yearsInRetirement} שנים ב-${portfolioRealReturnPct.toFixed(1)}%):` : `Future value (${yearsInRetirement}y @ ${portfolioRealReturnPct.toFixed(1)}%):`}{' '}
+                            {isHe ? `צבירה עתידית (${yearsInRetirement} שנים ב-${portfolioRealReturnPct.toFixed(1)}% מעל המדד):` : `Future value (${yearsInRetirement}y @ ${portfolioRealReturnPct.toFixed(1)}% above inflation):`}{' '}
                             <strong>{fmt(result.lumpSumFutureValue)}</strong>
                         </span>
                         {result.pensionAnnuityReductionGross > 0 && (

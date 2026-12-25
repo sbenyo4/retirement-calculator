@@ -67,6 +67,7 @@ export function ProfileManager({ currentInputs, onLoad, t, language, profiles, o
         if (!data) return null;
         const {
             pensionInterestRate: _interestRate,
+            pensionRateStartAge: _rateStartAge,
             pensionMaslekaSummary: _maslekaSummary,
             pensionAIInsight: _aiInsight,
             pensionOfficialRetirementAge: _officialAge,

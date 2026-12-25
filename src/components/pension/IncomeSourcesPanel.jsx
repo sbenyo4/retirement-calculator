@@ -6,7 +6,7 @@ export function IncomeSourcesPanel({
     retirementEndAge, setIncomeSourcesTracked, isLight, t, incomeSources, undoSources, canUndoSources,
     redoSources, canRedoSources, maslekaSelectableItems, setShowMaslekaImportAllConfirm, language,
     setSourceStatsSource, sortedIncomeSources, inputs, pensionInterestRate, updateIncomeSource,
-    openMaslekaSyncForSource, findMatchedMaslekaItem, maslekaAppliedKey, maslekaDisplaySummary, assetEditor,
+    openMaslekaSyncForSource, findMatchedMaslekaItem, maslekaAppliedKey, maslekaDisplaySummary, assetEditor, pensionView,
 }) {
     const {
         editCurrentAssetSource, openCurrentAssetForm, currentAssetDraft, currentAssetPreview,
@@ -126,7 +126,9 @@ export function IncomeSourcesPanel({
                             source={source}
                             currentAge={inputs.currentAge}
                             defaultStartAge={retirementEndAge}
+                            inflationRate={inputs?.inflationModel === 'real' ? 0 : inputs?.inflationRate}
                             defaultReturnRate={pensionInterestRate}
+                            pensionView={pensionView}
                             onUpdate={updateIncomeSource}
                             onEditCalculated={editCurrentAssetSource}
                             onDelete={deleteIncomeSource}

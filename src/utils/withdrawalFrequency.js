@@ -1,3 +1,5 @@
+import { numberOr } from './numberOr';
+
 /**
  * Deterministic PRNG (Mulberry32) so Monte Carlo timing-risk results stay reproducible
  * and don't flicker when the user tweaks a fee or rate input.
@@ -25,8 +27,6 @@ function buildMonthlyExpenseSchedule(inputs, monthsInBridge, baseYear) {
     const currentAge = parseFloat(inputs?.currentAge) || 50;
     const retStartAge = parseFloat(inputs?.retirementStartAge) || 60;
     const baseMonthly = Math.max(0, parseFloat(inputs?.monthlyNetIncomeDesired) || 0);
-    const inflPct = Math.max(0, parseFloat(inputs?.inflationRate) || 0);
-    const nominalModel = inputs?.inflationModel !== 'real';
     const overrides = inputs?.yearlyIncomeOverrides && typeof inputs.yearlyIncomeOverrides === 'object'
         ? inputs.yearlyIncomeOverrides
         : {};
@@ -37,14 +37,8 @@ function buildMonthlyExpenseSchedule(inputs, monthsInBridge, baseYear) {
     for (let m = 0; m < monthsInBridge; m++) {
         const calYear = retStartYear + Math.floor(m / 12);
         const ov = parseFloat(overrides[calYear]);
-        if (hasOverrides && Number.isFinite(ov) && ov > 0) {
-            schedule[m] = ov;
-        } else {
-            const yearsFromNow = Math.max(0, (retStartAge - currentAge) + m / 12);
-            schedule[m] = nominalModel && inflPct > 0
-                ? baseMonthly * Math.pow(1 + inflPct / 100, yearsFromNow)
-                : baseMonthly;
-        }
+        // Withdrawals are fixed shekels, exactly as set (like the main projection): inflation never raises them
+        schedule[m] = hasOverrides && Number.isFinite(ov) && ov > 0 ? ov : baseMonthly;
     }
     return schedule;
 }
@@ -247,17 +241,18 @@ export function runWithdrawalFrequencyAnalysis(inputs, accountResults, options =
     const totalPrincipal = accountResults?._accumResult?.totalPrincipal ?? accountResults?.totalPrincipal ?? startBalance * 0.65;
     const initBasisRatio = startBalance > 0 ? Math.max(0, Math.min(1, totalPrincipal / startBalance)) : 1;
 
-    const annualReturnPct = parseFloat(
-        inputs?.enableBuckets ? (inputs?.bucketSurplusRate ?? inputs?.annualReturnRate) : inputs?.annualReturnRate
-    ) || 6;
-    const safeReturnPct = parseFloat(inputs?.bucketSafeRate) || 3;
+    const annualReturnPct = numberOr(
+        inputs?.enableBuckets ? (inputs?.bucketSurplusRate ?? inputs?.annualReturnRate) : inputs?.annualReturnRate,
+        6
+    );
+    const safeReturnPct = numberOr(inputs?.bucketSafeRate, 3);
     const waitingCashRatePct = Math.max(0, parseFloat(options.waitingCashRatePct) || 0);
     const feePerTrade = Math.max(0, parseFloat(options.feePerTrade) || 0);
     const feePct = Math.max(0, parseFloat(options.feePct) || 0);
     const volatilityPct = Math.max(0, Math.min(40, parseFloat(options.volatilityPct ?? 15) || 15));
     const numPaths = Math.max(50, Math.min(600, parseInt(options.numPaths, 10) || 300));
 
-    const taxDecimal = Math.max(0, Math.min(0.5, (parseFloat(inputs?.taxRate) || 25) / 100));
+    const taxDecimal = Math.max(0, Math.min(0.5, numberOr(inputs?.taxRate, 25) / 100));
     const feePctDecimal = feePct / 100;
     const detMonthlyReturn = Math.pow(1 + annualReturnPct / 100, 1 / 12) - 1;
     const safeMonthlyReturn = Math.pow(1 + safeReturnPct / 100, 1 / 12) - 1;

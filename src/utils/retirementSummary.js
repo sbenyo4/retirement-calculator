@@ -10,6 +10,24 @@ import { MONTE_CARLO_ITERATIONS, prepareMonteCarloInputs, runMonteCarloPaths, su
 import { runHistoricalBacktest } from './historicalBacktest.js';
 
 /**
+ * The plan after a 30% market drop tomorrow. The loss comes off the accrued gain first: the money that was
+ * paid in is unchanged, so less of what is left is taxable.
+ */
+function applyTomorrowCrash(inputs) {
+    const savings = Math.max(0, parseFloat(inputs.currentSavings) || 0);
+    const exempt = Math.max(0, parseFloat(inputs.taxExemptSavings) || 0);
+    const gain = Math.min(savings, Math.max(0, parseFloat(inputs.initialRealGain) || 0));
+    const savingsAfter = Math.round(savings * 0.7);
+    return {
+        ...inputs,
+        currentSavings: savingsAfter,
+        taxExemptSavings: Math.round(exempt * 0.7),
+        initialRealGain: Math.max(0, gain - (savings - savingsAfter)),
+        scenarioEnabled: false,
+    };
+}
+
+/**
  * Sweeps every possible crash start year (from current year through bridge end year)
  * for each of the 4 historical crash presets and reports the TRUE worst-case year per crash.
  */
@@ -68,14 +86,7 @@ export function computeCrashResilienceSummary(inputs) {
 
     // 5th crash scenario: immediate -30% crash tomorrow morning (before retirement)
     {
-        const curSavings = Math.max(0, parseFloat(inputs.currentSavings) || 0);
-        const curExempt = Math.max(0, parseFloat(inputs.taxExemptSavings) || 0);
-        const tomorrowRes = calculateRetirementProjection({
-            ...inputs,
-            currentSavings: Math.round(curSavings * 0.7),
-            taxExemptSavings: Math.round(curExempt * 0.7),
-            scenarioEnabled: false,
-        });
+        const tomorrowRes = calculateRetirementProjection(applyTomorrowCrash(inputs));
         const endBalance = tomorrowRes?.balanceAtEnd ?? 0;
         const ranOut = !isPlanFunded(tomorrowRes);
         crashes.push({
@@ -300,7 +311,8 @@ export function computeOneMoreYearAnalysis(inputs, baselineResults, baseCrashSum
     const delayedEnd = delayedRes?.balanceAtEnd ?? 0;
     const endBalanceGain = delayedEnd - baseEnd;
     const endBalanceGainPct = baseEnd > 0 ? (endBalanceGain / baseEnd) * 100 : null;
-    const interestRate = parseFloat(inputs.pensionInterestRate) || 4;
+    const parsedInterestRate = parseFloat(inputs.pensionInterestRate);
+    const interestRate = Number.isFinite(parsedInterestRate) ? parsedInterestRate : 4;
     const totalYearsToEnd = Math.max(0, retEnd - (parseFloat(inputs.currentAge) || 0));
     const inflationPct = parseFloat(inputs.inflationRate) || 0;
     // Deflate nominal endBalanceGain to today's real shekels when in the nominal model so monthlyPerpetualGain is real
@@ -403,7 +415,11 @@ export function computeFireAndSafetyMetrics(inputs, results, budgetSummary = nul
     const effectiveMonthlySpending = budgetSummary?.hasData && budgetSummary.budgetAvg > 0
         ? budgetSummary.budgetAvg
         : (budgetSummary?.targetAvg > 0 ? budgetSummary.targetAvg : desiredMonthly);
-    const fireNumber = Math.round(effectiveMonthlySpending * 12 * 25);
+    // Savings are compared in today's shekels, so the budget is taken before its growth with inflation
+    const fireMonthlySpending = budgetSummary?.hasData && budgetSummary.today?.budgetAvg > 0
+        ? budgetSummary.today.budgetAvg
+        : effectiveMonthlySpending;
+    const fireNumber = Math.round(fireMonthlySpending * 12 * 25);
     const firePctToday = fireNumber > 0 ? Math.round((currentSavings / fireNumber) * 100) : 0;
     const firePctAtRetirement = fireNumber > 0 ? Math.round((realBalanceAtRetirement / fireNumber) * 100) : 0;
 
@@ -481,7 +497,7 @@ export function computeFireAndSafetyMetrics(inputs, results, budgetSummary = nul
         initialGrossMonthly: Math.round(initialGrossMonthly),
         runwayYearsAtZeroReal,
         bridgeYears: Math.round(bridgeYears * 10) / 10,
-        fireMonthlySpending: effectiveMonthlySpending,
+        fireMonthlySpending,
         fireNumber,
         firePctToday,
         firePctAtRetirement,
@@ -549,14 +565,7 @@ export function computeBucketHealthSummary(inputs, results, crashSummary = null)
     let worstCrashDeltaVsNoBuckets = 0;
     if (worstCrash) {
         if (worstCrash.isTomorrowCrash) {
-            const curSavings = Math.max(0, parseFloat(inputs.currentSavings) || 0);
-            const curExempt = Math.max(0, parseFloat(inputs.taxExemptSavings) || 0);
-            const zeroCrashRes = calculateRetirementProjection({
-                ...zeroBucketInputs,
-                currentSavings: Math.round(curSavings * 0.7),
-                taxExemptSavings: Math.round(curExempt * 0.7),
-                scenarioEnabled: false,
-            });
+            const zeroCrashRes = calculateRetirementProjection(applyTomorrowCrash(zeroBucketInputs));
             worstCrashDeltaVsNoBuckets = Math.round((worstCrash.endBalance ?? 0) - (zeroCrashRes?.balanceAtEnd ?? 0));
         } else {
             const preset = HISTORICAL_CRASH_PRESETS.find((p) => p.id === worstCrash.id);
@@ -911,9 +920,14 @@ export function budgetInflationRate(inputs) {
 export function summarizeBudgetData(budgetData, desiredMonthlyOrInputs = 0, baseYear = new Date().getFullYear(), baseMonth = new Date().getMonth() + 1, options = {}) {
     const rate = options?.inflationRate > 0 ? options.inflationRate : 0;
     const ratio = options?.targetRatio > 0 ? options.targetRatio : BUDGET_TARGET_RATIO;
-    const main = summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, rate, ratio);
+    // yearsAhead: the inputs describe the plan as it will start that many years from now
+    const yearsAhead = Math.max(0, Math.round(options?.yearsAhead) || 0);
+    const main = summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, rate, ratio, yearsAhead);
     main.inflationRate = rate;
-    main.today = rate > 0 ? summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, 0, ratio) : null;
+    // Prices of the day the plan starts (today, unless yearsAhead is set)
+    main.today = rate > 0
+        ? summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, 0, ratio, yearsAhead, Math.pow(1 + rate, yearsAhead))
+        : null;
     return main;
 }
 
@@ -960,7 +974,7 @@ export function budgetBreakEvenInflation(budgetData, inputs, baseYear = new Date
     return { firstYearRate, firstYear, totalRate };
 }
 
-function summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, inflationRate, targetRatio = BUDGET_TARGET_RATIO) {
+function summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseMonth, inflationRate, targetRatio = BUDGET_TARGET_RATIO, yearsAhead = 0, priceFactor = 1) {
     const isInputsObj = desiredMonthlyOrInputs && typeof desiredMonthlyOrInputs === 'object';
     const inputs = isInputsObj ? desiredMonthlyOrInputs : null;
     const baseTarget = isInputsObj
@@ -1004,12 +1018,13 @@ function summarizeBudgetCore(budgetData, desiredMonthlyOrInputs, baseYear, baseM
         const hasOverride = Number.isFinite(ovVal) && ovVal > 0 && Math.abs(ovVal - baseTarget) > 0.5;
         if (hasOverride) overrideYearsCount++;
         const targetAmount = Number.isFinite(ovVal) && ovVal > 0 ? ovVal : baseTarget;
-        const resolvedY = active.length > 0 ? resolveBudgetItemsForYear(items, yearAmounts, y, baseYear) : [];
-        const savedTotal = savedYearTotals ? parseFloat(savedYearTotals[y]) : NaN;
+        const budgetYear = y + yearsAhead;
+        const resolvedY = active.length > 0 ? resolveBudgetItemsForYear(items, yearAmounts, budgetYear, baseYear) : [];
+        const savedTotal = savedYearTotals ? parseFloat(savedYearTotals[budgetYear]) : NaN;
         // Expenses are entered in today's prices; with inflation on they grow to each year's prices
         const budgetAmount = (active.length > 0 && Number.isFinite(savedTotal)
             ? savedTotal
-            : sumResolvedMonthly(resolvedY).total) * Math.pow(1 + inflationRate, Math.max(0, y - baseYear));
+            : sumResolvedMonthly(resolvedY).total) * Math.pow(1 + inflationRate, Math.max(0, budgetYear - baseYear)) * priceFactor;
         const targetMonthly = Math.round(targetAmount);
         const budgetMonthly = Math.round(budgetAmount);
         monthsCount += months;

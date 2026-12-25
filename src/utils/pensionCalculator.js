@@ -8,8 +8,11 @@ import {
     DEFAULT_TAX_BRACKETS,
     DEFAULT_PENSION_EXEMPTION,
     DEFAULT_TAX_CREDIT_POINTS,
-    DEFAULT_EARLY_PENSION_NI
+    DEFAULT_EARLY_PENSION_NI,
+    getPensionExemptionForYear
 } from './fiscalDefaults.js';
+import { pensionRatePct } from './postPlanGrowth.js';
+import { stepSavingsMonth } from './savingsStep.js';
 
 // Re-export centralized defaults for backward compatibility
 // These are imported from fiscalDefaults.js - the single source of truth
@@ -25,6 +28,89 @@ const PENSION_TAX_BRACKETS = DEFAULT_TAX_BRACKETS;
 
 // Pension income exemption (Pshur - פטור מזכה) - January 2026
 const PENSION_EXEMPTION = DEFAULT_PENSION_EXEMPTION;
+
+/**
+ * Pension exemption at `age`: with `parameters.currentAge` known, the legislated rate of the year that age
+ * is reached; otherwise the entered rate.
+ */
+export function resolvePensionExemption(parameters, age, now = new Date()) {
+    const rules = parameters?.pensionExemption || PENSION_EXEMPTION;
+    const currentAge = parseFloat(parameters?.currentAge);
+    const targetAge = parseFloat(age);
+    if (!Number.isFinite(currentAge) || !Number.isFinite(targetAge)) return rules;
+    const months = now.getMonth() + Math.round(Math.max(0, targetAge - currentAge) * 12);
+    return getPensionExemptionForYear(rules, now.getFullYear() + Math.floor(months / 12));
+}
+
+/** The exemption that will apply when this plan reaches the official retirement age */
+export function pensionExemptionAtOfficialAge(inputs) {
+    return resolvePensionExemption(
+        { ...(inputs?.fiscalParameters || {}), currentAge: inputs?.currentAge },
+        parseFloat(inputs?.pensionOfficialRetirementAge) || 67
+    );
+}
+
+/**
+ * How pension amounts are shown:
+ *  - account view (default): the shekels that will be paid. A CPI-linked annuity rises with the CPI from
+ *    the day it starts.
+ *  - today view: the same money in today's purchasing power, so a CPI-linked annuity stays level.
+ * National Insurance and the tax brackets are always today's known values, in both views.
+ * The legacy real-terms model is already in today's money, so it has only the today view.
+ */
+export function getPensionView(inputs, purchasingPower = false) {
+    return {
+        currentAge: parseFloat(inputs?.currentAge),
+        inflationRate: parseFloat(inputs?.inflationRate) || 0,
+        today: Boolean(purchasingPower) || inputs?.inflationModel === 'real',
+    };
+}
+
+/** Money marked as already inside the savings must not be paid out a second time by its pension source. */
+export function isCountedPensionSource(source) {
+    return Boolean(source) && source.enabled !== false && !source.includedInSavings;
+}
+
+/** Amounts projected from a balance are in the shekels of their start age; typed amounts are in today's money. */
+export function isProjectedFromBalance(source) {
+    return Boolean(source?.derivedFromAsset) || (parseFloat(source?.currentAsset?.balance) || 0) > 0;
+}
+
+/** Converts a source's stored amount to what is shown at `age` in the given view */
+export function getPensionAmountFactor(source, age, view) {
+    const cpi = (view?.inflationRate || 0) / 100;
+    if (!view || cpi === 0 || !Number.isFinite(view.currentAge) || source?.type === 'nationalInsurance') return 1;
+    const yearsFromNow = Math.max(0, age - view.currentAge);
+    const startAge = parseFloat(source?.startAge);
+    const amountAge = isProjectedFromBalance(source) && Number.isFinite(startAge)
+        ? Math.max(view.currentAge, startAge)
+        : view.currentAge;
+    const yearsSinceAmount = age - amountAge;
+    return Math.pow(1 + cpi, view.today ? yearsSinceAmount - yearsFromNow : Math.max(0, yearsSinceAmount));
+}
+
+/** A lump sum in the given view: money projected to its payment age is deflated in the today view */
+function getLumpSumFactor(age, view, projected) {
+    const cpi = (view?.inflationRate || 0) / 100;
+    if (!view?.today || !projected || cpi === 0 || !Number.isFinite(view.currentAge)) return 1;
+    return Math.pow(1 + cpi, -Math.max(0, age - view.currentAge));
+}
+
+/** A source as listed on screen: its amounts at its start age, in the given view. Typed amounts stay as entered. */
+export function showSourceInView(source, view, startAge = parseFloat(source?.startAge)) {
+    if (!source || !isProjectedFromBalance(source)) return source;
+    const factor = getLumpSumFactor(startAge, view, true);
+    if (factor === 1 || !Number.isFinite(factor)) return source;
+    const scaled = { ...source };
+    for (const key of ['amount', 'projectedBalance', 'providentAnnuityAmount']) {
+        if (Number.isFinite(source[key])) scaled[key] = source[key] * factor;
+    }
+    if (source.deferredClaim) {
+        const deferredFactor = getLumpSumFactor(source.deferredClaim.startAge, view, true);
+        scaled.deferredClaim = { ...source.deferredClaim, amount: source.deferredClaim.amount * deferredFactor };
+    }
+    return scaled;
+}
 
 // Capital gains tax rates
 const CAPITAL_TAX_RATES = {
@@ -253,7 +339,8 @@ export function calculateEarlyPensionNIDeduction(qualifiedPensionMonthly, age, o
 export function getClampedForm161dCommutation(parameters) {
     const rawCommutation = Math.max(0, parseFloat(parameters?.form161d?.commutationAmount) || 0);
     if (rawCommutation <= 0) return 0;
-    const exemptionRules = parameters?.pensionExemption || PENSION_EXEMPTION;
+    const officialAge = parseFloat(parameters?.officialRetirementAge ?? parameters?.retirementAge) || 67;
+    const exemptionRules = resolvePensionExemption(parameters, officialAge);
     const totalBasket = (exemptionRules?.maxMonthly || PENSION_EXEMPTION.maxMonthly) * 180;
     const pastSev = Math.max(0, parseFloat(parameters?.form161d?.pastExemptSeverance) || 0);
     const maxAllowedCommutation = Math.max(0, totalBasket - pastSev * 1.35);
@@ -301,7 +388,7 @@ function getCommutationCoefficient(parameters, qualifiedSources = []) {
  */
 export function calculatePensionTax(qualifiedPension, otherTaxableIncome = 0, parameters = null, age = null, retirementAge = 67) {
     const brackets = parameters?.taxBrackets || PENSION_TAX_BRACKETS;
-    const exemptionRules = parameters?.pensionExemption || PENSION_EXEMPTION;
+    const exemptionRules = resolvePensionExemption(parameters, age);
 
     let exemptionAmount = 0;
     const isPensionAge = age !== null && age >= retirementAge;
@@ -314,7 +401,7 @@ export function calculatePensionTax(qualifiedPension, otherTaxableIncome = 0, pa
         const commutation = getClampedForm161dCommutation(parameters);
         const remainingBasket = Math.max(0, totalBasket - pastSev * 1.35 - commutation);
         const effectiveMaxMonthly = Math.min(exemptionRules.maxMonthly, remainingBasket / 180);
-        // Section 9A: monthly exempt ceiling (57.5% × qualifying pension ceiling) applies up to actual pension
+        // Section 9A: monthly exempt ceiling (exemption rate × qualifying pension ceiling) applies up to actual pension
         exemptionAmount = Math.min(qualifiedPension, effectiveMaxMonthly);
     }
 
@@ -396,7 +483,7 @@ export function calculateCapitalTax(capitalAmount, taxExemptAmount = 0) {
  * @param {number} annualReturnRate - Annual return rate on capital (percentage)
  * @returns {object} Years calculation details
  */
-export function calculateCapitalDuration(capital, monthlyDeficit, annualReturnRate = 4, capitalGainsTaxRate = 0, initialPrincipalRatio = 1) {
+export function calculateCapitalDuration(capital, monthlyDeficit, annualReturnRate = 4, capitalGainsTaxRate = 0, initialPrincipalRatio = 1, rateAtMonth = () => annualReturnRate) {
     if (monthlyDeficit <= 0) {
         // No deficit - capital lasts forever (or there's a surplus)
         return {
@@ -407,7 +494,6 @@ export function calculateCapitalDuration(capital, monthlyDeficit, annualReturnRa
         };
     }
 
-    const monthlyRate = Math.pow(1 + Math.max(-99.99, annualReturnRate) / 100, 1 / 12) - 1;
     const taxDecimal = Math.min(0.99, Math.max(0, (parseFloat(capitalGainsTaxRate) || 0) / 100));
     const safePrincipalRatio = Math.min(1, Math.max(0, Number.isFinite(initialPrincipalRatio) ? initialPrincipalRatio : 1));
     let remainingCapital = capital;
@@ -417,7 +503,7 @@ export function calculateCapitalDuration(capital, monthlyDeficit, annualReturnRa
 
     while (remainingCapital > 0 && months < maxMonths) {
         // Add interest (growth compounds pre-tax; principal stays fixed)
-        remainingCapital *= (1 + monthlyRate);
+        remainingCapital *= Math.pow(1 + Math.max(-99.99, rateAtMonth(months)) / 100, 1 / 12);
         // Gross up deficit for deferred capital gains tax on the profit portion
         let grossWithdrawal = monthlyDeficit;
         if (taxDecimal > 0 && remainingCapital > 0) {
@@ -490,6 +576,12 @@ export function isAnnuityPensionSource(source) {
     return source.type === 'pension' || source.type === 'managersInsurance';
 }
 
+/** Yearly return above inflation (%) */
+export function toRealRatePct(nominalPct, inflationPct) {
+    const inflation = parseFloat(inflationPct) || 0;
+    return inflation !== 0 ? ((1 + nominalPct / 100) / (1 + inflation / 100) - 1) * 100 : nominalPct;
+}
+
 /**
  * Updates an annuity source's start age (clamped to Israeli legal minimum age 60..75),
  * actuarially adjusting its conversion coefficient relative to its preserved base anchor
@@ -497,6 +589,7 @@ export function isAnnuityPensionSource(source) {
  * and re-projecting its balance and monthly gross annuity.
  */
 export function adjustPensionSourceStartAge(source, nextStartAge, {
+    inflationRate = 0,
     currentAge = null,
     defaultReturnRate = 4,
     officialAge = 67,
@@ -576,7 +669,9 @@ export function adjustPensionSourceStartAge(source, nextStartAge, {
     // Manual annuity source without currentAsset: scale amount by compounding + actuarial coefficient
     const baseAmount = parseFloat(source.baseAmount) || parseFloat(source.amount) || 0;
     const yearsShift = clampedAge - baseStartAge;
-    const ratePct = Number.isFinite(parseFloat(defaultReturnRate)) ? parseFloat(defaultReturnRate) : 4;
+    const nominalRatePct = Number.isFinite(parseFloat(defaultReturnRate)) ? parseFloat(defaultReturnRate) : 4;
+    // A typed amount is in today's money, so it shifts at the return above inflation
+    const ratePct = toRealRatePct(nominalRatePct, inflationRate);
     const fullShiftedAmount = clampedAge === baseStartAge
         ? Math.round(baseAmount)
         : Math.max(0, Math.round((baseAmount * Math.pow(1 + ratePct / 100, yearsShift)) / coeffRatio));
@@ -770,6 +865,7 @@ export function getIncomeSourcesWithProvidentAnnuities(incomeSources) {
                 deferredClaim: null,
                 deferredClaimExpanded: true,
                 earlyClaimFraction: 1,
+                derivedFromAsset: isProjectedFromBalance(source),
                 currentAsset: null,
                 derivedDeferredClaim: true,
             });
@@ -798,7 +894,8 @@ export function getIncomeSourcesWithProvidentAnnuities(incomeSources) {
  * @returns {object} Total income details at that age
  */
 export function calculateIncomeAtAge(incomeSources, age, parameters = null) {
-    const activeIncome = getIncomeSourcesWithProvidentAnnuities(incomeSources).filter(source => {
+    const view = parameters?.pensionView;
+    const activeAsEntered = getIncomeSourcesWithProvidentAnnuities(incomeSources).filter(source => {
         const startAge = parseFloat(source.startAge);
         const endAge = source.endAge === null || source.endAge === ''
             ? null
@@ -807,6 +904,9 @@ export function calculateIncomeAtAge(incomeSources, age, parameters = null) {
         const endOk = endAge === null || isNaN(endAge) || age < endAge;
         return startOk && endOk && source.enabled !== false;
     });
+    const activeIncome = view
+        ? activeAsEntered.map(source => ({ ...source, amount: source.amount * getPensionAmountFactor(source, age, view) }))
+        : activeAsEntered;
 
     const totalGross = activeIncome.reduce((sum, source) => sum + source.amount, 0);
 
@@ -816,12 +916,13 @@ export function calculateIncomeAtAge(incomeSources, age, parameters = null) {
         .filter(s => s.type !== 'work' && s.type !== 'nationalInsurance')
         .reduce((sum, source) => sum + source.amount, 0);
 
-    const workIncome = activeIncome
+    // Used only for the National Insurance income test, whose thresholds are today's: amounts as entered
+    const workIncome = activeAsEntered
         .filter(s => s.type === 'work')
         .reduce((sum, source) => sum + source.amount, 0);
 
     // Differentiate components for tax calculation
-    // 1. Qualified Pension: Eligible for Pshur (57.5%)
+    // 1. Qualified Pension: Eligible for Pshur
     const qualifiedSources = activeIncome.filter(s => s.type === 'pension' && s.isTaxable !== false);
     const qualifiedPension = qualifiedSources.reduce((sum, source) => sum + source.amount, 0);
 
@@ -841,7 +942,9 @@ export function calculateIncomeAtAge(incomeSources, age, parameters = null) {
         ? getClampedForm161dCommutation(parameters)
         : 0;
     const pensionAnnuityReduction = pensionCommutation > 0
-        ? Math.min(qualifiedPension, pensionCommutation / getCommutationCoefficient(parameters, qualifiedSources))
+        ? Math.min(qualifiedPension, (pensionCommutation / getCommutationCoefficient(parameters, qualifiedSources))
+            // The commuted slice would have been paid from the official age, CPI-linked like the rest
+            * getPensionAmountFactor({ derivedFromAsset: true, startAge: officialRetAge }, age, view))
         : 0;
     const effectiveQualifiedPension = Math.max(0, qualifiedPension - pensionAnnuityReduction);
     const effectiveTotalGross = Math.max(0, totalGross - pensionAnnuityReduction);
@@ -890,20 +993,22 @@ export function calculateIncomeAtAge(incomeSources, age, parameters = null) {
  * @param {number} capital - Capital at retirement
  * @param {number} monthlyExpenses - Monthly expenses/desired income
  * @param {number} capitalReturnRate - Annual return rate on capital
+ * @param {object} postPlan - The savings after the plan (simulatePostPlanSavings). Every screen passes it, so capital, target and
+ *   draw are the same everywhere. Without it they follow `capital`, `monthlyExpenses` and the return rate given here.
  * @returns {object} Summary by milestone ages
  */
 export function calculateRetirementIncomeSummary({
-    incomeSources = [],
+    incomeSources: allSources = [],
     retirementStartAge,
     retirementEndAge,
+    // End balance of the main projection. It already includes pension money paid before retirementEndAge.
     capital,
     monthlyExpenses,
     capitalReturnRate = 4,
+    postPlan = null,
+    // Optional: yearly rate (%) by age, when it changes after the plan ends (getPostPlanGrowth().rateAt)
+    rateAtAge = () => capitalReturnRate,
     parameters = null,
-    // true when `capital` comes from a main projection that included pension sources
-    // (includePensionInProjection): lump sums / 161d commutation up to retirementEndAge are then
-    // already inside it and must not be added again.
-    capitalIncludesProjectedLumpSums = false,
     // Optional: lump sums dated before the current age are treated as already received
     currentAge = null,
     // Optional: capital gains tax rate (%) applied to profit portion of deficit withdrawals
@@ -913,6 +1018,12 @@ export function calculateRetirementIncomeSummary({
     additionalYearlyIncome = null,
     lifeEvents = null
 }) {
+    const incomeSources = allSources.filter(isCountedPensionSource);
+    const view = parameters?.pensionView;
+    // Income targets and extra income are fixed account shekels, so the today view deflates them too
+    const yearlyAmountToView = (amount, yearsFromNow) => (view?.today
+        ? amount * Math.pow(1 + (view.inflationRate || 0) / 100, -Math.max(0, yearsFromNow))
+        : amount);
     // Find all unique milestone ages from income sources only
     // Collect start ages from all enabled income sources
     const milestoneAges = new Set();
@@ -933,8 +1044,9 @@ export function calculateRetirementIncomeSummary({
     // Always include the pension summary baseline and every source change from that point on.
     // A source that already started earlier still affects the baseline income at this age.
     milestoneAges.add(retirementEndAge);
-    const form161dCommutation = getClampedForm161dCommutation(parameters);
     const form161dAge = parseFloat(parameters?.officialRetirementAge ?? parameters?.retirementAge) || 67;
+    const form161dCommutation = getClampedForm161dCommutation(parameters)
+        * getLumpSumFactor(form161dAge, view, true);
     if (form161dCommutation > 0 && form161dAge >= retirementEndAge) {
         milestoneAges.add(form161dAge);
     }
@@ -967,16 +1079,13 @@ export function calculateRetirementIncomeSummary({
         if (source.isLumpSum && source.enabled !== false) {
             const sourceAge = parseFloat(source.startAge);
             const rawAmount = parseFloat(source.amount) || 0;
-            if (capitalIncludesProjectedLumpSums && !isNaN(sourceAge) && sourceAge <= retirementEndAge) return;
             if (isNaN(sourceAge) || rawAmount <= 0) return;
+            // Paid before the plan ends: already inside `capital`
+            if (sourceAge < retirementEndAge) return;
             const parsedCurrentAge = parseFloat(currentAge);
             if (Number.isFinite(parsedCurrentAge) && sourceAge < parsedCurrentAge) return;
-            // Pension capital is separate from the main portfolio. A lump sum received before
-            // retirementEndAge is not in `capital`, so carry it (with growth) to the summary baseline.
-            const age = Math.max(sourceAge, retirementEndAge);
-            const monthsToBaseline = Math.max(0, Math.round((age - sourceAge) * 12));
-            const monthlyGrowth = Math.pow(1 + Math.max(-99.99, capitalReturnRate) / 100, 1 / 12);
-            const amount = rawAmount * Math.pow(monthlyGrowth, monthsToBaseline);
+            const age = sourceAge;
+            const amount = rawAmount * getLumpSumFactor(sourceAge, view, isProjectedFromBalance(source));
             lumpSumsByAge[age] = (lumpSumsByAge[age] || 0) + amount;
             if (!lumpSumItemsByAge[age]) lumpSumItemsByAge[age] = [];
             lumpSumItemsByAge[age].push({
@@ -988,8 +1097,8 @@ export function calculateRetirementIncomeSummary({
             });
         }
     });
-    const commutationInCapital = capitalIncludesProjectedLumpSums && form161dAge <= retirementEndAge;
-    const commutationInCapitalSources = isCommutationCoveredByCapitalSources(parameters?.form161d, incomeSources);
+    const commutationInCapital = parameters?.form161d?.commutationSource === 'pension' && form161dAge < retirementEndAge;
+    const commutationInCapitalSources = isCommutationCoveredByCapitalSources(parameters?.form161d, allSources);
     if (form161dCommutation > 0 && !commutationInCapital && !commutationInCapitalSources) {
         const effective161dAge = Math.max(form161dAge, retirementEndAge);
         lumpSumsByAge[effective161dAge] = (lumpSumsByAge[effective161dAge] || 0) + form161dCommutation;
@@ -1110,46 +1219,43 @@ export function calculateRetirementIncomeSummary({
             niDetails
         };
 
-        const monthlyDeficit = monthlyExpenses - totalNetAtAge;
+        const planned = postPlan?.at(age);
+        const plannedInView = (amount) => postPlan.toView(amount, age, view?.today);
+        const targetAtAge = planned ? plannedInView(planned.spending) : monthlyExpenses;
+        const monthlyDeficit = planned
+            ? Math.round(targetAtAge - plannedInView(planned.additional) - totalNetAtAge)
+            : monthlyExpenses - totalNetAtAge;
 
         // Calculate years since last milestone (or from retirementStartAge)
         const yearsSincePrevious = age - previousAge;
 
         // Calculate income for the PREVIOUS period (from previousAge to this age)
         // During this period, income was at the level it was at previousAge, not at 'age'
-        if (yearsSincePrevious > 0) {
+        if (yearsSincePrevious > 0 && !planned) {
             // Income during the previous period (before this milestone's income kicks in)
             const previousMonthlyDeficit = monthlyExpenses - incomeAtPreviousAge.totalNet;
 
-            const monthlyRate = Math.pow(1 + Math.max(-99.99, capitalReturnRate) / 100, 1 / 12) - 1;
             const months = Math.round(yearsSincePrevious * 12);
 
             // Apply interest and deficit/surplus each month; clamp at 0 so debt doesn't eat future lump sums
             for (let m = 0; m < months; m++) {
-                const grown = accumulatedCapital * (1 + monthlyRate);
-                const sourcesShare = accumulatedCapital > 0 ? sourcesCapital / accumulatedCapital : 0;
-                if (previousMonthlyDeficit > 0) {
-                    let grossDraw = previousMonthlyDeficit;
-                    if (cgtDecimal > 0 && grown > 0) {
-                        const profitRatio = Math.max(0, Math.min(1, (grown - capitalPrincipal) / grown));
-                        const effTax = profitRatio * cgtDecimal;
-                        grossDraw = effTax < 1 ? previousMonthlyDeficit / (1 - effTax) : previousMonthlyDeficit;
-                    }
-                    const principalRatio = grown > 0 ? Math.min(1, capitalPrincipal / grown) : 0;
-                    const actualDraw = Math.min(grown, grossDraw);
-                    accumulatedCapital = Math.max(0, grown - grossDraw);
-                    capitalPrincipal = Math.max(0, capitalPrincipal - actualDraw * principalRatio);
-                } else {
-                    const monthlySurplus = Math.abs(previousMonthlyDeficit);
-                    accumulatedCapital = Math.max(0, grown + monthlySurplus);
-                    capitalPrincipal += monthlySurplus;
-                }
-                sourcesCapital = accumulatedCapital * sourcesShare;
+                const step = stepSavingsMonth({ balance: accumulatedCapital, basis: capitalPrincipal }, {
+                    factor: Math.pow(1 + Math.max(-99.99, rateAtAge(previousAge + m / 12)) / 100, 1 / 12),
+                    need: previousMonthlyDeficit,
+                    taxRate: cgtDecimal,
+                });
+                accumulatedCapital = step.balance;
+                capitalPrincipal = step.basis;
+                sourcesCapital *= step.keptShare;
             }
         }
 
         // Add any lump sum at this age (new cost basis)
-        if (lumpSumsByAge[age]) {
+        if (planned) {
+            accumulatedCapital = plannedInView(planned.balance);
+            cumulativeLumpSums = planned.items.map((item) => ({ ...item, amount: plannedInView(item.amount) }));
+            sourcesCapital = cumulativeLumpSums.reduce((sum, item) => sum + item.amount, 0);
+        } else if (lumpSumsByAge[age]) {
             accumulatedCapital += lumpSumsByAge[age];
             capitalPrincipal += lumpSumsByAge[age];
             sourcesCapital += lumpSumsByAge[age];
@@ -1184,7 +1290,11 @@ export function calculateRetirementIncomeSummary({
         const currentPrincipalRatio = accumulatedCapital > 0
             ? Math.min(1, Math.max(0, capitalPrincipal / accumulatedCapital))
             : 1;
-        const capitalDuration = calculateCapitalDuration(displayCapital, monthlyDeficit, capitalReturnRate, capitalGainsTaxRate, currentPrincipalRatio);
+        const savingsNet = !planned ? null : Math.max(0, monthlyDeficit)
+            * (planned.net + planned.unfunded > 0 ? planned.net / (planned.net + planned.unfunded) : 1);
+        const capitalDuration = planned
+            ? { yearsUntilDepletion: postPlan.depletedAtAge === null ? Infinity : Math.max(0, postPlan.depletedAtAge - age), monthlyDeficit }
+            : calculateCapitalDuration(displayCapital, monthlyDeficit, capitalReturnRate, capitalGainsTaxRate, currentPrincipalRatio, (month) => rateAtAge(age + month / 12));
 
         previousAge = age;
         incomeAtPreviousAge = currentMilestoneIncome;
@@ -1198,8 +1308,16 @@ export function calculateRetirementIncomeSummary({
             capitalBreakdown,
             monthlyDeficit: Math.max(0, monthlyDeficit),
             monthlySurplus: Math.max(0, -monthlyDeficit),
+            targetMonthly: Math.round(targetAtAge),
+            // What the savings pay each month from this age to complete the target, before and after tax
+            savingsDraw: savingsNet === null ? null : {
+                net: Math.round(savingsNet),
+                tax: Math.round(savingsNet * planned.taxPerNet),
+            },
             capitalDuration,
-            ageAtDepletion: capitalDuration.yearsUntilDepletion !== Infinity
+            ageAtDepletion: planned && postPlan.depletedAtAge !== null
+                ? Math.round(postPlan.depletedAtAge * 10) / 10
+                : capitalDuration.yearsUntilDepletion !== Infinity
                 ? Math.round((age + capitalDuration.yearsUntilDepletion) * 10) / 10
                 : null
         };
@@ -1250,7 +1368,7 @@ export function calculateRetirementIncomeSummary({
         let cnt = 0;
         for (let a = sAge; a <= eAge; a++) {
             const calYr = Math.round(nowYearForOverlap + (a - parsedCurAgeForOverlap));
-            sum += additionalByCalYear[calYr] || 0;
+            sum += yearlyAmountToView(additionalByCalYear[calYr] || 0, calYr - nowYearForOverlap);
             cnt += 1;
         }
         return cnt > 0 ? Math.round(sum / cnt) : 0;
@@ -1293,7 +1411,7 @@ export function calculateRetirementIncomeSummary({
                 id: s.id,
                 name: s.name,
                 nameEn: s.nameEn || s.name,
-                grossMonthly: Math.round(parseFloat(s.amount) || 0),
+                grossMonthly: Math.round((parseFloat(s.amount) || 0) * getPensionAmountFactor(s, age, view)),
                 coefficient: parseFloat(s.pensionCoefficient) || parseFloat(s.currentAsset?.coefficient) || null,
                 startAge: parseFloat(s.startAge),
                 earlyFractionPct: s.deferredClaim?.amount > 0 ? Math.round((parseFloat(s.earlyClaimFraction) || 1) * 100) : null,
@@ -1309,11 +1427,13 @@ export function calculateRetirementIncomeSummary({
         if (Number.isFinite(parsedCurAgeForOverlap)) {
             for (let a = startAgeInt; a <= endAgeInt; a++) {
                 const calYr = Math.round(nowYearForOverlap + (a - parsedCurAgeForOverlap));
-                addSum += additionalByCalYear[calYr] || 0;
+                addSum += yearlyAmountToView(additionalByCalYear[calYr] || 0, calYr - nowYearForOverlap);
                 const ov = yearlyIncomeOverrides && typeof yearlyIncomeOverrides === 'object'
                     ? parseFloat(yearlyIncomeOverrides[calYr])
                     : NaN;
-                targetSum += Number.isFinite(ov) && ov > 0 ? ov : (monthlyExpenses || 0);
+                targetSum += Number.isFinite(ov) && ov > 0
+                    ? yearlyAmountToView(ov, calYr - nowYearForOverlap)
+                    : (monthlyExpenses || 0);
                 yrCount += 1;
             }
         }
@@ -1412,12 +1532,14 @@ export function createDefaultIncomeSources(inputs) {
 /**
  * Shared pension projection pipeline: projects enabled pension/provident/capital sources,
  * resolves Form 161d + National Insurance parameters, and splits annuity vs NI sources.
- * Used across main projection (`deflateReturns: true`), AgeHorizonModal, and EarlyPensionAnalysis.
+ * The main projection uses `deflateReturns: true` (today's money, which it then links to the CPI itself).
+ * Screens pass `view` (see getPensionView) to get amounts as they will be paid or in today's money.
  */
 export function buildPensionProjectionModel(inputs, {
     sources = null,
     deflateReturns = false,
     fallbackReturnRate = null,
+    view = null,
 } = {}) {
     const currentAge = parseFloat(inputs?.currentAge) || 30;
     const officialAge = parseFloat(inputs?.pensionOfficialRetirementAge) || 67;
@@ -1429,7 +1551,7 @@ export function buildPensionProjectionModel(inputs, {
     );
     const parsedFallback = fallbackReturnRate !== null && fallbackReturnRate !== undefined
         ? parseFloat(fallbackReturnRate)
-        : parseFloat(inputs?.pensionInterestRate ?? inputs?.annualReturnRate);
+        : pensionRatePct(inputs);
     const nominalPensionRate = Number.isFinite(parsedFallback) ? parsedFallback : 0;
     const effectiveFallbackRate = deflateReturns ? toRealRate(nominalPensionRate) : nominalPensionRate;
     const contribYears = resolveContributionYears(inputs?.contributionYears);
@@ -1439,10 +1561,12 @@ export function buildPensionProjectionModel(inputs, {
     const baseParams = inputs?.fiscalParameters
         ? { ...inputs.fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest, ...(form161d ? { form161d } : {}) }
         : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest, ...(form161d ? { form161d } : {}) };
+    baseParams.currentAge = currentAge;
+    if (view) baseParams.pensionView = view;
 
     const rawSources = Array.isArray(sources) ? sources : (Array.isArray(inputs?.pensionIncomeSources) ? inputs.pensionIncomeSources : []);
     const projected = rawSources
-        .filter(s => s && s.enabled !== false)
+        .filter(isCountedPensionSource)
         .map(s => {
             if (deflateReturns && s.currentAsset && inflationRate !== 0 && s.currentAsset.returnRate != null && s.currentAsset.returnRate !== '') {
                 const parsedRate = parseFloat(s.currentAsset.returnRate);
@@ -1477,15 +1601,11 @@ export function buildPensionProjectionModel(inputs, {
     };
 }
 
-function projectPensionSourcesForProjection(inputs) {
-    return buildPensionProjectionModel(inputs, { deflateReturns: true });
-}
-
-const hasPensionSourcesInProjection = (inputs) => Boolean(inputs?.includePensionInProjection) &&
+const hasPensionSources = (inputs) =>
     Array.isArray(inputs.pensionIncomeSources) && inputs.pensionIncomeSources.length > 0;
 
 /**
- * Lump sums that enter the main portfolio when pension sources are included in the projection:
+ * Lump sums paid by the pension sources (the main portfolio takes those paid before the plan ends):
  *  - capital sources (lump-sum entries, provident / study funds projected to their start age);
  *  - the Form 161d commutation when it is taken out of the pension fund itself
  *    ('pension' source — the annuity is reduced accordingly in calculateIncomeAtAge).
@@ -1495,8 +1615,8 @@ const hasPensionSourcesInProjection = (inputs) => Boolean(inputs?.includePension
  * @returns {Array<{id: string, age: number, amount: number, label: string}>}
  */
 export function buildProjectedPensionLumpSums(inputs) {
-    if (!hasPensionSourcesInProjection(inputs)) return [];
-    const { projected, baseParams, officialAge } = projectPensionSourcesForProjection(inputs);
+    if (!hasPensionSources(inputs)) return [];
+    const { projected, baseParams, officialAge } = buildPensionProjectionModel(inputs, { deflateReturns: true });
     const lumpSums = [];
 
     projected.forEach((s) => {
@@ -1522,16 +1642,16 @@ export function buildProjectedPensionLumpSums(inputs) {
 /**
  * Build both month-indexed and calendarYear-averaged net pension + National Insurance income maps
  * for integrating pension sources into the main decumulation projection.
- * Applies Fisher inflation deflation to currentAsset pension returns when inflationRate > 0,
+ * Amounts are those every pension screen shows (see getPensionView): account shekels in the nominal model.
  * fixes NI deferral bonus to claim startAge, and evaluates exact mid-year eligibility.
  */
 export function buildProjectedPensionSchedule(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement) {
-    if (!hasPensionSourcesInProjection(inputs)) {
+    if (!hasPensionSources(inputs)) {
         return { byMonth: [], byYear: {} };
     }
     const retirementStartAge = parseFloat(inputs.retirementStartAge) || 67;
     const contribYears = resolveContributionYears(inputs.contributionYears);
-    const { projected, baseParams, familyStatus } = projectPensionSourcesForProjection(inputs);
+    const { projected, baseParams, familyStatus } = buildPensionProjectionModel(inputs, { view: getPensionView(inputs) });
 
     const annuitySources = getIncomeSourcesWithProvidentAnnuities(projected);
     const nonNISources = annuitySources.filter(s => s.type !== 'nationalInsurance');
@@ -1702,7 +1822,7 @@ export function analyzeMaslekaFeeDrag(products, {
  * Models the statutory 180-month exempt capital basket split between:
  *   1. Past tax-exempt severance withdrawn (reduces basket by 1.35x)
  *   2. Tax-exempt lump-sum commutation (reduces basket 1:1)
- *   3. Remaining monthly pension exemption (up to 57.5% / maxMonthly cap)
+ *   3. Remaining monthly pension exemption (up to the maxMonthly cap)
  */
 export function calculateForm161dOptimization({
     monthlyGrossPension = 0,
@@ -1715,7 +1835,7 @@ export function calculateForm161dOptimization({
     yearsInRetirement = 23,
     parameters = {},
 } = {}) {
-    const exemption = parameters?.pensionExemption || PENSION_EXEMPTION;
+    const exemption = resolvePensionExemption(parameters, parseFloat(parameters?.officialRetirementAge) || 67);
     const maxMonthlyCap = Number(exemption.maxMonthly) || PENSION_EXEMPTION.maxMonthly;
     const totalBasket = Math.round(maxMonthlyCap * 180);
 

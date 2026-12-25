@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Sparkles } from 'lucide-react';
 import { deepEqual } from '../../hooks/useDeepCompare';
 import { GapAnalysis } from './GapAnalysis';
 import { impactColors } from './impactColors';
@@ -15,7 +15,6 @@ const fields = [
     ['monthlyNetIncomeDesired'], ['targetEndBalance'],
     ['annualReturnRate'], ['inflationRate'], ['inflationModel', 'מודל אינפלציה', 'Inflation model'],
     ['taxRate'], ['withdrawalStrategy'], ['withdrawalPercentage', 'אחוז משיכה', 'Withdrawal rate (%)'],
-    ['includePensionInProjection', 'הכללת פנסיה', 'Include pension'],
     ['contributionYears', 'שנות ביטוח לאומי', 'National Insurance years'],
     ['enableBuckets'], ['bucketSafeAmount', 'סכום בדלי הבטוח', 'Safe bucket amount'],
     ['bucketSafeRate', 'תשואת הדלי הבטוח (%)', 'Safe bucket return (%)'],
@@ -37,7 +36,6 @@ function value(plan, key) {
                 : plan.retirementEndAge - plan.retirementStartAge;
             return Number.isFinite(years) ? Number(years.toFixed(2)) : null;
         }
-        case 'contributionYears': return plan.includePensionInProjection ? plan.contributionYears : null;
         case 'inflationModel': return plan.inflationModel ?? 'nominal';
         case 'withdrawalPercentage': return plan.withdrawalStrategy === 'percentage' ? Number(plan[key] ?? 4) : null;
         case 'buckets': return Object.fromEntries(
@@ -109,7 +107,7 @@ function display(v, key, he, t) {
     return v;
 }
 
-export function ProfileDifferences({ columns, inputs, language, t, light }) {
+export function ProfileDifferences({ columns, inputs, language, t, light, onCompareJourneys }) {
     const [expanded, setExpanded] = useState(false);
     const panelId = useId();
     const colors = impactColors(light);
@@ -139,6 +137,12 @@ export function ProfileDifferences({ columns, inputs, language, t, light }) {
                     <span className={colors.saved}>({rows.length})</span>
                 </button>
                 {rows.length > 0 && <GapAnalysis plans={plans} inputs={inputs} he={he} t={t} colors={colors} from={from} to={to} setPair={setPair} light={light} />}
+                {onCompareJourneys && (
+                    <button type="button" onClick={onCompareJourneys} data-testid="compare-journeys-btn"
+                        className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 font-normal ${light ? 'hover:bg-slate-100 text-indigo-700' : 'hover:bg-white/5 text-indigo-200'}`}>
+                        <Sparkles size={14} />{he ? 'השוואת מסע' : 'Compare journeys'}
+                    </button>
+                )}
             </div>
             <div hidden={!expanded} id={panelId} className="pt-2">
             {rows.length === 0 ? <p>{he ? 'לא נמצאו הבדלים בשדות שנבדקו.' : 'No differences in the fields checked.'}</p> :

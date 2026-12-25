@@ -1257,6 +1257,7 @@ function MainApp({ onRetry }) {
                     selectedProfileIds={selectedProfileIds}
                     setSelectedProfileIds={setSelectedProfileIds}
                     profileResults={profileResults}
+                    profileContext={sharedInputs}
 
                     // Global Fiscal Settings
                     fiscalParameters={settings.fiscalParameters}

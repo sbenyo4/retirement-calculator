@@ -144,7 +144,8 @@ export function computeEndBalanceRange({ inputs, activeResults, mode }) {
             const offset = isBest ? spread * (1 - 2 * tPos) : spread * (2 * tPos - 1);
             rawMap[y] = Math.max(-30, Math.min(35, targetAvg + offset));
         });
-        const shaped = rebalanceRatesToTarget(years, rawMap, targetAvg, weights);
+        const shaped = rebalanceRatesToTarget(years, rawMap, targetAvg, weights,
+            { min: Math.min(-10, targetAvg - 10), max: Math.max(10, targetAvg + 10) });
         // weights are months per year; the compound match works per month of growth
         return matchCompoundReturn(years, shaped, targetAvg, weights.map(w => w / 12));
     };

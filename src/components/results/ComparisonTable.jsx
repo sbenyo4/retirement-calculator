@@ -10,7 +10,7 @@ export function ComparisonTable({
     selectedProfileIds, orderedSelections, setOrderedSelections, setSelectedProfileIds,
     setShowInterestSensitivity, setShowIncomeSensitivity, setShowAgeSensitivity, orderedColumns, isLight, t,
     aiResults, setShowSensitivityModal, setShowHeatmapModal, setShowInflationModal, setShowPensionModal,
-    setShowAgeHorizonModal, language, showInterestSensitivity, showIncomeSensitivity, showAgeSensitivity,
+    setShowAgeHorizonModal, onCompareJourneys, language, showInterestSensitivity, showIncomeSensitivity, showAgeSensitivity,
     profiles, inputs, sensitivityResults, fiscalParametersUpdatedAt, formatCurrency,
 }) {
     // Toggle function that maintains order AND syncs selectedProfileIds for profiles
@@ -254,7 +254,7 @@ export function ComparisonTable({
                 </div>
             </div>
 
-            <ProfileDifferences columns={orderedColumns} inputs={inputs} language={language} t={t} light={isLight} />
+            <ProfileDifferences columns={orderedColumns} inputs={inputs} language={language} t={t} light={isLight} onCompareJourneys={onCompareJourneys} />
             <table className={`w-full border-collapse ${language === 'he' ? 'text-right' : 'text-left'}`}>
                 <thead>
                     <tr>

@@ -1,6 +1,23 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useTheme } from '../../contexts/ThemeContext';
 import { ChevronDown } from 'lucide-react';
+
+const GAP = 4;
+const SCREEN_MARGIN = 8;
+
+/** Where the list goes: under the field, or above it when the options fit better there, as tall as the screen allows. */
+function placeList(field, listHeight) {
+    const below = window.innerHeight - field.bottom - GAP - SCREEN_MARGIN;
+    const above = field.top - GAP - SCREEN_MARGIN;
+    const upward = listHeight > below && above > below;
+    return {
+        left: field.left,
+        width: field.width,
+        maxHeight: Math.max(0, upward ? above : below),
+        ...(upward ? { bottom: window.innerHeight - field.top + GAP } : { top: field.bottom + GAP }),
+    };
+}
 
 export function CustomSelect({ value, onChange, options, className = "", disabled = false, placeholder }) {
     const { theme } = useTheme();
@@ -9,12 +26,14 @@ export function CustomSelect({ value, onChange, options, className = "", disable
     const [activeIndex, setActiveIndex] = useState(-1);
     const containerRef = useRef(null);
     const listRef = useRef(null);
+    const popupRef = useRef(null);
+    const [place, setPlace] = useState(null);
 
     // Close on click outside (only listen while dropdown is open)
     useEffect(() => {
         if (!isOpen) return;
         function handleClickOutside(event) {
-            if (containerRef.current && !containerRef.current.contains(event.target)) {
+            if (containerRef.current && !containerRef.current.contains(event.target) && !popupRef.current?.contains(event.target)) {
                 setIsOpen(false);
             }
         }
@@ -32,6 +51,32 @@ export function CustomSelect({ value, onChange, options, className = "", disable
             setActiveIndex(idx >= 0 ? idx : 0);
         }
     }, [isOpen, options, value]);
+
+    // The list is drawn over the whole page, so no panel can cover or cut it; it follows the field on scroll
+    useLayoutEffect(() => {
+        if (!isOpen) return undefined;
+        const update = () => {
+            if (!containerRef.current || !popupRef.current) return;
+            setPlace({
+                ...placeList(containerRef.current.getBoundingClientRect(), popupRef.current.scrollHeight + 2),
+                direction: getComputedStyle(containerRef.current).direction,
+            });
+        };
+        const onScroll = (event) => { if (!popupRef.current?.contains(event.target)) update(); };
+        update();
+        window.addEventListener('resize', update);
+        window.addEventListener('scroll', onScroll, true);
+        return () => {
+            window.removeEventListener('resize', update);
+            window.removeEventListener('scroll', onScroll, true);
+            setPlace(null);
+        };
+    }, [isOpen, options.length]);
+
+    const placed = place !== null;
+    useLayoutEffect(() => {
+        if (placed) listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
+    }, [placed]);
 
     const selectedOption = options.find(opt => opt.value === value);
 
@@ -82,10 +127,10 @@ export function CustomSelect({ value, onChange, options, className = "", disable
         }
     };
 
-    const renderOptionContent = (option) => (
+    const renderOptionContent = (option, textClass) => (
         <span className="flex min-w-0 items-center gap-2">
             {option?.icon && <span className="shrink-0">{option.icon}</span>}
-            <span className="truncate">{option ? option.label : (placeholder || "")}</span>
+            <span className={textClass}>{option ? option.label : (placeholder || "")}</span>
         </span>
     );
 
@@ -97,7 +142,6 @@ export function CustomSelect({ value, onChange, options, className = "", disable
 
     // Dropdown List styles
     // User requested "Thin frame around options"
-    // Using absolute positioning, z-50, and specific border
     const dropdownBg = isLight ? 'bg-white' : 'bg-slate-800';
     const dropdownBorder = isLight ? 'border border-slate-400' : 'border border-white/30';
     const hoverColor = isLight ? 'hover:bg-blue-50' : 'hover:bg-white/10';
@@ -125,17 +169,19 @@ export function CustomSelect({ value, onChange, options, className = "", disable
                     focus:outline-none focus:ring-2 focus:ring-blue-500
                 `}
             >
-                {renderOptionContent(selectedOption)}
+                {renderOptionContent(selectedOption, 'truncate')}
                 <ChevronDown size={14} className={`opacity-70 flex-shrink-0 ms-1 ${isLight ? 'text-gray-500' : 'text-gray-400'}`} />
             </button>
 
             {/* DROPDOWN LIST */}
-            {isOpen && (
+            {isOpen && createPortal(
                 <div
+                    ref={popupRef}
+                    style={place || { top: 0, left: 0, visibility: 'hidden' }}
                     onMouseDown={(event) => event.stopPropagation()}
                     onClick={(event) => event.stopPropagation()}
-                    className={`absolute top-full left-0 right-0 mt-1 z-50 rounded-lg shadow-xl overflow-hidden max-h-40 overflow-y-auto custom-scrollbar scrollbar-right
-                    ${dropdownBg} ${dropdownBorder} text-xs animate-in fade-in zoom-in-95 duration-100
+                    className={`fixed z-[1000000] rounded-lg shadow-xl overflow-x-hidden overflow-y-auto custom-scrollbar scrollbar-right
+                    ${dropdownBg} ${dropdownBorder} text-xs
                     [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-track]:bg-transparent
             ${isLight ? '[&::-webkit-scrollbar-thumb]:bg-gray-300 hover:[&::-webkit-scrollbar-thumb]:bg-gray-400' : '[&::-webkit-scrollbar-thumb]:bg-white/20 hover:[&::-webkit-scrollbar-thumb]:bg-white/30'}
                 `}>
@@ -156,13 +202,13 @@ export function CustomSelect({ value, onChange, options, className = "", disable
                                     ${option.value === value ? selectedItemBg : (idx === activeIndex ? (isLight ? 'bg-blue-50' : 'bg-white/10') : '')}
                                 `}
                     >
-                        {renderOptionContent(option)}
+                        {renderOptionContent(option, 'min-w-0 break-words')}
                     </div>
                 ))}
             </div>
+        </div>,
+        document.body
+    )}
         </div>
-    )
-}
-        </div >
     );
 }

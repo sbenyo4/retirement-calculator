@@ -8,13 +8,13 @@ const base = { ...DEFAULT_INPUTS, currentAge: 53, retirementStartAge: 54, retire
 const review = (changes, options) => reviewPlan({ ...base, ...changes }, { now, t: key => key, ...options });
 const codes = result => result.notes.map(note => note.id);
 
-it('distinguishes missing dates from old data and ignores default NI when pension inclusion is off', () => {
+it('distinguishes missing dates from old data and ignores default NI', () => {
     const ni = { type: 'nationalInsurance', amount: 2200 };
     expect(codes(review({ pensionIncomeSources: [ni] }))).toEqual([]);
     expect(review({}).missing).toHaveLength(3);
     expect(codes(review({ pensionIncomeSources: [{ amount: 2000, type: 'pension' }],
         pensionMaslekaSummary: { asOfDate: '2024-01-01' } }, { fiscalUpdatedAt: Date.UTC(2024, 0, 1) })))
-        .toEqual(['excluded', 'pension', 'fiscal']);
+        .toEqual(['pension', 'fiscal']);
 });
 
 it('checks active overlapping events and equal recurring income within the retirement period', () => {
@@ -24,7 +24,7 @@ it('checks active overlapping events and equal recurring income within the retir
         additionalYearlyIncome: [extra] }))).toEqual(['event-1', 'duplicate-1']);
     expect(codes(review({ lifeEvents: [event, { ...event, enabled: false }],
         additionalYearlyIncome: [{ ...extra, startYear: 2028 }, { ...extra, enabled: false }] }))).toEqual([]);
-    expect(codes(review({ includePensionInProjection: true, pensionIncomeSources: [{ startAge: 54, amount: 1500 }],
+    expect(codes(review({ pensionIncomeSources: [{ startAge: 54, amount: 1500 }],
         additionalYearlyIncome: [extra] }))).toEqual(['duplicate-0']);
 });
 

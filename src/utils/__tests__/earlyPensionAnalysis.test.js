@@ -164,7 +164,7 @@ describe('earlyPensionAnalysis', () => {
             {
                 ...SAMPLE_INPUTS,
                 monthlyNetIncomeDesired: 15_000,
-                yearlyIncomeOverrides: { [yearAt60]: 10_000 },
+                yearlyIncomeOverrides: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [yearAt60 + i, 10_000])),
             },
             { claimMode: 'target', purchasingPower: false }
         );
@@ -271,7 +271,7 @@ describe('earlyPensionAnalysis', () => {
         expect(summary63.earlyMilestones[1].income.totalGross).toBe(split60and63.amount + split60and63.deferredClaim.amount);
     });
 
-    it('ignores stale yearlyIncomeOverrides past retirementEndAge and indexes the last active year by inflation', () => {
+    it('ignores stale yearlyIncomeOverrides past retirementEndAge and keeps the target of the last plan year, fixed in shekels', () => {
         const nowYear = new Date().getFullYear();
         const age60Year = Math.round(nowYear + (60 - SAMPLE_INPUTS.currentAge));
         const age65Year = Math.round(nowYear + (65 - SAMPLE_INPUTS.currentAge));
@@ -292,8 +292,8 @@ describe('earlyPensionAnalysis', () => {
         const p60 = row60.yearlyPath.find((p) => p.age === 60);
         const p65 = row60.yearlyPath.find((p) => p.age === 65);
         expect(p60.livingExpenseMonthly).toBe(12_000);
-        // Age 65 should be 12,000 * 1.02^5 = ~13,249 (NOT the stale 30,000 override!)
-        expect(p65.livingExpenseMonthly).toBe(Math.round(12_000 * Math.pow(1.02, 5)));
+        // Not the stale 30,000 override, and not linked to the CPI
+        expect(p65.livingExpenseMonthly).toBe(12_000);
     });
 
     it('optimizes per-source split and start age for targetAt67 while guaranteeing net pension at 67 >= target', () => {

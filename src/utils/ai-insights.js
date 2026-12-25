@@ -44,7 +44,9 @@ import { calculateRetirementProjection } from './calculator';
 import { parseAiJsonObject } from './aiJson';
 import { withRetry } from './aiRetry';
 import { DEFAULT_TAX_BRACKETS } from './fiscalDefaults';
-import { calculateRetirementIncomeSummary } from './pensionCalculator';
+import { calculateRetirementIncomeSummary, getPensionView, pensionExemptionAtOfficialAge } from './pensionCalculator';
+import { getPostPlanGrowth, pensionRateStartAge } from './postPlanGrowth';
+import { simulatePostPlanSavings } from './postPlanSavings';
 import {
     computeBucketHealthSummary,
     computeCrashResilienceSummary,
@@ -113,24 +115,23 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
             const retStartAge = parseFloat(inputs?.retirementStartAge) || 60;
             const retEndAge = parseFloat(inputs?.retirementEndAge) || 65;
             const officialAge = parseFloat(inputs?.pensionOfficialRetirementAge) || 67;
-            const pensionInterestRate = parseFloat(inputs?.pensionInterestRate) || 4;
-            const capitalReturnRate = parseFloat(inputs?.pensionCapitalReturnRate ?? inputs?.pensionInterestRate ?? inputs?.annualReturnRate) || 4;
+            const growth = getPostPlanGrowth(inputs, results, { real: results?.valueView === 'today' });
             const summaryObj = calculateRetirementIncomeSummary({
-                capitalIncludesProjectedLumpSums: Boolean(inputs?.includePensionInProjection),
                 currentAge: parseFloat(inputs?.currentAge),
                 incomeSources: rawSources,
                 retirementStartAge: retStartAge,
                 retirementEndAge: retEndAge,
                 capital: Math.max(0, Number(results?.balanceAtEnd) || 0),
                 monthlyExpenses: parseFloat(inputs?.monthlyNetIncomeDesired) || 0,
-                capitalReturnRate,
-                capitalGainsTaxRate: parseFloat(inputs?.taxRate) || 0,
+                postPlan: simulatePostPlanSavings({ inputs, results }),
                 parameters: {
                     ...(inputs?.fiscalParameters || {}),
                     retirementAge: officialAge,
                     officialRetirementAge: officialAge,
                     familyStatus: inputs?.familyStatus || 'single',
                     form161d: inputs?.pensionForm161d || null,
+                    currentAge: parseFloat(inputs?.currentAge),
+                    pensionView: getPensionView(inputs, results?.valueView === 'today'),
                 },
             });
             const findMs = (age) => (summaryObj?.milestones || []).find((m) => Math.abs((m.age ?? -1) - age) < 0.05) || null;
@@ -143,13 +144,13 @@ export function computeAIReadinessContext(inputs, results, budgetData = null) {
                     netMonthly: Math.round(ms.income?.totalNet || 0),
                     grossMonthly: Math.round(ms.income?.totalGross || 0),
                     capital: cap,
-                    interestMonthly: Math.round((cap * (pensionInterestRate / 100)) / 12),
+                    interestMonthly: Math.round((cap * (growth.nominalRateAt(age) / 100)) / 12),
+                    ratePct: growth.nominalRateAt(age),
                 };
             };
             pensionFloor = {
                 atRetEnd: toStage(retEndAge),
                 atOfficial: toStage(officialAge),
-                pensionInterestRate,
             };
         }
     } catch (err) {
@@ -552,7 +553,7 @@ ${milestoneLines}
     - Tax Rate on Capital Gains: ${inputs.taxRate ?? 25}%
     - Target End Balance: ${inputs.targetEndBalance ? `${currency}${inputs.targetEndBalance}` : 'Not set (no legacy/inheritance goal)'}
     
-    Pension Income Sources (${inputs.includePensionInProjection ? 'INCLUDED directly in main projection cashflow from eligibility age' : 'tracked separately in Pension panel — NOT deducted from main portfolio withdrawals'}):${pensionRate !== null ? `\n    - Pension fund assumed return rate: ${pensionRate}%/yr` : ''}
+    Pension Income Sources (INCLUDED in the main projection from each source's start age; sources starting at or after the Retirement End Age fund later years only):${pensionRate !== null ? `\n    - Pension fund assumed return rate, and growth of the remaining savings from age ${pensionRateStartAge(inputs)}: ${pensionRate}%/yr (until that age the savings grow at the plan's own return)` : ''}
     ${pensionText}
     ${maslekaBlock}${pensionAiBlock}
 
@@ -580,7 +581,7 @@ ${milestoneLines}
             return `${range}: ${Math.round(b.rate * 100)}%`;
         }).join(' | ');
     })()}
-    - Pension income exemption (פטור מקצבה מזכה): ${Math.round((inputs.fiscalParameters?.pensionExemption?.rate ?? 0.575) * 100)}% of qualifying pension exempt, up to ${currency}${inputs.fiscalParameters?.pensionExemption?.maxMonthly ?? 5422}/mo (qualifying income cap: ${currency}${inputs.fiscalParameters?.pensionExemption?.maxQualifiedIncome ?? 9430}/mo)
+    - Pension income exemption (פטור מקצבה מזכה): ${Math.round(pensionExemptionAtOfficialAge(inputs).rate * 1000) / 10}% of qualifying pension exempt, up to ${currency}${pensionExemptionAtOfficialAge(inputs).maxMonthly}/mo (qualifying income cap: ${currency}${inputs.fiscalParameters?.pensionExemption?.maxQualifiedIncome ?? 9430}/mo)
     - Capital gains tax on savings withdrawals: ${inputs.taxRate ?? 25}% flat
 
     Simulation Results (Base Case):
@@ -639,8 +640,8 @@ ${milestoneLines}
         const pf = readinessContext.pensionFloor;
         if (pf?.atRetEnd || pf?.atOfficial) {
             const parts = [];
-            if (pf.atRetEnd) parts.push(`Age ${pf.atRetEnd.age}: ${currency}${pf.atRetEnd.netMonthly.toLocaleString()}/mo net (+${pf.pensionInterestRate}% capital: ${currency}${pf.atRetEnd.interestMonthly.toLocaleString()}/mo)`);
-            if (pf.atOfficial) parts.push(`Age ${pf.atOfficial.age}: ${currency}${pf.atOfficial.netMonthly.toLocaleString()}/mo net (+${pf.pensionInterestRate}% capital: ${currency}${pf.atOfficial.interestMonthly.toLocaleString()}/mo)`);
+            if (pf.atRetEnd) parts.push(`Age ${pf.atRetEnd.age}: ${currency}${pf.atRetEnd.netMonthly.toLocaleString()}/mo net (+${pf.atRetEnd.ratePct}% capital: ${currency}${pf.atRetEnd.interestMonthly.toLocaleString()}/mo)`);
+            if (pf.atOfficial) parts.push(`Age ${pf.atOfficial.age}: ${currency}${pf.atOfficial.netMonthly.toLocaleString()}/mo net (+${pf.atOfficial.ratePct}% capital: ${currency}${pf.atOfficial.interestMonthly.toLocaleString()}/mo)`);
             lines.push(`- Net Pension Milestones: ${parts.join(' | ')}`);
         }
         const bh = readinessContext.bucketHealth;
@@ -1337,8 +1338,9 @@ export const generatePensionInsightPrompt = (incomeSources, summary, inputs, lan
         return `${range}: ${Math.round(b.rate * 100)}%`;
     }).join(' | ');
 
-    const pensionExemptionRate = Math.round((inputs.fiscalParameters?.pensionExemption?.rate ?? 0.575) * 100);
-    const pensionExemptionMax = inputs.fiscalParameters?.pensionExemption?.maxMonthly ?? 5422;
+    const pensionExemption = pensionExemptionAtOfficialAge(inputs);
+    const pensionExemptionRate = Math.round(pensionExemption.rate * 1000) / 10;
+    const pensionExemptionMax = pensionExemption.maxMonthly;
 
     // Pension interest rate and Masleka for pension prompt
     const pensionReturnRate = inputs.pensionInterestRate !== undefined ? parseFloat(inputs.pensionInterestRate) : null;

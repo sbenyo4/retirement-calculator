@@ -80,46 +80,17 @@ export function calculateDecumulation({
             }
         }
     });
-    // Optionally compute month-level net pension + NI schedule (and year-averaged map for pre-pass)
-    let pensionByMonth = null;
+    // Month-level net pension + NI schedule (and year-averaged map for pre-pass)
     const prePassAdditionalIncomeByYear = { ...additionalIncomeByYear };
-    if (inputs.includePensionInProjection) {
-        const schedule = buildProjectedPensionSchedule(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement);
-        pensionByMonth = schedule.byMonth;
-        // Pension amounts are in today's money and CPI-linked: in the nominal model they grow with the CPI
-        const isPensionSeries = Array.isArray(pensionByMonth) || ArrayBuffer.isView(pensionByMonth);
-        if (basisMonthlyIndex && isPensionSeries) {
-            const indexed = new Float64Array(pensionByMonth.length);
-            const indexedYearSums = {};
-            const indexedYearCounts = {};
-            for (let m = 0; m < pensionByMonth.length; m++) {
-                const amt = pensionByMonth[m];
-                const val = amt ? amt * Math.pow(1 + basisMonthlyIndex, startMonthIndex + m) : amt;
-                indexed[m] = val;
-                if (m >= 1 && val > 0) {
-                    const y = startYear + Math.floor((startMonth - 1 + startMonthIndex + m) / 12);
-                    indexedYearSums[y] = (indexedYearSums[y] || 0) + val;
-                    indexedYearCounts[y] = (indexedYearCounts[y] || 0) + 1;
-                }
-            }
-            pensionByMonth = indexed;
-            Object.entries(indexedYearSums).forEach(([yr, sum]) => {
-                const y = parseInt(yr, 10);
-                const avg = Math.round(sum / (indexedYearCounts[yr] || 1));
-                if (y > 0 && avg > 0) {
-                    prePassAdditionalIncomeByYear[y] = (prePassAdditionalIncomeByYear[y] || 0) + avg;
-                }
-            });
-        } else {
-            Object.entries(schedule.byYear).forEach(([yr, amt]) => {
-                const y = parseInt(yr, 10);
-                if (y > 0 && amt > 0) {
-                    prePassAdditionalIncomeByYear[y] = (prePassAdditionalIncomeByYear[y] || 0) + amt;
-                }
-            });
+    const { byMonth: pensionByMonth, byYear: pensionByYear } =
+        buildProjectedPensionSchedule(inputs, startYear, startMonth, startMonthIndex, monthsInRetirement);
+    Object.entries(pensionByYear).forEach(([yr, amt]) => {
+        const y = parseInt(yr, 10);
+        if (y > 0 && amt > 0) {
+            prePassAdditionalIncomeByYear[y] = (prePassAdditionalIncomeByYear[y] || 0) + amt;
         }
-    }
-    const hasAdditionalIncome = Object.keys(additionalIncomeByYear).length > 0 || (pensionByMonth !== null && pensionByMonth.length > 0);
+    });
+    const hasAdditionalIncome = Object.keys(additionalIncomeByYear).length > 0 || pensionByMonth.length > 0;
 
     let history = [];
     let currentMonth = startMonthIndex;
@@ -138,6 +109,7 @@ export function calculateDecumulation({
     let initialNetWithdrawal = 0;
     let accumulatedWithdrawals = 0;
     let totalNetWithdrawal = 0;
+    let totalPensionSpent = 0;
 
     // Strategies setup
     const fourPercentMonthly = (balanceAtRetirement * 0.04) / 12;
@@ -313,6 +285,7 @@ export function calculateDecumulation({
     let yearlyGrossWithdrawal = 0;
     let yearlyInterestEarned = 0;
     let yearlyNetWithdrawal = 0;
+    let yearlyPensionIncome = 0;
     let yearlyTaxPaid = 0;
     let recordedDepletion = false;
     let surplusMarketIndex = 1;
@@ -718,6 +691,14 @@ export function calculateDecumulation({
             // Income already spent on this month's exceptional expense is not available for regular spending
             netWithdrawal += expenseCoveredByIncome;
         }
+
+        // The part of the pension that pays for spending: what the portfolio would have had to supply without it.
+        // (In portfolio-defined strategies the pension comes on top of the draw, so all of it is spent.)
+        const monthPension = pensionByMonth[i] || 0;
+        totalPensionSpent += isPortfolioDefinedStrategy
+            ? monthPension
+            : Math.max(0, netWithdrawal + monthPension) - Math.max(0, netWithdrawal);
+        yearlyPensionIncome += monthPension;
 
         if (netWithdrawal < 0) {
             const surplusIncome = Math.abs(netWithdrawal);
@@ -1130,12 +1111,15 @@ export function calculateDecumulation({
                 calendarYear: calYear,
                 age: retirementStartAge + (i / 12),
                 balance: Math.max(0, retirementBalance),
+                // CPI-indexed cost basis: what is above it is the gain taxed on withdrawal
+                taxBasis: enableBuckets ? safePrincipal + surplusPrincipal : currentPrincipal,
                 safeBucket: enableBuckets ? Math.max(0, safeBalance) : 0,
                 surplusBucket: enableBuckets ? Math.max(0, surplusBalance) : 0,
                 safeWithdrawal: enableBuckets ? yearlySafeWithdrawal : 0,
                 surplusWithdrawal: enableBuckets ? yearlySurplusWithdrawal : 0,
                 yearlyGrossWithdrawal,
                 yearlyNetWithdrawal,
+                yearlyPensionIncome,
                 yearlyTaxPaid,
                 interestEarned: yearlyInterestEarned,
                 safeRefill: enableBuckets ? yearSafeRefill : 0,
@@ -1153,6 +1137,7 @@ export function calculateDecumulation({
             yearlySurplusWithdrawal = 0;
             yearlyGrossWithdrawal = 0;
             yearlyNetWithdrawal = 0;
+            yearlyPensionIncome = 0;
             yearlyTaxPaid = 0;
             yearlyInterestEarned = 0;
         }
@@ -1183,6 +1168,7 @@ export function calculateDecumulation({
         initialNetWithdrawal,
         accumulatedWithdrawals, // Total gross
         totalNetWithdrawal, // Total net
+        totalPensionSpent,
         requiredCapitalPV: finalRequiredCapitalPV, // The Magic Number (Required Capital At Retirement)
         safeBucketAutoRequired,
         initialSafeBalance,

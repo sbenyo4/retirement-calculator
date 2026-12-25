@@ -159,6 +159,13 @@ export function PensionBrackets({
                                         <span>{language === 'he' ? 'תקרת פטור חודשית:' : 'Monthly Cap:'}</span>
                                         <span className="font-bold">{formatCurrency(exMaxMonthly)}</span>
                                     </div>
+                                    {exRatePct < 67 && (
+                                        <p className="mt-2">
+                                            {language === 'he'
+                                                ? 'לפי החוק השיעור עולה ל-62.5% ב-2027 ול-67% מ-2028. החישוב משתמש בשיעור של השנה שבה הקצבה משולמת.'
+                                                : 'By law the rate rises to 62.5% in 2027 and 67% from 2028. Calculations use the rate of the year the pension is paid.'}
+                                        </p>
+                                    )}
                                 </div>
                             </div>
                         );

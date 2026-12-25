@@ -1,40 +1,46 @@
 import { useMemo } from 'react';
 import { Info, Scale } from 'lucide-react';
-import { calculateRetirementIncomeSummary } from '../../utils/pensionCalculator';
+import { calculateRetirementIncomeSummary, resolvePensionExemption } from '../../utils/pensionCalculator';
+import { simulatePostPlanSavings } from '../../utils/postPlanSavings';
 import { MilestoneSummary } from './MilestoneSummary';
 
 export function PensionMilestones({
-    pensionOfficialRetirementAge, fiscalParameters, pensionForm161d, inputs, retirementEndAge, incomeSources,
-    retirementStartAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, familyStatus,
-    pensionInterestRate, isLight, t, language, setPensionForm161d, formatCurrency, summary,
+    pensionOfficialRetirementAge, pensionParameters, pensionForm161d, inputs, retirementEndAge, incomeSources,
+    retirementStartAge, capitalAtRetirement, monthlyExpenses, planInputs, results, growth,
+    isLight, t, language, setPensionForm161d, formatCurrency, summary,
 }) {
     // Calculate Form 161d min/max endpoints (0% vs 100% commutation) when viewing Milestones tab
     const milestone161dRange = useMemo(() => {
         const officialAge = parseFloat(pensionOfficialRetirementAge) || 67;
-        const maxMonthlyCap = Number(fiscalParameters?.pensionExemption?.maxMonthly) || 5422;
+        const maxMonthlyCap = resolvePensionExemption(pensionParameters, officialAge).maxMonthly;
         const totalBasket = Math.round(maxMonthlyCap * 180);
         const pastSev = Math.max(0, parseFloat(pensionForm161d?.pastExemptSeverance) || 0);
         const basketAfterSev = Math.max(0, totalBasket - Math.round(pastSev * 1.35));
         const commSource = pensionForm161d?.commutationSource === 'pension' ? 'pension' : 'provident';
         // This range compares hypothetical commutation amounts, so start from capital WITHOUT the
         // actual commutation when the main projection already injected it ('pension' source).
-        const actualCommInCapital = inputs?.includePensionInProjection && commSource === 'pension' &&
-            officialAge <= (parseFloat(retirementEndAge) || 0)
+        const actualCommInCapital = commSource === 'pension' &&
+            officialAge < (parseFloat(retirementEndAge) || 0)
             ? Math.min(Math.max(0, parseFloat(pensionForm161d?.commutationAmount) || 0), basketAfterSev)
             : 0;
-        const makeSummary = (commAmt) => calculateRetirementIncomeSummary({
+        const summaryFor = (form161d) => calculateRetirementIncomeSummary({
             currentAge: parseFloat(inputs?.currentAge),
             incomeSources,
             retirementStartAge,
             retirementEndAge,
             capital: Math.max(0, capitalAtRetirement - actualCommInCapital),
             monthlyExpenses,
-            capitalReturnRate,
-            capitalGainsTaxRate: parseFloat(inputs?.taxRate) || 0,
-            parameters: fiscalParameters
-                ? { ...fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest: true, form161d: { pastExemptSeverance: pastSev, commutationAmount: commAmt, commutationSource: commSource } }
-                : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest: true, form161d: { pastExemptSeverance: pastSev, commutationAmount: commAmt, commutationSource: commSource } }
+            postPlan: simulatePostPlanSavings({
+                inputs: { ...planInputs, pensionForm161d: form161d },
+                results: { ...results, balanceAtEnd: Math.max(0, capitalAtRetirement - actualCommInCapital) },
+            }),
+            parameters: {
+                ...pensionParameters,
+                ignoreIncomeTest: true,
+                form161d,
+            }
         });
+        const makeSummary = (commutationAmount) => summaryFor({ pastExemptSeverance: pastSev, commutationAmount, commutationSource: commSource });
         const minCommSum = makeSummary(0);
         const maxCommSum = makeSummary(basketAfterSev);
         const byAge = new Map();
@@ -45,8 +51,8 @@ export function PensionMilestones({
             const a = minByAge.get(age);
             const b = maxByAge.get(age);
             if (!a || !b) return;
-            const intA = Math.round((a.accumulatedCapital || 0) * (pensionInterestRate / 100) / 12);
-            const intB = Math.round((b.accumulatedCapital || 0) * (pensionInterestRate / 100) / 12);
+            const intA = Math.round((a.accumulatedCapital || 0) * (growth.nominalRateAt(age) / 100) / 12);
+            const intB = Math.round((b.accumulatedCapital || 0) * (growth.nominalRateAt(age) / 100) / 12);
             const combA = (a.income?.totalNet || 0) + intA;
             const combB = (b.income?.totalNet || 0) + intB;
             byAge.set(age, {
@@ -74,7 +80,7 @@ export function PensionMilestones({
             maxCapitalNet: maxCapitalMs?.income?.totalNet || 0,
             maxCapitalAmount: maxCapitalMs?.accumulatedCapital || 0,
         };
-    }, [incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, pensionInterestRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, pensionForm161d?.pastExemptSeverance, pensionForm161d?.commutationSource, pensionForm161d?.commutationAmount, inputs?.includePensionInProjection, inputs?.currentAge, inputs?.taxRate]);
+    }, [incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, planInputs, results, growth, pensionOfficialRetirementAge, pensionParameters, pensionForm161d?.pastExemptSeverance, pensionForm161d?.commutationSource, pensionForm161d?.commutationAmount, inputs?.currentAge]);
 
     return (
         <div className="space-y-2.5">
@@ -250,11 +256,11 @@ export function PensionMilestones({
                                             <div className={`flex items-center justify-between gap-2 ${isLight ? 'text-sky-700' : 'text-sky-300'}`}>
                                                 <span>
                                                     {language === 'he'
-                                                        ? `הכנסה מתוכננת מהתיק (ממוצע גילאי ${em.age}–${em.overlapEndAge})`
-                                                        : `Planned portfolio draw (avg ages ${em.age}–${em.overlapEndAge})`}
+                                                        ? `משיכה מהתיק להשלמת היעד (ממוצע גילאי ${em.age}–${em.overlapEndAge})`
+                                                        : `Portfolio draw to reach the target (avg ages ${em.age}–${em.overlapEndAge})`}
                                                 </span>
                                                 <span className="font-semibold tabular-nums shrink-0">
-                                                    <bdi dir="ltr">+{formatCurrency(em.avgOverlapTargetMonthly)}/{language === 'he' ? 'ח׳' : 'mo'}</bdi>
+                                                    <bdi dir="ltr">+{formatCurrency(em.remainingFromPortfolio)}/{language === 'he' ? 'ח׳' : 'mo'}</bdi>
                                                 </span>
                                             </div>
                                             {em.avgAdditionalIncomeMonthly > 0 && (
@@ -276,7 +282,7 @@ export function PensionMilestones({
                                                         : 'Combined total (pension + portfolio)'}
                                                 </span>
                                                 <span className="tabular-nums shrink-0 text-cyan-400">
-                                                    <bdi dir="ltr">{formatCurrency((em.totalCombinedNetMonthly || 0) + em.avgOverlapTargetMonthly)}/{language === 'he' ? 'ח׳' : 'mo'}</bdi>
+                                                    <bdi dir="ltr">{formatCurrency((em.totalCombinedNetMonthly || 0) + em.remainingFromPortfolio)}/{language === 'he' ? 'ח׳' : 'mo'}</bdi>
                                                 </span>
                                             </div>
                                         </div>
@@ -318,7 +324,7 @@ export function PensionMilestones({
                         t={t}
                         language={language}
                         isLight={isLight}
-                        pensionInterestRate={pensionInterestRate}
+                        pensionInterestRate={growth.nominalRateAt(milestone.age)}
                     />
                 ))}
             </div>

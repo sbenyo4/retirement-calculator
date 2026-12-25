@@ -28,12 +28,12 @@ it.each([true, false])('keeps the details action accessible between icon and pop
 
 it('separates blocking errors from review notes and updates after corrections', () => {
     const inputs = Object.freeze({ ...DEFAULT_INPUTS, retirementStartAge: 20, taxExemptSavings: 1,
-        includePensionInProjection: true, variableRatesEnabled: true });
+        variableRatesEnabled: true });
     const { rerender } = render(<DataQuality {...props} inputs={inputs} />);
-    const icon = screen.getByRole('button', { name: /4 to review/ });
+    const icon = screen.getByRole('button', { name: /3 to review/ });
     expect(screen.queryByRole('tooltip')).toBeNull();
     fireEvent.focus(icon);
-    expect(screen.getByText('4 to review')).toBeInTheDocument();
+    expect(screen.getByText('3 to review')).toBeInTheDocument();
     expect(screen.getByText(translations.en.validationRetirementStartGreater)).toBeInTheDocument();
     expect(screen.getByText('Worth checking')).toBeInTheDocument();
     rerender(<DataQuality {...props} />);

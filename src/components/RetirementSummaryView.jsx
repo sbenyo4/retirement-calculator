@@ -50,7 +50,11 @@ import {
     calculateIncomeAtAge,
     calculateRetirementIncomeSummary,
     getIncomeSourcesWithProvidentAnnuities,
+    isCountedPensionSource,
+    getPensionView,
 } from '../utils/pensionCalculator';
+import { getPostPlanGrowth } from '../utils/postPlanGrowth';
+import { simulatePostPlanSavings } from '../utils/postPlanSavings';
 import {
     computeBucketHealthSummary,
     computeFireAndSafetyMetrics,
@@ -849,10 +853,9 @@ export default function RetirementSummaryView({
     );
 
     // Pension + 4% capital interest summary at BOTH milestones: retirementEndAge (65) and officialAge (67)
-    const pensionInterestRate = parseFloat(inputs?.pensionInterestRate) || 4;
     const pensionSummary = useMemo(() => {
         const rawSources = Array.isArray(inputs?.pensionIncomeSources) ? inputs.pensionIncomeSources : [];
-        const sources = getIncomeSourcesWithProvidentAnnuities(rawSources);
+        const sources = getIncomeSourcesWithProvidentAnnuities(rawSources.filter(isCountedPensionSource));
         const f161 = inputs?.pensionForm161d || null;
         const pensionParams = {
             ...(fiscalParameters || {}),
@@ -860,18 +863,23 @@ export default function RetirementSummaryView({
             officialRetirementAge: officialAge,
             familyStatus,
             form161d: f161,
+            currentAge: parseFloat(inputs?.currentAge),
+            pensionView: getPensionView(
+                { currentAge: inputs?.currentAge, inflationRate: inputs?.inflationRate, inflationModel: inputs?.inflationModel },
+                purchasingPowerView
+            ),
         };
-        const capitalReturnRate = parseFloat(inputs?.pensionCapitalReturnRate ?? inputs?.pensionInterestRate ?? inputs?.annualReturnRate) || 4;
+        // In today's money the capital grows only by the return above inflation
+        const growth = getPostPlanGrowth(inputs, results, { real: purchasingPowerView });
         const summaryObj = calculateRetirementIncomeSummary({
-            capitalIncludesProjectedLumpSums: Boolean(inputs?.includePensionInProjection),
             currentAge: parseFloat(inputs?.currentAge),
             incomeSources: rawSources,
             retirementStartAge: retStartAge,
             retirementEndAge: retEndAge,
             capital: Math.max(0, endBalance),
-            monthlyExpenses: desiredMonthly,
-            capitalReturnRate,
-            capitalGainsTaxRate: parseFloat(inputs?.taxRate) || 0,
+            // Expenses in the same money as the capital and the pension
+            monthlyExpenses: purchasingPowerView && results?.averageMonthlySpending > 0 ? results.averageMonthlySpending : desiredMonthly,
+            postPlan: simulatePostPlanSavings({ inputs: { ...inputs, fiscalParameters, familyStatus }, results }),
             parameters: pensionParams,
         });
         const findMilestone = (targetAge) =>
@@ -884,7 +892,8 @@ export default function RetirementSummaryView({
             const grossMonthly = Math.round(inc?.totalGross || 0);
             const taxMonthly = Math.round(inc?.tax || 0);
             const capital = Math.max(0, ms?.accumulatedCapital ?? endBalance);
-            const interestMonthly = Math.round((capital * (pensionInterestRate / 100)) / 12);
+            const ratePct = growth.nominalRateAt(age);
+            const interestMonthly = Math.round((capital * (ratePct / 100)) / 12);
             return {
                 age,
                 netMonthly,
@@ -892,6 +901,7 @@ export default function RetirementSummaryView({
                 taxMonthly,
                 capital,
                 interestMonthly,
+                ratePct,
                 totalWithInterest: netMonthly + interestMonthly,
             };
         };
@@ -905,7 +915,9 @@ export default function RetirementSummaryView({
             commutationAmount: f161?.enabled ? Math.round(f161.commutationAmount || 0) : 0,
             form161dEnabled: Boolean(f161?.enabled),
         };
-    }, [inputs?.pensionIncomeSources, inputs?.pensionForm161d, inputs?.pensionCapitalReturnRate, inputs?.pensionInterestRate, inputs?.annualReturnRate, inputs?.taxRate, retStartAge, retEndAge, officialAge, endBalance, desiredMonthly, fiscalParameters, familyStatus, pensionInterestRate, inputs?.includePensionInProjection, inputs?.currentAge]);
+    }, [inputs, results, retStartAge, retEndAge, officialAge, endBalance, desiredMonthly, fiscalParameters, familyStatus, purchasingPowerView]);
+
+    const stageRates = [...new Set([pensionSummary.atRetEnd?.ratePct, pensionSummary.atOfficial?.ratePct])].join('/');
 
     // Crash resilience summary (4 historical crashes) — computed in the worker
     const crashSummary = summaryAnalytics.crashSummary || EMPTY_CRASH_SUMMARY;
@@ -1430,8 +1442,8 @@ export default function RetirementSummaryView({
                     <div className={`text-[11px] mt-0.5 truncate ${isLight ? 'text-amber-700' : 'text-amber-300/90'}`}>
                         {pensionSummary.hasData
                             ? (isHe
-                                ? `+ ${pensionInterestRate}% מהון: ${fmt(pensionSummary.atOfficial.interestMonthly)}/ח׳`
-                                : `+ ${pensionInterestRate}% capital: ${fmt(pensionSummary.atOfficial.interestMonthly)}/mo`)
+                                ? `+ ${pensionSummary.atOfficial.ratePct}% מהון: ${fmt(pensionSummary.atOfficial.interestMonthly)}/ח׳`
+                                : `+ ${pensionSummary.atOfficial.ratePct}% capital: ${fmt(pensionSummary.atOfficial.interestMonthly)}/mo`)
                             : (isHe ? 'לא הוגדרו קצבאות' : 'No pension sources')}
                     </div>
                 </div>
@@ -1980,7 +1992,7 @@ export default function RetirementSummaryView({
                         <div className="flex items-center gap-2 min-w-0">
                             <Landmark size={16} className={`shrink-0 ${isLight ? 'text-indigo-600' : 'text-indigo-400'}`} />
                             <h3 className={`text-[15px] font-bold whitespace-nowrap truncate ${textPrimary}`}>
-                                {isHe ? `פנסיה + ${pensionInterestRate}% (${retEndAge} מול ${officialAge})` : `Pension + ${pensionInterestRate}% (${retEndAge} vs ${officialAge})`}
+                                {isHe ? `פנסיה + ${stageRates}% (${retEndAge} מול ${officialAge})` : `Pension + ${stageRates}% (${retEndAge} vs ${officialAge})`}
                             </h3>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0 print:hidden">
@@ -2013,12 +2025,12 @@ export default function RetirementSummaryView({
                                     </div>
                                     <div className={`w-full h-2.5 rounded-full overflow-hidden flex ${isLight ? 'bg-slate-100' : 'bg-white/10'}`}>
                                         <div className="h-full bg-indigo-500" style={{ width: `${penPct}%` }} title={isHe ? `קצבאות נטו: ${fmt(stage?.netMonthly)}` : `Net pension: ${fmt(stage?.netMonthly)}`} />
-                                        <div className="h-full bg-amber-400" style={{ width: `${intPct}%` }} title={isHe ? `${pensionInterestRate}% מהצבירה: ${fmt(stage?.interestMonthly)}` : `${pensionInterestRate}% capital: ${fmt(stage?.interestMonthly)}`} />
+                                        <div className="h-full bg-amber-400" style={{ width: `${intPct}%` }} title={isHe ? `${stage?.ratePct}% מהצבירה: ${fmt(stage?.interestMonthly)}` : `${stage?.ratePct}% capital: ${fmt(stage?.interestMonthly)}`} />
                                     </div>
                                     <div className="flex items-center justify-between text-[10px]">
                                         <span className={isLight ? 'text-amber-700' : 'text-amber-300/90'}>
                                             <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 me-1" />
-                                            {isHe ? `+ ${pensionInterestRate}% מהון: ` : `+ ${pensionInterestRate}% cap: `}
+                                            {isHe ? `+ ${stage?.ratePct}% מהון: ` : `+ ${stage?.ratePct}% cap: `}
                                             <strong>{fmt(stage?.interestMonthly || 0)}</strong>
                                         </span>
                                         <span className={textMuted}>

@@ -68,7 +68,8 @@ export const normalizeInputs = (data) => {
     }
     normalized.bucketSafeRefill = Boolean(normalized.bucketSafeRefill);
     normalized.bucketSafeRefillTaxable = normalized.bucketSafeRefillTaxable !== false;
-    normalized.includePensionInProjection = Boolean(normalized.includePensionInProjection);
+    // Removed switch, still present in saved profiles: pension is always counted from its start age
+    delete normalized.includePensionInProjection;
     normalized.initialRealGain = Math.max(0, Number(normalized.initialRealGain) || 0);
     normalized.initialRealGainFromHistory = data.initialRealGainFromHistory !== undefined && data.initialRealGainFromHistory !== null
         ? Boolean(data.initialRealGainFromHistory)
@@ -206,10 +207,12 @@ export const normalizeInputs = (data) => {
 // exclude them from change diffs so they never appear as profile edits.
 const HISTORY_DIFF_IGNORE_KEYS = new Set([
     'pensionInterestRate',
+    'pensionRateStartAge',
     'pensionMaslekaSummary',
     'pensionAIInsight',
     'pensionOfficialRetirementAge',
     'pensionManagerInsuranceAge',
+    'includePensionInProjection', // removed switch, kept in old saved profiles
 ]);
 
 /**

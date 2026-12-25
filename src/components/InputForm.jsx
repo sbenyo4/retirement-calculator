@@ -8,7 +8,8 @@ import { estimateInitialRealGainFromHistory } from '../utils/profileUtils';
 import { getAvailableProviders, getAvailableModels } from '../config/ai-models';
 import { ageIssues, MAX_AGE } from '../utils/ageValidation';
 import { calculateAgeFromDate, getProjectedYear as getProjectedYearUtil } from '../utils/dateUtils';
-import { generateBalancedVariableRates, computeAverageRate } from '../utils/variableRatesUtils';
+import { generateBalancedVariableRates } from '../utils/variableRatesUtils';
+import { planMonthsByYear, averageYearlyRate } from '../utils/planRates';
 import { SIMULATION_TYPES, WITHDRAWAL_STRATEGIES } from '../constants';
 import { Calculator, Sparkles, Split, Dices, Cpu, Server, Bot, Eye, Settings, X, Check, Calendar, TrendingUp, TrendingDown, Coins, BarChart3, Landmark, PiggyBank, Wallet, Activity, Layers, ShieldCheck, Gem, Target, ClipboardList, PlusCircle, Clock, SlidersHorizontal, Undo2, History } from 'lucide-react';
 import { CustomSelect } from './common/CustomSelect';
@@ -332,34 +333,24 @@ export default function InputForm({
         if (!inputs.variableRatesEnabled) return;
 
         const updates = {};
-
-        const accYears = [];
-        const accEnd = inputs.enableBuckets ? startYear : endYear;
-        for (let y = currentYear; y <= accEnd; y++) accYears.push(y);
+        const months = planMonthsByYear(inputs);
+        // New rates only when the average of the plan's own years is no longer near the new target
+        const redraw = (key, monthsByYear, newRate) => {
+            if (monthsByYear.size === 0 || Math.abs(averageYearlyRate(monthsByYear, inputs[key], newRate).rate - newRate) <= 0.25) return;
+            updates[key] = generateBalancedVariableRates([...monthsByYear.keys()], newRate, [...monthsByYear.values()]);
+        };
 
         if (annualChanged && inputs.variableRates && Object.keys(inputs.variableRates).length > 0) {
-            const newRate = parseFloat(inputs.annualReturnRate) || 0;
-            if (Math.abs(computeAverageRate(accYears, inputs.variableRates) - newRate) > 0.25) {
-                updates.variableRates = generateBalancedVariableRates(accYears, newRate);
-            }
+            redraw('variableRates', inputs.enableBuckets ? months.accumulation : months.whole, parseFloat(inputs.annualReturnRate) || 0);
         }
 
         if (inputs.enableBuckets) {
-            const bucketYears = [];
-            for (let y = startYear; y <= endYear; y++) bucketYears.push(y);
-
             if (safeChanged && inputs.safeVariableRates && Object.keys(inputs.safeVariableRates).length > 0) {
-                const newRate = parseFloat(inputs.bucketSafeRate) || 0;
-                if (Math.abs(computeAverageRate(bucketYears, inputs.safeVariableRates) - newRate) > 0.25) {
-                    updates.safeVariableRates = generateBalancedVariableRates(bucketYears, newRate);
-                }
+                redraw('safeVariableRates', months.retirement, parseFloat(inputs.bucketSafeRate) || 0);
             }
 
             if (surplusChanged && inputs.surplusVariableRates && Object.keys(inputs.surplusVariableRates).length > 0) {
-                const newRate = parseFloat(inputs.bucketSurplusRate) || 0;
-                if (Math.abs(computeAverageRate(bucketYears, inputs.surplusVariableRates) - newRate) > 0.25) {
-                    updates.surplusVariableRates = generateBalancedVariableRates(bucketYears, newRate);
-                }
+                redraw('surplusVariableRates', months.retirement, parseFloat(inputs.bucketSurplusRate) || 0);
             }
         }
 

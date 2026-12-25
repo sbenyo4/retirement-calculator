@@ -1,3 +1,13 @@
+/** The lowest and highest return a random year can get, in percent. */
+export const RANDOM_RATE_LIMIT = 10;
+
+/** Limits of a random year. Only an average that is itself at or past the limit needs a wider range. */
+export function randomRateLimits(targetAvg) {
+    return Math.abs(targetAvg) < RANDOM_RATE_LIMIT
+        ? { min: -RANDOM_RATE_LIMIT, max: RANDOM_RATE_LIMIT }
+        : { min: targetAvg - RANDOM_RATE_LIMIT, max: targetAvg + RANDOM_RATE_LIMIT };
+}
+
 /**
  * Shifts a map of annual rates so their time-weighted average equals `targetAvg`
  * exactly (to 0.00% display precision) while preserving the relative ordering/shape
@@ -7,9 +17,11 @@
  * @param {Object} ratesMap - Map of year -> numeric rate
  * @param {number} targetAvg - Exact target weighted average
  * @param {number[]|null} [weights] - Month weights per year (defaults to 12 each)
+ * @param {{min: number, max: number}|null} [limits] - No year is shifted past these. By default the limits of a
+ *   random year, or the highest and lowest given rate when those are already outside them
  * @returns {Object} Rebalanced map of year -> rate
  */
-export function rebalanceRatesToTarget(years, ratesMap, targetAvg, weights = null) {
+export function rebalanceRatesToTarget(years, ratesMap, targetAvg, weights = null, limits = null) {
     const count = years.length;
     if (count === 0) return { ...ratesMap };
 
@@ -28,14 +40,15 @@ export function rebalanceRatesToTarget(years, ratesMap, targetAvg, weights = nul
         return res;
     }
 
-    const minRate = Math.min(-10, targetAvg - 10);
-    const maxRate = Math.max(10, targetAvg + 10);
-    const clamp = (v) => Math.max(minRate, Math.min(maxRate, v));
-
     const vals = years.map((y) => {
         const parsed = parseFloat(ratesMap[y]);
         return isNaN(parsed) ? targetAvg : parsed;
     });
+
+    const { min, max } = limits || randomRateLimits(targetAvg);
+    const minRate = limits ? min : Math.min(min, ...vals);
+    const maxRate = limits ? max : Math.max(max, ...vals);
+    const clamp = (v) => Math.max(minRate, Math.min(maxRate, v));
 
     // Iteratively shift unclamped active years so weighted average equals targetAvg exactly
     for (let iter = 0; iter < 15; iter++) {
@@ -82,7 +95,7 @@ export function rebalanceRatesToTarget(years, ratesMap, targetAvg, weights = nul
 }
 
 /**
- * Generates random variable rates centered on targetAvg with exact month-weighted average.
+ * Generates random variable rates between -10% and +10% whose month-weighted average is exactly targetAvg.
  * @param {number[]} years - Array of year values
  * @param {number} targetAvg - Target weighted average rate
  * @param {number[]} [weights] - Month weights per year (defaults to 12 each)
@@ -95,16 +108,22 @@ export function generateRandomRates(years, targetAvg, weights = null) {
 
     if (count === 0 || totalMonths === 0) return {};
 
-    const minRate = Math.min(-10, targetAvg - 10);
-    const maxRate = Math.max(10, targetAvg + 10);
-    const minAllowed = Math.max(minRate, targetAvg - 10);
-    const maxAllowed = Math.min(maxRate, targetAvg + 10);
+    // One luck value (0 = worst, 1 = best) per year; the exponent moves the average between the two limits
+    // without pushing any year past them, so no year is cut to the limit itself.
+    const { min, max } = randomRateLimits(targetAvg);
+    const luck = years.map(() => Math.random());
+    const rateAt = (i, power) => min + (max - min) * Math.pow(luck[i], power);
+    let low = -12;
+    let high = 12;
+    for (let k = 0; k < 60; k++) {
+        const mid = (low + high) / 2;
+        const average = years.reduce((s, _, i) => s + rateAt(i, Math.exp(mid)) * ws[i], 0) / totalMonths;
+        if (average > targetAvg) low = mid;
+        else high = mid;
+    }
 
     const rawMap = {};
-    years.forEach((y) => {
-        const range = maxAllowed - minAllowed;
-        rawMap[y] = minAllowed + Math.random() * range;
-    });
+    years.forEach((y, i) => { rawMap[y] = rateAt(i, Math.exp(low)); });
 
     return rebalanceRatesToTarget(years, rawMap, targetAvg, ws);
 }
@@ -136,15 +155,4 @@ export function applyBalancedSort(years, ratesMap, targetAvg = null, weights = n
 export function generateBalancedVariableRates(years, targetAvg, weights = null) {
     const generated = generateRandomRates(years, targetAvg, weights);
     return applyBalancedSort(years, generated, targetAvg, weights);
-}
-
-/**
- * Computes the simple (unweighted) average of a rates map over given years.
- * Only counts years that have valid numeric data.
- */
-export function computeAverageRate(years, ratesMap) {
-    const presentYears = years.filter(y => ratesMap[y] !== undefined && !isNaN(parseFloat(ratesMap[y])));
-    if (presentYears.length === 0) return 0;
-    const sum = presentYears.reduce((acc, y) => acc + parseFloat(ratesMap[y]), 0);
-    return sum / presentYears.length;
 }

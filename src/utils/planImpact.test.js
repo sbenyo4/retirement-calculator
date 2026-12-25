@@ -36,7 +36,7 @@ it('includes a partial shared year even with a third plan that starts later', ()
 });
 
 it('reconciles each direction with actual profile projections including pensions and goal seek', () => {
-    const to = { ...from, retirementStartAge: 62, annualReturnRate: 4, includePensionInProjection: true,
+    const to = { ...from, retirementStartAge: 62, annualReturnRate: 4, pensionIncomeSources: [{ ...from.pensionIncomeSources[0], startAge: 65 }],
         monthlyNetIncomeDesired: 17000, targetEndBalance: 1500000 };
     const [a, b] = compareProjections([from, to]);
     const forward = explainGap(from, to);
@@ -49,7 +49,7 @@ it('reconciles each direction with actual profile projections including pensions
         expect(gap.steps.map(s => s.key)).toEqual(['ages', 'monthlyNetIncomeDesired', 'withdrawalStrategy', 'pension', 'annualReturnRate']);
     }
     expect(explainGap(from, from).steps).toEqual([]);
-    expect(explainGap(from, { ...from, includePensionInProjection: true }).total).toBeGreaterThan(0);
+    expect(explainGap(from, { ...from, pensionIncomeSources: [{ ...from.pensionIncomeSources[0], startAge: 65 }] }).total).toBeGreaterThan(0);
 });
 
 it('moves linked ages together, rejects invalid plans and preserves monthly target isolation', () => {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useLayoutEffect, useRef } from 'react';
 import {
     AlertTriangle,
     ArrowLeft,
@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 import { buildRetirementJourney } from '../utils/retirementJourney';
+import { planReturnText } from '../utils/postPlanGrowth';
+import { planAverageRates } from '../utils/planRates';
 import { ValueViewToggle } from './common/ValueViewToggle';
 
 function formatShortCurrency(amount, language, showPlus = false) {
@@ -36,6 +38,9 @@ function formatShortCurrency(amount, language, showPlus = false) {
     }
     return `${sign}${formatCurrency(rounded, language)}`;
 }
+
+/** An age or a number of years as entered: 53.7 stays 53.7, never rounded to another age */
+const fmtYears = (n) => String(Math.round((Number(n) || 0) * 10) / 10);
 
 function formatSignedCurrency(amount, language) {
     const n = Math.round(Number(amount) || 0);
@@ -106,6 +111,27 @@ function statusBadgeMeta(status, isHe, isLight) {
     };
 }
 
+const CHART_MIN_WIDTH = 960;
+
+/** Drawing width that fills the element; below the minimum the whole chart shrinks instead. */
+function useChartWidth() {
+    const ref = useRef(null);
+    const [width, setWidth] = useState(CHART_MIN_WIDTH);
+    useLayoutEffect(() => {
+        const el = ref.current;
+        if (!el) return undefined;
+        const measure = () => setWidth(Math.max(CHART_MIN_WIDTH, el.clientWidth));
+        measure();
+        if (typeof ResizeObserver === 'undefined') return undefined;
+        const observer = new ResizeObserver(measure);
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, []);
+    return [ref, width];
+}
+
+const fmtAverage = (rate) => `${Math.round(rate * 100) / 100}%`;
+
 /**
  * Full-width SVG Capital & Milestones Timeline across Accumulation -> Bridge -> Early Pension.
  * Supports mouse hover/click AND keyboard Left/Right arrow navigation.
@@ -123,7 +149,7 @@ function JourneyTimelineChart({
     isHe,
     language,
 }) {
-    const W = 960;
+    const [chartRef, W] = useChartWidth();
     const H = 300;
     const padL = 62;
     const padR = 20;
@@ -132,7 +158,7 @@ function JourneyTimelineChart({
     const plotW = W - padL - padR;
     const plotH = H - padTop - padBot;
 
-    const maxBal = Math.max(1, ...rows.map((r) => Math.max(r.endBalance || 0, r.startBalance || 0)));
+    const maxBal = Math.max(1, ...rows.map((r) => r.balanceAtAge || 0));
     const count = rows.length;
     const xOfIdx = (idx) => (count <= 1 ? padL + plotW / 2 : padL + (idx / (count - 1)) * plotW);
     const yOf = (val) => padTop + (1 - Math.max(0, val) / maxBal) * plotH;
@@ -184,8 +210,9 @@ function JourneyTimelineChart({
                     avgMonthlyIncome: avgMonthlyContrib,
                 };
             }
-            const totalNetFlow = Math.round(slice.reduce((s, r) => s + ((r.monthlyGap ?? 0) * 12), 0));
-            const avgMonthlyIncome = Math.round(slice.reduce((s, r) => s + (r.totalMonthlyIncome ?? 0), 0) / n);
+            const totalNetFlow = Math.round(slice.reduce((s, r) => s + ((r.monthlyGap ?? 0) * r.periodMonths), 0));
+            const avgMonthlyIncome = Math.round(slice.reduce((s, r) => s + (r.totalMonthlyIncome ?? 0) * r.periodMonths, 0)
+                / Math.max(1, slice.reduce((s, r) => s + r.periodMonths, 0)));
             return {
                 ...seg,
                 isAccum: false,
@@ -195,21 +222,33 @@ function JourneyTimelineChart({
         });
     }, [rows]);
 
-    const formatRateLabel = useCallback((segKey) => {
+    const postPlanGrowth = summary?.postPlanGrowth;
+    const planRates = useMemo(() => planAverageRates(inputs || {}), [inputs]);
+    // Without buckets one series of yearly rates covers the plan, so its average is written once across it
+    const planEndIdx = rows.findLastIndex((r) => r.phase === 'accumulation' || r.phase === 'bridge');
+    const planRateText = planRates.whole?.variable && planEndIdx >= 0
+        ? (isHe ? `תשואה משתנה · ממוצע ${fmtAverage(planRates.whole.rate)}` : `Variable return · average ${fmtAverage(planRates.whole.rate)}`)
+        : null;
+    const formatRateLabel = useCallback((segKey, fromAge, toAge) => {
         const fmtPct = (v) => {
             const n = parseFloat(v);
             if (!Number.isFinite(n)) return '0%';
             return `${Number.isInteger(n) ? n : Math.round(n * 10) / 10}%`;
         };
         const annual = parseFloat(inputs?.annualReturnRate) || 0;
-        const pensionRate = inputs?.pensionInterestRate !== undefined && inputs?.pensionInterestRate !== ''
-            ? (parseFloat(inputs.pensionInterestRate) || 0)
-            : annual;
         const safeRate = parseFloat(inputs?.bucketSafeRate);
         const surplusRate = parseFloat(inputs?.bucketSurplusRate ?? inputs?.annualReturnRate);
-
+        if (planRateText && (segKey === 'accumulation' || segKey === 'bridge')) return '';
         if (segKey === 'accumulation') {
+            const { accumulation } = planRates;
+            if (accumulation?.variable) return isHe ? `ממוצע ${fmtAverage(accumulation.rate)}` : `avg ${fmtAverage(accumulation.rate)}`;
             return fmtPct(annual);
+        }
+        if (segKey === 'bridge' && (planRates.safe?.variable || planRates.surplus?.variable)) {
+            const part = ({ rate, variable }) => (variable ? `${isHe ? 'ממוצע' : 'avg'} ${fmtAverage(rate)}` : fmtPct(rate));
+            return isHe
+                ? `משתנה · בטוח ${part(planRates.safe)} · עודף ${part(planRates.surplus)}`
+                : `Variable · Safe ${part(planRates.safe)} · Surplus ${part(planRates.surplus)}`;
         }
         if (segKey === 'bridge') {
             if (hasBuckets && Number.isFinite(safeRate) && Number.isFinite(surplusRate) && Math.abs(safeRate - surplusRate) > 0.01) {
@@ -219,23 +258,20 @@ function JourneyTimelineChart({
             }
             return fmtPct(annual);
         }
-        // Post-bridge pension segments (early_pension & official_pension)
-        const effSafe = hasBuckets && Number.isFinite(safeRate) ? Math.min(pensionRate, safeRate) : pensionRate;
-        if (hasBuckets && Math.abs(effSafe - pensionRate) > 0.01) {
-            return isHe
-                ? `בטוח ${fmtPct(effSafe)} · עודף ${fmtPct(pensionRate)}`
-                : `Safe ${fmtPct(effSafe)} · Surplus ${fmtPct(pensionRate)}`;
-        }
-        return fmtPct(pensionRate);
-    }, [inputs, hasBuckets, isHe]);
+        const { startAge, pensionRatePct } = postPlanGrowth;
+        if (fromAge >= startAge) return fmtPct(pensionRatePct);
+        const planText = planReturnText(inputs, isHe);
+        if (toAge < startAge) return planText;
+        return isHe ? `${planText} · מגיל ${startAge} ${fmtPct(pensionRatePct)}` : `${planText} · from ${startAge} ${fmtPct(pensionRatePct)}`;
+    }, [inputs, postPlanGrowth, hasBuckets, isHe, planRates, planRateText]);
 
     const linePath = rows
-        .map((r, i) => `${i === 0 ? 'M' : 'L'}${xOfIdx(i).toFixed(1)},${yOf(r.endBalance).toFixed(1)}`)
+        .map((r, i) => `${i === 0 ? 'M' : 'L'}${xOfIdx(i).toFixed(1)},${yOf(r.balanceAtAge).toFixed(1)}`)
         .join(' ');
     const areaPath = `${linePath} L${xOfIdx(count - 1).toFixed(1)},${(padTop + plotH).toFixed(1)} L${xOfIdx(0).toFixed(1)},${(padTop + plotH).toFixed(1)} Z`;
 
     const safeLinePath = hasBuckets
-        ? rows.map((r, i) => `${i === 0 ? 'M' : 'L'}${xOfIdx(i).toFixed(1)},${yOf(r.safeBucket || 0).toFixed(1)}`).join(' ')
+        ? rows.map((r, i) => ({ r, i })).filter(({ r }) => r.hasBuckets).map(({ r, i }, n) => `${n === 0 ? 'M' : 'L'}${xOfIdx(i).toFixed(1)},${yOf(r.safeBucketAtAge || 0).toFixed(1)}`).join(' ')
         : null;
 
     const markers = useMemo(() => {
@@ -246,7 +282,7 @@ function JourneyTimelineChart({
                 idx: retIdx,
                 color: isLight ? '#d97706' : '#fbbf24',
                 bg: isLight ? '#fffbeb' : 'rgba(120, 53, 15, 0.85)',
-                label: isHe ? `פרישה · ${rows[retIdx].ageInt}` : `Retire · ${rows[retIdx].ageInt}`,
+                label: isHe ? `פרישה · ${fmtYears(summary.retirementAge)}` : `Retire · ${fmtYears(summary.retirementAge)}`,
             });
         }
         const bridgeEndIdx = rows.findIndex((r) => r.milestones.some((m) => m.key === 'bridge_end'));
@@ -255,7 +291,7 @@ function JourneyTimelineChart({
                 idx: bridgeEndIdx,
                 color: isLight ? '#059669' : '#34d399',
                 bg: isLight ? '#ecfdf5' : 'rgba(6, 78, 59, 0.85)',
-                label: isHe ? `סיום גישור · ${rows[bridgeEndIdx].ageInt}` : `Bridge end · ${rows[bridgeEndIdx].ageInt}`,
+                label: isHe ? `סיום גישור · ${fmtYears(summary.endAge)}` : `Bridge end · ${fmtYears(summary.endAge)}`,
             });
         }
         const offIdx = rows.findIndex((r) => r.milestones.some((m) => m.key === 'official_age'));
@@ -268,7 +304,7 @@ function JourneyTimelineChart({
             });
         }
         return out;
-    }, [rows, isLight, isHe]);
+    }, [rows, summary.retirementAge, summary.endAge, isLight, isHe]);
 
     const selectedIdx = rows.findIndex((r) => r.year === selectedYear);
     const hoveredIdx = hoveredYear != null ? rows.findIndex((r) => r.year === hoveredYear) : -1;
@@ -294,6 +330,7 @@ function JourneyTimelineChart({
     return (
         <div className="relative select-none">
             <div
+                ref={chartRef}
                 tabIndex={0}
                 role="slider"
                 aria-label={isHe ? 'בחר שנה בציר הזמן' : 'Select year on timeline'}
@@ -307,7 +344,7 @@ function JourneyTimelineChart({
                 }}
                 className="cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 rounded-lg"
             >
-                <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[270px] sm:h-[300px] overflow-visible" dir="ltr">
+                <svg viewBox={`0 0 ${W} ${H}`} className="block w-full h-auto overflow-visible" dir="ltr">
                     <defs>
                         <linearGradient id="rcJourneyAreaGrad" x1="0" y1="0" x2="0" y2="1">
                             <stop offset="0%" stopColor={isLight ? '#2563eb' : '#60a5fa'} stopOpacity="0.28" />
@@ -353,7 +390,7 @@ function JourneyTimelineChart({
                         const x2 = seg.endIdx === count - 1 ? padL + plotW : (xOfIdx(seg.endIdx) + xOfIdx(seg.endIdx + 1)) / 2;
                         const width = Math.max(0, x2 - x1);
                         const cx = x1 + width / 2;
-                        const rateText = formatRateLabel(seg.key);
+                        const rateText = formatRateLabel(seg.key, rows[seg.startIdx].ageInt, rows[seg.endIdx].ageInt);
                         const showRate = width >= 44;
                         const rateY = H - 5;
                         const avgY = H - 20;
@@ -362,14 +399,15 @@ function JourneyTimelineChart({
                             return showRate ? (
                                 <text
                                     key={`seg_rate_${seg.key}_${seg.startIdx}`}
-                                    x={cx}
-                                    y={rateY}
                                     textAnchor="middle"
                                     fontSize="9.5"
                                     fontWeight="600"
                                     fill={isLight ? '#64748b' : '#94a3b8'}
                                 >
-                                    {rateText}
+                                    {planRates.accumulation?.variable && (
+                                        <tspan x={cx} y={avgY}>{isHe ? 'משתנה' : 'Variable'}</tspan>
+                                    )}
+                                    <tspan x={cx} y={rateY}>{rateText}</tspan>
                                 </text>
                             ) : null;
                         }
@@ -421,6 +459,20 @@ function JourneyTimelineChart({
                             </g>
                         );
                     })}
+
+                    {planRateText && (
+                        <text
+                            data-testid="journey-plan-rate"
+                            x={(padL + (planEndIdx === count - 1 ? padL + plotW : (xOfIdx(planEndIdx) + xOfIdx(planEndIdx + 1)) / 2)) / 2}
+                            y={H - 5}
+                            textAnchor="middle"
+                            fontSize="9.5"
+                            fontWeight="600"
+                            fill={isLight ? '#64748b' : '#94a3b8'}
+                        >
+                            {planRateText}
+                        </text>
+                    )}
 
                     {/* Horizontal grid & Y axis labels */}
                     {yTicks.map((f) => {
@@ -513,22 +565,13 @@ function JourneyTimelineChart({
                     {/* Accumulated balance callouts at Start (today), every milestone, and End of chart */}
                     {(() => {
                         const pointMap = new Map();
-                        const addPoint = (idx, color, exactBalance = null) => {
+                        const addPoint = (idx, color) => {
                             if (idx < 0 || idx >= count) return;
-                            if (!pointMap.has(idx)) pointMap.set(idx, { idx, color, exactBalance });
+                            if (!pointMap.has(idx)) pointMap.set(idx, { idx, color });
                         };
-                        addPoint(0, isLight ? '#2563eb' : '#60a5fa', summary?.startBalance ?? rows[0]?.startBalance);
-                        markers.forEach((m) => {
-                            const row = rows[m.idx];
-                            let exactBal = row?.endBalance;
-                            if (row?.milestones?.some((ms) => ms.key === 'ret_start') && summary?.balanceAtRetirement != null) {
-                                exactBal = summary.balanceAtRetirement;
-                            } else if (row?.milestones?.some((ms) => ms.key === 'bridge_end') && summary?.balanceAtBridgeEnd != null) {
-                                exactBal = summary.balanceAtBridgeEnd;
-                            }
-                            addPoint(m.idx, m.color, exactBal);
-                        });
-                        addPoint(count - 1, isLight ? '#2563eb' : '#60a5fa', rows[count - 1]?.endBalance);
+                        addPoint(0, isLight ? '#2563eb' : '#60a5fa');
+                        markers.forEach((m) => addPoint(m.idx, m.color));
+                        addPoint(count - 1, isLight ? '#2563eb' : '#60a5fa');
 
                         const sorted = Array.from(pointMap.values()).sort((a, b) => a.idx - b.idx);
                         const placedRects = [];
@@ -536,8 +579,8 @@ function JourneyTimelineChart({
                         return sorted.map((pt) => {
                             const row = rows[pt.idx];
                             const x = xOfIdx(pt.idx);
-                            const balVal = pt.exactBalance ?? row.endBalance;
-                            const y = yOf(row.endBalance);
+                            const balVal = row.balanceAtAge;
+                            const y = yOf(row.balanceAtAge);
                             const valText = formatShortCurrency(balVal, language);
                             const pillW = Math.max(48, valText.length * 6.0 + 12);
                             const pillH = 16;
@@ -625,7 +668,7 @@ function JourneyTimelineChart({
                                 {hasEvents && (
                                     <circle
                                         cx={x}
-                                        cy={yOf(r.endBalance)}
+                                        cy={yOf(r.balanceAtAge)}
                                         r={isSelected ? 5 : 3.5}
                                         fill={r.events.some((e) => e.isExpense) ? '#f43f5e' : '#10b981'}
                                         stroke={isLight ? '#ffffff' : '#0f172a'}
@@ -661,7 +704,7 @@ function JourneyTimelineChart({
                             />
                             <circle
                                 cx={xOfIdx(hoveredIdx)}
-                                cy={yOf(rows[hoveredIdx].endBalance)}
+                                cy={yOf(rows[hoveredIdx].balanceAtAge)}
                                 r="4"
                                 fill={isLight ? '#ffffff' : '#0f172a'}
                                 stroke={isLight ? '#64748b' : '#cbd5e1'}
@@ -683,14 +726,14 @@ function JourneyTimelineChart({
                             />
                             <circle
                                 cx={xOfIdx(selectedIdx)}
-                                cy={yOf(rows[selectedIdx].endBalance)}
+                                cy={yOf(rows[selectedIdx].balanceAtAge)}
                                 r="6.5"
                                 fill={isLight ? '#4f46e5' : '#818cf8'}
                                 opacity="0.22"
                             />
                             <circle
                                 cx={xOfIdx(selectedIdx)}
-                                cy={yOf(rows[selectedIdx].endBalance)}
+                                cy={yOf(rows[selectedIdx].balanceAtAge)}
                                 r="4.8"
                                 fill={isLight ? '#ffffff' : '#0f172a'}
                                 stroke={isLight ? '#4f46e5' : '#818cf8'}
@@ -712,7 +755,6 @@ function SelectedYearCard({
     row,
     rowIndex,
     totalRows,
-    hasBuckets,
     hasBudget,
     isLight,
     isHe,
@@ -741,10 +783,13 @@ function SelectedYearCard({
 
     const totalMonthlyIncome = row.totalMonthlyIncome ?? 0;
     const totalMonthlyExpense = row.monthlyExpense ?? row.targetMonthlyIncome ?? 0;
-    const totalYearlyIncome = totalMonthlyIncome * 12;
-    const totalYearlyExpense = totalMonthlyExpense * 12;
+    // The last plan year may be only a few months long: its totals cover those months, like its withdrawal
+    const months = row.periodMonths;
+    const perPeriod = months < 12 ? (isHe ? `ל-${months} חודשים` : `for ${months} mos`) : (isHe ? '/שנה' : '/yr');
+    const totalYearlyIncome = totalMonthlyIncome * months;
+    const totalYearlyExpense = totalMonthlyExpense * months;
     const monthlyGap = row.monthlyGap ?? (totalMonthlyIncome - totalMonthlyExpense);
-    const yearlyGap = monthlyGap * 12;
+    const yearlyGap = monthlyGap * months;
 
     const maxBar = Math.max(1, totalMonthlyIncome, totalMonthlyExpense);
     const incomeBarPct = Math.min(100, Math.round((totalMonthlyIncome / maxBar) * 100));
@@ -805,7 +850,7 @@ function SelectedYearCard({
         return items;
     }, [row, isHe]);
 
-    const safePct = hasBuckets && row.endBalance > 0
+    const safePct = row.hasBuckets && row.endBalance > 0
         ? Math.round(((row.safeBucket || 0) / row.endBalance) * 100)
         : 0;
 
@@ -964,7 +1009,7 @@ function SelectedYearCard({
                                 </div>
                                 <div className={`text-2xl font-extrabold mt-1 ${isLight ? 'text-emerald-700' : 'text-emerald-300'}`}>
                                     {fmt(totalYearlyIncome)}
-                                    <span className="text-xs font-normal opacity-80 ms-1">{isHe ? '/שנה' : '/yr'}</span>
+                                    <span className="text-xs font-normal opacity-80 ms-1">{perPeriod}</span>
                                 </div>
                                 <div className="mt-2 h-2 rounded-full bg-emerald-500/15 overflow-hidden">
                                     <div className="h-full rounded-full bg-emerald-500 transition-all duration-300" style={{ width: `${incomeBarPct}%` }} />
@@ -978,11 +1023,11 @@ function SelectedYearCard({
                                                     <span className={`truncate ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>{src.label}</span>
                                                 </span>
                                                 <span className="shrink-0 font-semibold whitespace-nowrap">
-                                                    <span className={textPrimary}>{fmt(src.monthly * 12)}</span>
+                                                    <span className={textPrimary}>{fmt(src.monthly * months)}</span>
                                                     <span className={`text-[10px] font-normal ms-1 ${textMuted}`}>
                                                         ({isHe ? `${fmt(src.monthly)}/חו׳` : `${fmt(src.monthly)}/mo`}
                                                         {src.grossMonthly > src.monthly
-                                                            ? (isHe ? ` · ברוטו ${fmt(src.grossMonthly * 12)}` : ` · gross ${fmt(src.grossMonthly * 12)}`)
+                                                            ? (isHe ? ` · ברוטו ${fmt(src.grossMonthly * months)}` : ` · gross ${fmt(src.grossMonthly * months)}`)
                                                             : ''})
                                                     </span>
                                                 </span>
@@ -1007,7 +1052,7 @@ function SelectedYearCard({
                                 </div>
                                 <div className={`text-2xl font-extrabold mt-1 ${textPrimary}`}>
                                     {fmt(totalYearlyExpense)}
-                                    <span className={`text-xs font-normal ms-1 ${textMuted}`}>{isHe ? '/שנה' : '/yr'}</span>
+                                    <span className={`text-xs font-normal ms-1 ${textMuted}`}>{perPeriod}</span>
                                 </div>
                                 <div className="mt-2 h-2 rounded-full bg-slate-400/20 overflow-hidden">
                                     <div
@@ -1045,7 +1090,7 @@ function SelectedYearCard({
                                 </div>
                                 <div className={`text-2xl font-extrabold mt-1 ${monthlyGap >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-300') : (isLight ? 'text-rose-600' : 'text-rose-400')}`}>
                                     {formatSignedCurrency(yearlyGap, language)}
-                                    <span className="text-xs font-normal opacity-80 ms-1">{isHe ? '/שנה' : '/yr'}</span>
+                                    <span className="text-xs font-normal opacity-80 ms-1">{perPeriod}</span>
                                 </div>
                                 <div className={`text-xs mt-1.5 ${textMuted}`}>
                                     {isHe
@@ -1113,6 +1158,11 @@ function SelectedYearCard({
                                         ? formatSignedCurrency(-row.yearlyGrossWithdrawal, language)
                                         : (row.injectedCommutation > 0 ? formatSignedCurrency(row.injectedCommutation, language) : '—')}
                             </div>
+                            {row.yearlySurplusAdded > 0.5 && (
+                                <div data-testid="journey-surplus-to-savings" className={`text-[10px] ${isLight ? 'text-emerald-700' : 'text-emerald-300'}`}>
+                                    {isHe ? `עודף הקצבה שנוסף לחיסכון: ${fmt(row.yearlySurplusAdded)}` : `Pension surplus added to savings: ${fmt(row.yearlySurplusAdded)}`}
+                                </div>
+                            )}
                             {row.yearlyGrossWithdrawal > 0 && row.yearlyNetWithdrawal > 0 && (
                                 <div className={`text-[10px] ${textMuted}`}>
                                     {isHe ? `נטו: ${fmt(row.yearlyNetWithdrawal)}` : `Net: ${fmt(row.yearlyNetWithdrawal)}`}
@@ -1132,7 +1182,7 @@ function SelectedYearCard({
                     </div>
 
                     {/* Buckets Breakdown if enabled */}
-                    {hasBuckets && row.phase !== 'accumulation' && row.endBalance > 0 && (
+                    {row.hasBuckets && row.phase !== 'accumulation' && row.endBalance > 0 && (
                         <div className="pt-1 space-y-1.5">
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                                 <span className={textMuted}>
@@ -1226,6 +1276,8 @@ export default function RetirementJourneyView({
     language = 'he',
     isLight = false,
     onBack,
+    backLabel = language === 'he' ? 'חזרה לסיכום' : 'Back to Summary',
+    keepValueViewToggle = false,
     onOpenAgeHorizon,
 }) {
     const isHe = language === 'he';
@@ -1309,16 +1361,16 @@ export default function RetirementJourneyView({
         add('today', rows[0], isHe ? `היום (${rows[0].ageInt})` : `Today (${rows[0].ageInt})`);
         const retRow = rows.find((r) => r.milestones.some((m) => m.key === 'ret_start'))
             || rows.find((r) => r.phase === 'bridge');
-        add('retire', retRow, isHe ? `פרישה (${retRow?.ageInt})` : `Retire (${retRow?.ageInt})`);
+        add('retire', retRow, isHe ? `פרישה (${fmtYears(journey.retStartAge)})` : `Retire (${fmtYears(journey.retStartAge)})`);
         const bridgeEndRow = rows.find((r) => r.milestones.some((m) => m.key === 'bridge_end'))
             || rows.find((r) => r.ageInt >= Math.round(journey.retEndAge))
             || [...rows].reverse().find((r) => r.phase === 'bridge');
-        add('bridgeEnd', bridgeEndRow, isHe ? `סיום גישור (${bridgeEndRow?.ageInt})` : `Bridge End (${bridgeEndRow?.ageInt})`);
+        add('bridgeEnd', bridgeEndRow, isHe ? `סיום גישור (${fmtYears(journey.retEndAge)})` : `Bridge End (${fmtYears(journey.retEndAge)})`);
         const officialRow = rows.find((r) => r.milestones.some((m) => m.key === 'official_age'))
             || rows.find((r) => r.ageInt >= Math.round(journey.officialAge));
         add('pension', officialRow, isHe ? `פנסיה (${officialRow?.ageInt})` : `Pension (${officialRow?.ageInt})`);
         return jumps;
-    }, [rows, journey.retEndAge, journey.officialAge, isHe]);
+    }, [rows, journey.retStartAge, journey.retEndAge, journey.officialAge, isHe]);
 
     const cardCls = isLight
         ? 'bg-white border border-slate-200/90 shadow-sm'
@@ -1341,7 +1393,7 @@ export default function RetirementJourneyView({
                 {onBack && (
                     <button type="button" onClick={onBack} className={btnCls}>
                         <BackIcon size={14} />
-                        <span>{isHe ? 'חזרה לסיכום' : 'Back to summary'}</span>
+                        <span>{backLabel}</span>
                     </button>
                 )}
             </div>
@@ -1368,7 +1420,7 @@ export default function RetirementJourneyView({
                             className={btnCls}
                         >
                             <BackIcon size={14} />
-                            <span>{isHe ? 'חזרה לסיכום' : 'Back to Summary'}</span>
+                            <span>{backLabel}</span>
                         </button>
                     )}
                     <div className="min-w-0">
@@ -1378,15 +1430,15 @@ export default function RetirementJourneyView({
                         </h2>
                         <div className={`text-[11px] tabular-nums ${textMuted}`}>
                             {isHe
-                                ? `גיל ${summary.startAge} ← פרישה בגיל ${Math.round(journey.retStartAge)} ← סיום גישור ${Math.round(journey.retEndAge)} ← תחילת פנסיה עד ${journey.journeyEndAge}`
-                                : `Age ${summary.startAge} → Retire ${Math.round(journey.retStartAge)} → Bridge end ${Math.round(journey.retEndAge)} → Early pension to ${journey.journeyEndAge}`}
+                                ? `גיל ${summary.startAge} ← פרישה בגיל ${fmtYears(journey.retStartAge)} ← סיום גישור ${fmtYears(journey.retEndAge)} ← תחילת פנסיה עד ${journey.journeyEndAge}`
+                                : `Age ${summary.startAge} → Retire ${fmtYears(journey.retStartAge)} → Bridge end ${fmtYears(journey.retEndAge)} → Early pension to ${journey.journeyEndAge}`}
                         </div>
                     </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                     {valueViewEnabled && (
-                        <ValueViewToggle inputs={inputs} language={language} isLight={isLight} variant="pill" />
+                        <ValueViewToggle inputs={inputs} language={language} isLight={isLight} variant="pill" keepPlace={keepValueViewToggle} />
                     )}
                     <button
                         type="button"
@@ -1421,25 +1473,25 @@ export default function RetirementJourneyView({
                         {formatShortCurrency(summary.startBalance, language)}
                     </div>
                     <div className={`text-[10px] ${textMuted}`}>
-                        {isHe ? `${journey.phases.accumulationCount} שנות צבירה` : `${journey.phases.accumulationCount} saving years`}
+                        {isHe ? `${fmtYears(summary.savingYears)} שנות צבירה` : `${fmtYears(summary.savingYears)} saving years`}
                     </div>
                 </div>
 
                 <div className={`${cardCls} rounded-xl px-3.5 py-2.5`}>
                     <div className={`text-[11px] font-medium ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
-                        {isHe ? `הון בפרישה (גיל ${Math.round(journey.retStartAge)})` : `At Retirement (Age ${Math.round(journey.retStartAge)})`}
+                        {isHe ? `הון בפרישה (גיל ${fmtYears(journey.retStartAge)})` : `At Retirement (Age ${fmtYears(journey.retStartAge)})`}
                     </div>
                     <div className={`text-lg font-bold tabular-nums mt-0.5 ${textPrimary}`}>
                         {formatShortCurrency(summary.balanceAtRetirement, language)}
                     </div>
                     <div className={`text-[10px] ${textMuted}`}>
-                        {isHe ? `${journey.phases.bridgeCount} שנות גישור/פרישה` : `${journey.phases.bridgeCount} bridge years`}
+                        {isHe ? `${fmtYears(journey.retEndAge - journey.retStartAge)} שנות גישור/פרישה` : `${fmtYears(journey.retEndAge - journey.retStartAge)} bridge years`}
                     </div>
                 </div>
 
                 <div className={`${cardCls} rounded-xl px-3.5 py-2.5`}>
                     <div className={`text-[11px] font-medium ${isLight ? 'text-blue-700' : 'text-blue-300'}`}>
-                        {isHe ? `יתרה בסיום גישור (גיל ${Math.round(journey.retEndAge)})` : `Bridge End (Age ${Math.round(journey.retEndAge)})`}
+                        {isHe ? `יתרה בסיום גישור (גיל ${fmtYears(journey.retEndAge)})` : `Bridge End (Age ${fmtYears(journey.retEndAge)})`}
                     </div>
                     <div className={`text-lg font-bold tabular-nums mt-0.5 ${textPrimary}`}>
                         {formatShortCurrency(summary.balanceAtBridgeEnd, language)}
@@ -1458,11 +1510,13 @@ export default function RetirementJourneyView({
                     <div className={`text-lg font-bold tabular-nums mt-0.5 ${textPrimary}`}>
                         {fmt(summary.officialMonthlyIncome)}
                     </div>
-                    <div className={`text-[10px] ${textMuted} truncate`}>
-                        {journey.hasPension
-                            ? (isHe
-                                ? 'קצבאות + ביטוח לאומי (ללא ריבית מהון)'
-                                : 'Pensions + NI (excl. portfolio interest)')
+                    <div className={`text-[10px] ${textMuted}`}>
+                        {journey.hasPension || summary.officialPortfolioDraw > 0
+                            ? (summary.officialPortfolioDraw > 0
+                                ? (isHe
+                                    ? `קצבאות ${fmt(summary.officialPensionOnly)} + השלמה מהחיסכון ${fmt(summary.officialPortfolioDraw)}`
+                                    : `Pensions ${fmt(summary.officialPensionOnly)} + from savings ${fmt(summary.officialPortfolioDraw)}`)
+                                : (isHe ? 'הקצבאות מכסות את היעד' : 'Pensions cover the target'))
                             : (isHe ? 'ללא מקורות פנסיה מוגדרים' : 'No pension sources configured')}
                     </div>
                 </div>
@@ -1529,7 +1583,6 @@ export default function RetirementJourneyView({
                 row={selectedRow}
                 rowIndex={Math.max(0, selectedIdx)}
                 totalRows={rows.length}
-                hasBuckets={journey.hasBuckets}
                 hasBudget={journey.hasBudget}
                 isLight={isLight}
                 isHe={isHe}
@@ -1583,6 +1636,9 @@ export default function RetirementJourneyView({
                                         >
                                             <td className={`px-3 py-2 font-semibold whitespace-nowrap ${textPrimary}`}>
                                                 {row.year} <span className={`font-normal ${textMuted}`}>({row.ageInt})</span>
+                                                {row.phase !== 'accumulation' && row.periodMonths < 12 && (
+                                                    <span className={`block text-[10px] font-normal ${textMuted}`}>{isHe ? `${row.periodMonths} חודשים` : `${row.periodMonths} months`}</span>
+                                                )}
                                             </td>
                                             <td className="px-3 py-2 whitespace-nowrap">
                                                 <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${isLight ? phaseMeta.pillLight : phaseMeta.pillDark}`}>
@@ -1601,6 +1657,10 @@ export default function RetirementJourneyView({
                                                     <span className={isLight ? 'text-amber-700 font-medium' : 'text-amber-300 font-medium'}>
                                                         {formatShortCurrency(-row.yearlyNetWithdrawal, language)}
                                                     </span>
+                                                ) : row.yearlySurplusAdded > 0.5 ? (
+                                                    <span className={isLight ? 'text-emerald-700 font-medium' : 'text-emerald-300 font-medium'} title={isHe ? 'עודף הקצבה שנוסף לחיסכון' : 'Pension surplus added to savings'}>
+                                                        {formatShortCurrency(row.yearlySurplusAdded, language, true)}
+                                                    </span>
                                                 ) : (
                                                     <span className={textMuted}>—</span>
                                                 )}
@@ -1610,7 +1670,7 @@ export default function RetirementJourneyView({
                                                     <span className={textMuted}>—</span>
                                                 ) : (
                                                     <span className={isLight ? 'text-emerald-700 font-semibold' : 'text-emerald-300 font-semibold'} title={`${fmt(displayMonthlyIncome)}/${isHe ? 'חו׳' : 'mo'}`}>
-                                                        {fmt((displayMonthlyIncome || 0) * 12)}
+                                                        {fmt((displayMonthlyIncome || 0) * row.periodMonths)}
                                                     </span>
                                                 )}
                                             </td>
@@ -1619,7 +1679,7 @@ export default function RetirementJourneyView({
                                                     <span className={textMuted}>—</span>
                                                 ) : (
                                                     <span title={`${fmt(row.monthlyExpense ?? row.targetMonthlyIncome ?? 0)}/${isHe ? 'חו׳' : 'mo'}`}>
-                                                        {fmt((row.monthlyExpense ?? row.targetMonthlyIncome ?? 0) * 12)}
+                                                        {fmt((row.monthlyExpense ?? row.targetMonthlyIncome ?? 0) * row.periodMonths)}
                                                     </span>
                                                 )}
                                             </td>
@@ -1628,7 +1688,7 @@ export default function RetirementJourneyView({
                                                     <span className={textMuted}>—</span>
                                                 ) : (
                                                     <span className={row.monthlyGap >= 0 ? (isLight ? 'text-emerald-700' : 'text-emerald-300') : (isLight ? 'text-rose-600' : 'text-rose-400')} title={`${formatSignedCurrency(row.monthlyGap, language)}/${isHe ? 'חו׳' : 'mo'}`}>
-                                                        {formatSignedCurrency((row.monthlyGap || 0) * 12, language)}
+                                                        {formatSignedCurrency((row.monthlyGap || 0) * row.periodMonths, language)}
                                                     </span>
                                                 )}
                                             </td>

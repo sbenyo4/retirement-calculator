@@ -270,6 +270,7 @@ describe('Global Pension Single Source of Truth — Round-Trip', () => {
         const pensionDoc = {
             sources: [{ id: 'p1', type: 'pension', amount: 9000 }],
             interestRate: 4.2,
+            rateStartAge: 70,
             officialRetirementAge: 67,
             managerInsuranceAge: 60,
             form161d: { pastExemptSeverance: 50_000, commutationAmount: 100_000, commutationSource: 'provident' },

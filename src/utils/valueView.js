@@ -15,9 +15,9 @@ export function canShowPurchasingPower(inputs) {
 }
 
 const HISTORY_MONEY_FIELDS = [
-    'balance', 'contribution', 'interestEarned', 'withdrawal',
+    'balance', 'taxBasis', 'contribution', 'interestEarned', 'withdrawal',
     'safeBucket', 'surplusBucket', 'safeWithdrawal', 'surplusWithdrawal',
-    'yearlyGrossWithdrawal', 'yearlyNetWithdrawal', 'yearlyTaxPaid', 'safeRefill', 'safeRefillTax',
+    'yearlyGrossWithdrawal', 'yearlyNetWithdrawal', 'yearlyPensionIncome', 'yearlyTaxPaid', 'safeRefill', 'safeRefillTax',
 ];
 
 /**
@@ -60,6 +60,13 @@ export function toPurchasingPower(results, inputs, now = new Date()) {
         return original > 0 ? sumOf(deflatedHistory, field) / original : atRet;
     };
 
+    const averageSpendingToday = () => {
+        const draw = results.averageNetWithdrawal;
+        const spending = results.averageMonthlySpending;
+        if (typeof draw !== 'number' || typeof spending !== 'number') return spending;
+        return draw * flowRatio('yearlyNetWithdrawal') + (spending - draw) * flowRatio('yearlyPensionIncome');
+    };
+
     // Accumulation table rows are calendar years: balances at the start / end of each year
     const startYear = now.getFullYear();
     const monthsToEndOfYear = (year) => (year - startYear) * 12 + (12 - (now.getMonth() + 1));
@@ -85,6 +92,7 @@ export function toPurchasingPower(results, inputs, now = new Date()) {
         history: deflatedHistory,
         accumulationYearlyBreakdown,
         balanceAtRetirement: scale(results.balanceAtRetirement, atRet),
+        safeBucketAtRetirement: scale(results.safeBucketAtRetirement, atRet),
         taxExemptBalanceAtRetirement: scale(results.taxExemptBalanceAtRetirement, atRet),
         balanceAtEnd: scale(results.balanceAtEnd, atEnd),
         requiredCapitalAtRetirement: scale(results.requiredCapitalAtRetirement, atRet),
@@ -99,6 +107,7 @@ export function toPurchasingPower(results, inputs, now = new Date()) {
         maxSustainableNetWithdrawal: scale(results.maxSustainableNetWithdrawal, atRet),
         averageGrossWithdrawal: scale(results.averageGrossWithdrawal, flowRatio('yearlyGrossWithdrawal')),
         averageNetWithdrawal: scale(results.averageNetWithdrawal, flowRatio('yearlyNetWithdrawal')),
+        averageMonthlySpending: averageSpendingToday(),
         totalTaxPaid: scale(results.totalTaxPaid, flowRatio('yearlyTaxPaid')),
         totalRefillTaxPaid: scale(results.totalRefillTaxPaid, flowRatio('safeRefillTax')),
     };

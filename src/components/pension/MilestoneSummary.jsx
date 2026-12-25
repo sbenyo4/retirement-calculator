@@ -26,7 +26,7 @@ function SplitLines({ savings, sources, language, isLight, formatCurrency, testI
 export function MilestoneSummary({ milestone, range161d = null, reserveRangeSpace = false, showCapitalSplit = false, t, language, isLight, pensionInterestRate }) {
     const formatCurrency = (val) => formatCurrencyUtil(val, language);
 
-    const { age, income, accumulatedCapital, capitalFromSavings = accumulatedCapital || 0, capitalFromSources = 0, capitalBreakdown = [], monthlyDeficit, monthlySurplus, ageAtDepletion, avgAdditionalIncomeMonthly = 0 } = milestone;
+    const { age, income, accumulatedCapital, capitalFromSavings = accumulatedCapital || 0, capitalFromSources = 0, capitalBreakdown = [], monthlyDeficit, monthlySurplus, savingsDraw = null, targetMonthly = 0, ageAtDepletion, avgAdditionalIncomeMonthly = 0 } = milestone;
     const isPositive = monthlySurplus > 0 || monthlyDeficit === 0;
     const incomeSourcesByAmount = [...income.sources].sort((a, b) =>
         (parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0)
@@ -154,6 +154,25 @@ export function MilestoneSummary({ milestone, range161d = null, reserveRangeSpac
                         <span className="text-[10px] font-normal opacity-75 ms-0.5">{t('perMonth') || '/חו׳'}</span>
                     </div>
                 </div>
+
+                {savingsDraw && targetMonthly > 0 && (
+                    <div data-testid="milestone-savings-draw" className={`mt-2 px-3 py-1.5 rounded-lg border flex flex-wrap items-center justify-between gap-x-2 text-xs tabular-nums ${isLight ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-amber-500/10 border-amber-400/25 text-amber-100'}`}>
+                        {monthlyDeficit > 0 ? (
+                            <>
+                                <span>
+                                    {language === 'he' ? `השלמה מהחיסכון ליעד של ${formatCurrency(targetMonthly)}` : `From savings to reach the ${formatCurrency(targetMonthly)} target`}
+                                    {savingsDraw.tax > 0 && (language === 'he' ? ` (ועוד ${formatCurrency(savingsDraw.tax)} מס)` : ` (plus ${formatCurrency(savingsDraw.tax)} tax)`)}
+                                </span>
+                                <span className="font-bold">{formatCurrency(savingsDraw.net)}{t('perMonth') || '/חו׳'}</span>
+                            </>
+                        ) : (
+                            <span>
+                                {language === 'he' ? `היעד של ${formatCurrency(targetMonthly)} מכוסה` : `The ${formatCurrency(targetMonthly)} target is covered`}
+                                {monthlySurplus > 0 && (language === 'he' ? ' · העודף נוסף לחיסכון' : ' · the surplus is added to savings')}
+                            </span>
+                        )}
+                    </div>
+                )}
 
                 {avgAdditionalIncomeMonthly > 0 && (
                     <div className={`mt-2 px-3 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-xs tabular-nums ${isLight ? 'bg-sky-50 border-sky-200 text-sky-900' : 'bg-sky-500/10 border-sky-400/25 text-sky-200'}`}>

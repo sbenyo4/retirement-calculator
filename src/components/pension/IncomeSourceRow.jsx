@@ -4,6 +4,7 @@ import { X, Trash2, Edit3, Check, Coins, ChevronDown, ChevronUp, ArrowDownToLine
 import {
     projectCurrentPensionSource,
     adjustPensionSourceStartAge,
+    showSourceInView,
     isAnnuityPensionSource,
     MIN_LEGAL_ANNUITY_AGE,
     MAX_ANNUITY_AGE,
@@ -13,15 +14,17 @@ import { INCOME_TYPE_ICONS, formatCurrentAssetDate, getDisplayedPensionCoefficie
 /**
  * Income Source Editor Row
  */
-export function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultReturnRate, onUpdate, onEditCalculated, onDelete, onOpenStats, onSyncFromMasleka, matchedMaslekaItem, isMaslekaUpdated, t, language, isLight }) {
+export function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultReturnRate, inflationRate = 0, pensionView, onUpdate, onEditCalculated, onDelete, onOpenStats, onSyncFromMasleka, matchedMaslekaItem, isMaslekaUpdated, t, language, isLight }) {
     const [isEditing, setIsEditing] = useState(false);
     const [isExpanded, setIsExpanded] = useState(false);
     const [editValues, setEditValues] = useState(source);
     const Icon = INCOME_TYPE_ICONS[source.type] || Coins;
     const displayedCoefficient = getDisplayedPensionCoefficient(source);
     const projectedSource = source.currentAsset
-        ? projectCurrentPensionSource(source, currentAge, defaultStartAge, defaultReturnRate)
+        ? showSourceInView(projectCurrentPensionSource(source, currentAge, defaultStartAge, defaultReturnRate), pensionView)
         : null;
+    // Display only: editing and saving always use the stored amounts
+    const shownSource = showSourceInView(source, pensionView);
 
     const isAnnuitySource = isAnnuityPensionSource(source) && source.isEditable !== false;
     const numericStartAge = parseFloat(source.startAge);
@@ -34,6 +37,7 @@ export function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultRe
         const updated = adjustPensionSourceStartAge(source, targetAge, {
             currentAge,
             defaultReturnRate,
+            inflationRate,
             officialAge: defaultStartAge,
             ...(nextFraction !== undefined ? { earlyClaimFraction: nextFraction } : {}),
             ...(nextDeferredAge !== undefined ? { deferredStartAge: nextDeferredAge } : {}),
@@ -56,7 +60,7 @@ export function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultRe
     const displayName = language === 'he' ? source.name : (source.nameEn || source.name);
     const formatCurrency = (val) => formatCurrencyUtil(val, language);
     const providentAnnuityAmount = source.currentAsset?.kind === 'provident'
-        ? parseFloat(source.providentAnnuityAmount) || 0
+        ? parseFloat(shownSource.providentAnnuityAmount) || 0
         : 0;
 
     // Handle numeric input - allow empty string and valid numbers
@@ -146,7 +150,7 @@ export function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultRe
                     {source.includedInSavings && (
                         <span
                             className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded font-medium ${isLight ? 'bg-slate-200 text-slate-700' : 'bg-white/15 text-gray-300'}`}
-                            title={language === 'he' ? 'מסומן ככלול כבר בחיסכון — לא ייספר פעמיים בסיכום יתרות כוללות' : 'Marked as already included in savings — excluded from total balances to avoid double-counting'}
+                            title={language === 'he' ? 'מסומן ככלול כבר בחיסכון — לא ייספר שוב כקצבה או כסכום חד-פעמי' : 'Marked as already included in savings — not counted again as a pension or a lump sum'}
                         >
                             {language === 'he' ? 'כלול בחיסכון' : 'In savings'}
                         </span>
@@ -289,7 +293,7 @@ export function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultRe
                 );
             })()}
             <div className={`shrink-0 text-sm font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                {formatCurrency(source.amount)}
+                {formatCurrency(shownSource.amount)}
                 <span className="text-[10px] font-normal ms-1 opacity-60">
                     {source.isTaxable !== false ? (language === 'he' ? '(ברוטו)' : '(Gross)') : ''}
                 </span>
@@ -343,15 +347,15 @@ export function IncomeSourceRow({ source, currentAge, defaultStartAge, defaultRe
                         />
                         <span>
                             {language === 'he'
-                                ? 'כלול כבר בחיסכון (לא ייספר פעמיים בסיכום יתרות כוללות)'
-                                : 'Already included in savings (avoid double-counting in Total Balances)'}
+                                ? 'כלול כבר בחיסכון (לא ייספר שוב כקצבה או כסכום חד-פעמי)'
+                                : 'Already included in savings (not counted again as a pension or a lump sum)'}
                         </span>
                     </label>
                 )}
             </div>
         )}
         {source.deferredClaim?.amount > 0 && (() => {
-            const def = source.deferredClaim;
+            const def = shownSource.deferredClaim;
             const defAge = parseFloat(def.startAge);
             const defPct = Math.round((def.fraction || 0) * 100);
             const minDefAge = Math.max(MIN_LEGAL_ANNUITY_AGE, (Number.isFinite(numericStartAge) ? numericStartAge : MIN_LEGAL_ANNUITY_AGE) + 1);

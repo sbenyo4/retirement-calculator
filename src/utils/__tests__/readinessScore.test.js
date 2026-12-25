@@ -152,7 +152,7 @@ describe('scoreFromBreakdown', () => {
         expect(criteria.endBalanceMonthsOfSpending).toBeCloseTo(res.balanceAtEnd / 10000, 0);
     });
 
-    it('computeYearsAheadReadinessScores projects each year to end age with inflation and shifts year overrides', async () => {
+    it('computeYearsAheadReadinessScores projects each year to end age, keeps withdrawals as set and shifts year overrides', async () => {
         const nowYear = new Date().getFullYear();
         const inputs = {
             ...DEFAULT_INPUTS,
@@ -172,7 +172,7 @@ describe('scoreFromBreakdown', () => {
         const snap2 = buildFutureYearPlanInputs(inputs, baseProj, 2, nowYear);
         expect(snap2.currentAge).toBe(62);
         expect(snap2.retirementStartAge).toBe(62);
-        expect(snap2.monthlyNetIncomeDesired).toBe(Math.round(12_000 * Math.pow(1.02, 2)));
+        expect(snap2.monthlyNetIncomeDesired).toBe(12_000);
         expect(snap2.yearlyIncomeOverrides[nowYear]).toBe(13_000);
         expect(snap2.yearlyIncomeOverrides[nowYear + 2]).toBe(14_000);
 

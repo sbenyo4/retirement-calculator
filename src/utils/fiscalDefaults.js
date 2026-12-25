@@ -45,6 +45,25 @@ export const DEFAULT_PENSION_EXEMPTION = {
     maxQualifiedIncome: 9430
 };
 
+// Legislated steps of the exemption rate (section 9A), by the year the pension is paid.
+// Source: Israel Tax Authority, Form 161d guide 2026 (57.5% in 2026, 62.5% in 2027, 67% from 2028).
+const PENSION_EXEMPTION_RATE_STEPS = [
+    { fromYear: 2028, rate: 0.67 },
+    { fromYear: 2027, rate: 0.625 },
+];
+
+/**
+ * The pension exemption in force in `year`. The qualifying-income ceiling stays as entered (its future
+ * indexing is unknown); only the legislated rate steps are applied, and a higher entered rate is kept.
+ */
+export function getPensionExemptionForYear(exemption, year) {
+    const rules = exemption || DEFAULT_PENSION_EXEMPTION;
+    const step = PENSION_EXEMPTION_RATE_STEPS.find((s) => year >= s.fromYear);
+    const ceiling = Number(rules.maxQualifiedIncome) || DEFAULT_PENSION_EXEMPTION.maxQualifiedIncome;
+    if (!step || step.rate <= (Number(rules.rate) || 0)) return rules;
+    return { ...rules, rate: step.rate, maxMonthly: Math.round(ceiling * step.rate) };
+}
+
 // Combined default fiscal parameters
 export const DEFAULT_TAX_CREDIT_POINTS = {
     valuePerPointMonthly: 242, // ₪242/month per credit point (2026)

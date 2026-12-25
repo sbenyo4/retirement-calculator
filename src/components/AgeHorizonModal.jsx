@@ -9,9 +9,12 @@ import {
     buildPensionProjectionModel,
     calculateIncomeAtAge,
     calculateNationalInsurance,
-    getClampedForm161dCommutation,
+    getPensionAmountFactor,
+    getPensionView,
     resolveContributionYears,
 } from '../utils/pensionCalculator';
+import { getPostPlanGrowth, planReturnText } from '../utils/postPlanGrowth';
+import { simulatePostPlanSavings } from '../utils/postPlanSavings';
 import { formatCurrency as formatCurrencyUtil } from '../utils/formatters';
 import EarlyPensionTab from './EarlyPensionTab';
 
@@ -40,7 +43,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
     const maxAge = Math.max(HORIZON_MAX_AGE, Math.ceil(currentEndAge));
     const hasPensionSources = Array.isArray(inputs?.pensionIncomeSources) && inputs.pensionIncomeSources.some(s => s && s.enabled !== false);
 
-    // Annual % withdrawal from the liquid portfolio AFTER bridgeEndAge (default 0% — bridge withdrawals end at retirementEndAge)
+    // Optional: draw at least this % of the savings each year after bridgeEndAge (0: only what the pension does not cover)
     const [postBridgeWithdrawPct, setPostBridgeWithdrawPct] = useState(0);
     const [selectedAge, setSelectedAge] = useState(() => Math.min(maxAge, Math.max(minAge, bridgeEndAgeInt)));
     const rowRefs = useRef(new Map());
@@ -58,7 +61,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
     // Pre-project pension / manager insurance / NI sources once for exact per-age breakdown
     const pensionModel = useMemo(() => {
         if (!hasPensionSources) return null;
-        const model = buildPensionProjectionModel(inputs, { deflateReturns: false });
+        const model = buildPensionProjectionModel(inputs, { view: getPensionView(inputs) });
         const startAges = new Set();
         model.annuitySources.forEach(s => {
             const sa = Math.round(parseFloat(s.startAge));
@@ -70,16 +73,30 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
         };
     }, [hasPensionSources, inputs, minAge, maxAge]);
 
-    // Build full age-by-age timeline (Phase 1: exact bridge plan up to currentEndAge; Phase 2: post-bridge growth - optional % withdrawal)
+    const growthText = useMemo(() => {
+        const g = getPostPlanGrowth(inputs, baseProjection);
+        if (g.startAge <= currentEndAge) return isHe ? `${g.pensionRatePct}% בשנה` : `${g.pensionRatePct}% a year`;
+        return isHe
+            ? `${planReturnText(inputs, true)} בשנה עד גיל ${g.startAge} ומשם ${g.pensionRatePct}%`
+            : `${planReturnText(inputs, false)} a year until ${g.startAge}, then ${g.pensionRatePct}%`;
+    }, [inputs, baseProjection, currentEndAge, isHe]);
+
+    const postPlan = useMemo(
+        () => (baseProjection ? simulatePostPlanSavings({ inputs, results: baseProjection, minYearlyDrawPct: postBridgeWithdrawPct }) : null),
+        [inputs, baseProjection, postBridgeWithdrawPct]
+    );
+
+    // Build full age-by-age timeline (Phase 1: exact bridge plan up to currentEndAge; Phase 2: the savings after it)
     const timelineByAge = useMemo(() => {
         const map = new Map();
         const nowYear = new Date().getFullYear();
         const hist = baseProjection?.history || [];
 
         // Populate Phase 1 (accumulation end + decumulation bridge up to retirementEndAge)
-        for (const row of hist) {
+        for (const [i, row] of hist.entries()) {
             const ageInt = Math.round(row.age);
             if (ageInt < minAge) continue;
+            const next = hist[i + 1];
             const yr = row.calendarYear ?? Math.round(nowYear + (ageInt - currentAge));
             map.set(ageInt, {
                 age: ageInt,
@@ -87,168 +104,45 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
                 balance: Math.max(0, row.balance || 0),
                 safeBucket: Math.max(0, row.safeBucket || 0),
                 surplusBucket: Math.max(0, row.surplusBucket || 0),
-                monthlyNetDraw: row.phase === 'decumulation' && row.yearlyNetWithdrawal != null
-                    ? Math.round(row.yearlyNetWithdrawal / 12)
-                    : 0,
-                monthlyGrossDraw: row.phase === 'decumulation' && row.yearlyGrossWithdrawal != null
-                    ? Math.round(row.yearlyGrossWithdrawal / 12)
-                    : 0,
+                // The draw of the year that starts at this age (the next row), like the pension shown beside it
+                monthlyNetDraw: next?.phase === 'decumulation' ? Math.round((next.yearlyNetWithdrawal || 0) / 12) : 0,
+                monthlyGrossDraw: next?.phase === 'decumulation' ? Math.round((next.yearlyGrossWithdrawal || 0) / 12) : 0,
+                hasBuckets: Boolean(inputs?.enableBuckets) && row.phase === 'decumulation',
                 phase: 'bridge',
             });
         }
 
-        // Seed Phase 2 from the last bridge row (at currentEndAge)
-        const lastHistRow = hist[hist.length - 1];
-        let bal = Math.max(0, baseProjection?.balanceAtEnd ?? lastHistRow?.balance ?? 0);
-        let safeBal = inputs?.enableBuckets ? Math.max(0, lastHistRow?.safeBucket ?? 0) : 0;
-        let surplusBal = inputs?.enableBuckets ? Math.max(0, lastHistRow?.surplusBucket ?? Math.max(0, bal - safeBal)) : bal;
-        // Approximate remaining cost basis ratio for post-bridge capital gains tax on optional % draw
-        const initBalAtRet = baseProjection?.balanceAtRetirement || bal || 1;
-        const initPrincipal = baseProjection?._accumResult?.totalPrincipal ?? baseProjection?.totalPrincipal ?? initBalAtRet * 0.6;
-        let principalRatio = Math.max(0, Math.min(1, initPrincipal / initBalAtRet));
-
-        const inflationRate = parseFloat(inputs?.inflationRate) || 0;
-        const nominalModel = inputs?.inflationModel !== 'real';
-        const toPhase2Rate = (nom) => (
-            nominalModel || inflationRate === 0
-                ? nom / 100
-                : ((1 + nom / 100) / (1 + inflationRate / 100)) - 1
-        );
-        const realSafe = toPhase2Rate(parseFloat(inputs?.bucketSafeRate) || 0);
-        const realSurplus = toPhase2Rate(parseFloat(inputs?.bucketSurplusRate) || parseFloat(inputs?.annualReturnRate) || 0);
-        const realGeneral = toPhase2Rate(parseFloat(inputs?.annualReturnRate) || 0);
-
-        const taxExemptRatio = baseProjection?.taxExemptRatio || 0;
-        const generalTaxDecimal = ((parseFloat(inputs?.taxRate) || 0) / 100) * (1 - taxExemptRatio);
-        const parsedSafeTax = (inputs?.bucketSafeTaxRate !== null && inputs?.bucketSafeTaxRate !== undefined && inputs?.bucketSafeTaxRate !== '')
-            ? parseFloat(inputs.bucketSafeTaxRate)
-            : NaN;
-        const safeTaxDecimal = !isNaN(parsedSafeTax) ? Math.min(1, Math.max(0, parsedSafeTax / 100)) : generalTaxDecimal;
-
-        const withdrawRate = Math.max(0, Math.min(100, parseFloat(postBridgeWithdrawPct) || 0)) / 100;
-        const lastBridgeAge = lastHistRow ? Math.round(lastHistRow.age) : bridgeEndAgeInt;
-        const lastBridgeYear = lastHistRow?.calendarYear ?? Math.round(nowYear + (lastBridgeAge - currentAge));
-        const officialAgeInt = Math.round(parseFloat(inputs?.pensionOfficialRetirementAge) || 67);
-        const commutationLumpSum = inputs?.pensionForm161d?.enabled
-            ? getClampedForm161dCommutation({ ...(inputs?.fiscalParameters || {}), form161d: inputs.pensionForm161d })
-            : 0;
-        // When pension sources are included in the main projection and the commutation happens within
-        // its horizon, the money is already in the projected balance ('pension' source: injected as a
-        // lump sum; 'provident' source: part of the provident capital source) — don't add it again.
-        const commutationAlreadyInProjection = Boolean(inputs?.includePensionInProjection) &&
-            (parseFloat(inputs?.pensionOfficialRetirementAge) || 67) <= (parseFloat(inputs?.retirementEndAge) || 0);
-        let commutationInjected = commutationAlreadyInProjection;
-
-        const injectCommutationIfDue = (age) => {
-            if (commutationLumpSum > 0 && !commutationInjected && age >= officialAgeInt) {
-                const oldPrincipal = bal * principalRatio;
-                bal += commutationLumpSum;
-                if (inputs?.enableBuckets) surplusBal += commutationLumpSum;
-                // Tax-free commutation enters as fresh post-tax principal (zero tax on principal)
-                principalRatio = bal > 0 ? Math.min(1, (oldPrincipal + commutationLumpSum) / bal) : 1;
-                commutationInjected = true;
+        // Phase 2: from the plan's end age the savings complete the pension up to the target
+        const lastHistRow = hist.at(-1);
+        if (postPlan) {
+            const lastBridgeAge = lastHistRow ? Math.round(lastHistRow.age) : bridgeEndAgeInt;
+            const lastBridgeYear = lastHistRow?.calendarYear ?? Math.round(nowYear + (lastBridgeAge - currentAge));
+            for (let age = lastBridgeAge; age <= maxAge; age++) {
+                const index = age - lastBridgeAge;
+                const { balance } = postPlan.at(currentEndAge + index);
+                const total = postPlan.year(index);
+                // Buckets exist only until the pension rate starts; from then on the savings are one sum
+                const safeShare = postPlan.growth.safeShareAt(currentEndAge + index);
+                map.set(age, {
+                    age,
+                    year: lastBridgeYear + index,
+                    balance,
+                    safeBucket: balance * (safeShare ?? 0),
+                    surplusBucket: safeShare === null ? 0 : balance * (1 - safeShare),
+                    monthlyNetDraw: Math.round(total.net / 12),
+                    monthlyGrossDraw: Math.round(total.gross / 12),
+                    monthlyAdded: Math.round(total.added / 12),
+                    monthlyUnfunded: Math.round(total.unfunded / 12),
+                    targetMonthly: Math.round(total.spending / 12),
+                    additionalMonthly: Math.round(total.additional / 12),
+                    hasBuckets: safeShare !== null,
+                    phase: 'postBridge',
+                });
             }
-        };
-
-        // At bridgeEndAge itself (e.g. 65), bridge withdrawals have ended; show 0 or optional post-bridge % draw
-        injectCommutationIfDue(lastBridgeAge);
-        if (map.has(lastBridgeAge)) {
-            const bridgeEndEntry = map.get(lastBridgeAge);
-            let endAgeGrossDraw = 0;
-            let endAgeNetDraw = 0;
-            if (withdrawRate > 0 && bal > 0) {
-                const grossAnnual = Math.min(bal, bal * withdrawRate);
-                const profitRatio = Math.max(0, Math.min(1, 1 - principalRatio));
-                const safeShare = bal > 0 ? safeBal / bal : 0;
-                const annualTax = inputs?.enableBuckets
-                    ? (grossAnnual * safeShare * profitRatio * safeTaxDecimal + grossAnnual * (1 - safeShare) * profitRatio * generalTaxDecimal)
-                    : (grossAnnual * profitRatio * generalTaxDecimal);
-                endAgeGrossDraw = Math.round(grossAnnual / 12);
-                endAgeNetDraw = Math.round((grossAnnual - annualTax) / 12);
-                // Deduct the withdrawal from the portfolio so it does not double-count into age + 1
-                if (inputs?.enableBuckets) {
-                    const fromSafe = Math.min(safeBal, grossAnnual * safeShare);
-                    const fromSurplus = Math.min(surplusBal, grossAnnual - fromSafe);
-                    safeBal = Math.max(0, safeBal - fromSafe);
-                    surplusBal = Math.max(0, surplusBal - fromSurplus);
-                    bal = safeBal + surplusBal;
-                } else {
-                    bal = Math.max(0, bal - grossAnnual);
-                }
-            }
-            map.set(lastBridgeAge, {
-                ...bridgeEndEntry,
-                balance: Math.max(0, bal),
-                safeBucket: inputs?.enableBuckets ? Math.max(0, safeBal) : 0,
-                surplusBucket: inputs?.enableBuckets ? Math.max(0, surplusBal) : 0,
-                monthlyNetDraw: endAgeNetDraw,
-                monthlyGrossDraw: endAgeGrossDraw,
-                phase: 'postBridge',
-            });
-        }
-
-        for (let age = lastBridgeAge + 1; age <= maxAge; age++) {
-            const yr = lastBridgeYear + (age - lastBridgeAge);
-
-            // 1. Compound portfolio by 1 year of real return
-            if (inputs?.enableBuckets) {
-                safeBal = Math.max(0, safeBal * (1 + realSafe));
-                surplusBal = Math.max(0, surplusBal * (1 + realSurplus));
-                bal = safeBal + surplusBal;
-            } else {
-                bal = Math.max(0, bal * (1 + realGeneral));
-            }
-
-            // Principal ratio dilutes with growth
-            const blendedGrowth = inputs?.enableBuckets
-                ? (bal > 0 ? ((safeBal * realSafe + surplusBal * realSurplus) / bal) : realGeneral)
-                : realGeneral;
-            if (1 + blendedGrowth > 0) {
-                principalRatio = Math.max(0, Math.min(1, principalRatio / (1 + Math.max(0, blendedGrowth))));
-            }
-
-            // Inject tax-free Form 161d commutation into liquid portfolio at official retirement age (67)
-            injectCommutationIfDue(age);
-
-            // 2. Optional post-bridge % withdrawal (default 0% = no withdrawal after bridge ends)
-            let monthlyGrossDraw = 0;
-            let monthlyNetDraw = 0;
-            if (withdrawRate > 0 && bal > 0) {
-                const grossAnnual = bal * withdrawRate;
-                const profitRatio = Math.max(0, Math.min(1, 1 - principalRatio));
-                let annualTax = 0;
-
-                if (inputs?.enableBuckets) {
-                    const safeShare = bal > 0 ? safeBal / bal : 0;
-                    const fromSafe = grossAnnual * safeShare;
-                    const fromSurplus = grossAnnual - fromSafe;
-                    annualTax = fromSafe * profitRatio * safeTaxDecimal + fromSurplus * profitRatio * generalTaxDecimal;
-                    safeBal = Math.max(0, safeBal - fromSafe);
-                    surplusBal = Math.max(0, surplusBal - fromSurplus);
-                    bal = safeBal + surplusBal;
-                } else {
-                    annualTax = grossAnnual * profitRatio * generalTaxDecimal;
-                    bal = Math.max(0, bal - grossAnnual);
-                }
-
-                monthlyGrossDraw = Math.round(grossAnnual / 12);
-                monthlyNetDraw = Math.round((grossAnnual - annualTax) / 12);
-            }
-
-            map.set(age, {
-                age,
-                year: yr,
-                balance: Math.max(0, bal),
-                safeBucket: inputs?.enableBuckets ? Math.max(0, safeBal) : 0,
-                surplusBucket: inputs?.enableBuckets ? Math.max(0, surplusBal) : 0,
-                monthlyNetDraw,
-                monthlyGrossDraw,
-                phase: 'postBridge',
-            });
         }
 
         return map;
-    }, [baseProjection, inputs, currentAge, minAge, maxAge, bridgeEndAgeInt, postBridgeWithdrawPct]);
+    }, [baseProjection, postPlan, inputs, currentAge, currentEndAge, minAge, maxAge, bridgeEndAgeInt]);
 
     const getPensionBreakdownAtAge = useCallback((age) => {
         if (!pensionModel) {
@@ -287,7 +181,8 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
             const start = parseFloat(s.startAge);
             const end = s.endAge === null || s.endAge === '' ? null : parseFloat(s.endAge);
             if (s.isLumpSum) {
-                if (isNaN(start) || age <= start) {
+                // Once received after the plan, it is part of the savings
+                if (isNaN(start) || age < start || (age === start && age < currentEndAge)) {
                     lumpSumCapital += parseFloat(s.amount) || 0;
                 }
                 return;
@@ -310,7 +205,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
                 }
                 return;
             }
-            const amt = parseFloat(s.amount) || 0;
+            const amt = (parseFloat(s.amount) || 0) * getPensionAmountFactor(s, age, baseParams.pensionView);
             if (amt <= 0) return;
             const isActive = (isNaN(start) || age >= start) && (end === null || isNaN(end) || age < end);
             if (isActive) {
@@ -333,7 +228,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
         const nonNINet = incomeExclNI.totalNet || 0;
         const totalNet = Math.max(0, Math.round(nonNINet + niMonthly));
         return { totalNet, niMonthly: Math.round(niMonthly), nonNINet: Math.round(nonNINet), activeSources, upcomingSources, lumpSumCapital: Math.round(lumpSumCapital) };
-    }, [pensionModel, isHe, minAge]);
+    }, [pensionModel, isHe, minAge, currentEndAge]);
 
     const getRowForAge = useCallback((age) => {
         if (timelineByAge.has(age)) return timelineByAge.get(age);
@@ -406,9 +301,31 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
 
     const selectedRow = getRowForAge(selectedAge);
     const selectedPension = getPensionBreakdownAtAge(selectedAge);
-    const selectedTotalNetIncome = selectedPension.totalNet + (selectedRow?.monthlyNetDraw || 0);
+    const selectedTotalNetIncome = selectedPension.totalNet + (selectedRow?.monthlyNetDraw || 0) + (selectedRow?.additionalMonthly || 0);
     const endRow = getRowForAge(maxAge);
-    const ranOutAtAge = baseProjection?.ranOutAtAge ?? null;
+    const savingsEndAge = postPlan?.depletedAtAge ?? null;
+    const ranOutAtAge = baseProjection?.ranOutAtAge ?? (savingsEndAge !== null && savingsEndAge <= maxAge ? savingsEndAge : null);
+
+    // Why the savings are (or are not) drawn after the plan, in one line
+    const postPlanDrawText = (() => {
+        const row = selectedRow;
+        if (!row || row.phase !== 'postBridge') return '';
+        if (row.monthlyUnfunded > 0) {
+            return isHe ? `חסרים ${formatCurrency(row.monthlyUnfunded)} ליעד: החיסכון נגמר` : `${formatCurrency(row.monthlyUnfunded)} short of target: savings ran out`;
+        }
+        const tax = Math.max(0, row.monthlyGrossDraw - row.monthlyNetDraw);
+        const taxText = tax > 0 ? (isHe ? ` · ועוד ${formatCurrency(tax)} מס` : ` · plus ${formatCurrency(tax)} tax`) : '';
+        const missing = row.targetMonthly - row.additionalMonthly - selectedPension.totalNet;
+        if (row.monthlyNetDraw > Math.max(0, missing) + 1) {
+            return (isHe ? `לפחות ${postBridgeWithdrawPct}% בשנה` : `At least ${postBridgeWithdrawPct}% a year`) + taxText;
+        }
+        if (row.monthlyNetDraw > 0) {
+            return (isHe ? `השלמה ליעד של ${formatCurrency(row.targetMonthly)}` : `Completes the ${formatCurrency(row.targetMonthly)} target`) + taxText;
+        }
+        return row.monthlyAdded > 0
+            ? (isHe ? `היעד מכוסה · עודף של ${formatCurrency(row.monthlyAdded)} נוסף לחיסכון` : `Target covered · ${formatCurrency(row.monthlyAdded)} surplus added to savings`)
+            : (isHe ? 'היעד מכוסה בלי משיכה' : 'Target covered without a draw');
+    })();
 
     return createPortal(
         <div
@@ -443,10 +360,10 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
                             <h2 className="text-sm sm:text-base font-bold truncate">
                                 {isHe ? `יתרה והכנסה לפי גיל (עד גיל ${maxAge})` : `Balance & Income by Age (to ${maxAge})`}
                             </h2>
-                            <p className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                            <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
                                 {isHe
-                                    ? `עד גיל ${bridgeEndAgeInt}: לפי תוכנית הגשר | החל מגיל ${bridgeEndAgeInt}: פנסיות/מנהלים + משיכה אופציונלית ב-% מהתיק`
-                                    : `Up to ${bridgeEndAgeInt}: bridge plan | From ${bridgeEndAgeInt}: pensions + optional % portfolio draw`}
+                                    ? `עד גיל ${bridgeEndAgeInt}: לפי תוכנית הגשר | החל מגיל ${bridgeEndAgeInt}: פנסיות/מנהלים, ההון צומח ${growthText} ומשלים את הקצבה עד היעד`
+                                    : `Up to ${bridgeEndAgeInt}: bridge plan | From ${bridgeEndAgeInt}: pensions, savings grow ${growthText} and complete the pension up to the target`}
                             </p>
                         </div>
                     </div>
@@ -521,7 +438,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
                         <div className={`flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl border text-xs ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
                             <span className={`flex items-center gap-1.5 text-[11px] font-medium ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
                                 <Percent size={12} className="text-amber-500" />
-                                {isHe ? `משיכה שנתית מהתיק החל מגיל ${bridgeEndAgeInt}:` : `Annual draw from age ${bridgeEndAgeInt}:`}
+                                {isHe ? `משיכה שנתית מינימלית מהתיק מגיל ${bridgeEndAgeInt}:` : `Minimum annual draw from age ${bridgeEndAgeInt}:`}
                             </span>
                             <div className="flex items-center gap-1">
                                 {WITHDRAW_PRESETS.map(pct => (
@@ -550,7 +467,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
                                         className={`w-full rounded px-1.5 py-0.5 text-[11px] font-semibold tabular-nums border text-center ${isLight
                                             ? 'bg-white border-slate-300 text-slate-900'
                                             : 'bg-black/30 border-white/20 text-white'}`}
-                                        aria-label={isHe ? 'אחוז משיכה שנתית מהתיק' : 'Annual portfolio withdrawal percent'}
+                                        aria-label={isHe ? 'אחוז משיכה שנתית מינימלית מהתיק' : 'Minimum annual portfolio withdrawal percent'}
                                     />
                                 </div>
                             </div>
@@ -624,7 +541,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
                             <div className={`text-base sm:text-lg font-bold tabular-nums mt-0.5 ${(selectedRow?.balance || 0) <= 0 ? 'text-rose-500' : (isLight ? 'text-slate-900' : 'text-white')}`}>
                                 {formatCurrency(selectedRow?.balance || 0)}
                             </div>
-                            {inputs?.enableBuckets && selectedRow && (
+                            {selectedRow?.hasBuckets && (
                                 <div className={`mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] tabular-nums ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
                                     <span className="inline-flex items-center gap-0.5" title={isHe ? 'דלי בטוח' : 'Safe Bucket'}>
                                         <ShieldCheck size={10} className="text-emerald-500" />
@@ -670,9 +587,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
                             </div>
                             <div className={`mt-1 text-[10px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
                                 {selectedRow?.phase === 'postBridge'
-                                    ? (postBridgeWithdrawPct > 0
-                                        ? (isHe ? `${postBridgeWithdrawPct}% שנתי מהתיק` : `${postBridgeWithdrawPct}%/yr of portfolio`)
-                                        : (isHe ? 'אין משיכה (סיום גשר)' : 'No draw (post-bridge)'))
+                                    ? postPlanDrawText
                                     : (isHe ? 'תקופת גשר' : 'Bridge period')}
                             </div>
                         </div>
@@ -687,7 +602,9 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
                                 {formatCurrency(selectedTotalNetIncome)}
                             </div>
                             <div className={`mt-1 text-[10px] ${isLight ? 'text-cyan-700/80' : 'text-cyan-300/80'}`}>
-                                {isHe ? 'קצבאות + משיכה מהתיק' : 'Pensions + portfolio draw'}
+                                {selectedRow?.additionalMonthly > 0
+                                    ? (isHe ? `כולל ${formatCurrency(selectedRow.additionalMonthly)} הכנסה נוספת` : `Incl. ${formatCurrency(selectedRow.additionalMonthly)} other income`)
+                                    : (isHe ? 'קצבאות + משיכה מהתיק' : 'Pensions + portfolio draw')}
                             </div>
                         </div>
                     </div>
@@ -742,7 +659,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
                                         <th className="py-2 px-3 text-start font-semibold">{isHe ? 'יתרה נזילה' : 'Liquid Balance'}</th>
                                         <th className="py-2 px-3 text-start font-semibold">{isHe ? 'פנסיה/בט״ל' : 'Pension/NI'}</th>
                                         <th className="py-2 px-3 text-start font-semibold">
-                                            {isHe ? `משיכה מהתיק${postBridgeWithdrawPct > 0 ? ` (${postBridgeWithdrawPct}%)` : ''}` : `Portfolio Draw${postBridgeWithdrawPct > 0 ? ` (${postBridgeWithdrawPct}%)` : ''}`}
+                                            {isHe ? `משיכה מהתיק${postBridgeWithdrawPct > 0 ? ` (לפחות ${postBridgeWithdrawPct}%)` : ''}` : `Portfolio Draw${postBridgeWithdrawPct > 0 ? ` (min ${postBridgeWithdrawPct}%)` : ''}`}
                                         </th>
                                         <th className="py-2 px-3 text-start font-semibold">{isHe ? 'סה״כ הכנסה נטו' : 'Total Net/mo'}</th>
                                     </tr>
@@ -753,7 +670,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
                                         const p = getPensionBreakdownAtAge(age);
                                         const bal = r?.balance || 0;
                                         const draw = r?.monthlyNetDraw || 0;
-                                        const totalNet = p.totalNet + draw;
+                                        const totalNet = p.totalNet + draw + (r?.additionalMonthly || 0);
                                         const isSelected = age === selectedAge;
                                         const isCurrentEnd = age === bridgeEndAgeInt;
                                         return (

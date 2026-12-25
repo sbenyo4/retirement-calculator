@@ -30,10 +30,6 @@ export function reviewPlan(plan, { he, t, monthlyBudget, fiscalUpdatedAt, goalSe
     if (Number(plan.taxExemptSavings) > Number(plan.currentSavings) || Number(plan.taxExemptSavings) < 0)
         add('exempt', 'taxExemptSavings', 'החיסכון הפטור צריך להיות בין אפס לסך החיסכון. החישוב מגביל אותו לטווח הזה.',
             'Tax-exempt savings are capped between zero and total savings.');
-    if (plan.includePensionInProjection && !pensions.length)
-        add('empty', 'open:pension', 'הכללת פנסיה פעילה ללא מקורות פעילים.', 'Pension inclusion is on without active sources.');
-    if (!plan.includePensionInProjection && pensions.some(s => s.type !== 'nationalInsurance' && (s.amount > 0 || s.currentAsset?.balance > 0)))
-        add('excluded', 'open:pension', 'יש מקורות פנסיה פעילים שאינם כלולים בתחזית.', 'Active pension sources are excluded from the projection.');
     if (plan.variableRatesEnabled && ![plan.variableRates, ...(plan.enableBuckets
         ? [plan.safeVariableRates, plan.surplusVariableRates] : [])].some(map => Object.keys(map ?? {}).length))
         add('rates', 'open:variableRates', 'תשואה משתנה פעילה ללא שיעורי תשואה לפי שנה.', 'Variable returns are on without any yearly rates.');
@@ -81,13 +77,11 @@ export function reviewPlan(plan, { he, t, monthlyBudget, fiscalUpdatedAt, goalSe
         events.push(event);
         if (e.type === 'incomeChange') streams.push(event);
     }
-    if (plan.includePensionInProjection) {
-        for (const s of pensions) {
-            if (s.isLumpSum || s.type === 'nationalInsurance' || s.type === 'capital' || !(s.amount > 0)) continue;
-            const start = 1 + getMonthsBetweenAges(plan.currentAge, s.startAge ?? plan.pensionOfficialRetirementAge ?? 67);
-            const end = s.endAge ? getMonthsBetweenAges(plan.currentAge, s.endAge) : last;
-            streams.push({ start, end, name: s.name || (he ? 'פנסיה' : 'Pension'), amount: Number(s.amount), type: 'pension' });
-        }
+    for (const s of pensions) {
+        if (s.includedInSavings || s.isLumpSum || s.type === 'nationalInsurance' || s.type === 'capital' || !(s.amount > 0)) continue;
+        const start = 1 + getMonthsBetweenAges(plan.currentAge, s.startAge ?? plan.pensionOfficialRetirementAge ?? 67);
+        const end = s.endAge ? getMonthsBetweenAges(plan.currentAge, s.endAge) : last;
+        streams.push({ start, end, name: s.name || (he ? 'פנסיה' : 'Pension'), amount: Number(s.amount), type: 'pension' });
     }
     for (const e of enabled(plan.additionalYearlyIncome)) {
         const start = (Number(e.startYear) - year) * 12 + 1 - month;

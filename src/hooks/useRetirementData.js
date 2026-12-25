@@ -115,7 +115,7 @@ export function useRetirementData(startupProfile) {
             dataToSave.sources = sources;
         }
         if (interestRate !== undefined) dataToSave.interestRate = interestRate;
-        for (const key of ['officialRetirementAge', 'managerInsuranceAge', 'form161d']) {
+        for (const key of ['officialRetirementAge', 'managerInsuranceAge', 'form161d', 'rateStartAge']) {
             if (settings[key] !== undefined) dataToSave[key] = settings[key];
         }
         if (aiInsight != null) dataToSave.aiInsight = JSON.parse(JSON.stringify(aiInsight));

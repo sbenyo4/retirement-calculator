@@ -289,8 +289,8 @@ export function CurrentAssetForm({ source, projectedSource, currentAge, defaultR
                 />
                 <span>
                     {language === 'he'
-                        ? 'כלול כבר בחיסכון (מונע ספירה כפולה ב״יתרות כוללות״)'
-                        : 'Already included in savings (prevents double-counting in Total Balances)'}
+                        ? 'כלול כבר בחיסכון (לא ייספר שוב כקצבה או כסכום חד-פעמי)'
+                        : 'Already included in savings (not counted again as a pension or a lump sum)'}
                 </span>
             </label>
             <div className="flex justify-end gap-2">

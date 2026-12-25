@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { calculateRetirementProjection } from '../calculator';
+import { toPurchasingPower } from '../valueView';
 import { buildRetirementJourney } from '../retirementJourney';
 import { EVENT_TYPES } from '../../constants';
 
@@ -105,7 +106,8 @@ describe('buildRetirementJourney', () => {
 
     it('shows manager insurance at ages 65-66, switches to pension + NI at 67, and never counts portfolio interest as income', () => {
         const inputs = makeBaseInputs();
-        const results = calculateRetirementProjection(inputs);
+        // The screen passes results in the chosen view
+        const results = toPurchasingPower(calculateRetirementProjection(inputs), inputs);
         const budgetData = {
             items: [
                 { id: 'b1', name: 'מחיה', amount: 15_000, frequency: 'monthly', status: 'active' },
@@ -127,7 +129,10 @@ describe('buildRetirementJourney', () => {
 
         expect(age65?.phase).toBe('pension');
         expect(age65.activePensionSources.map((s) => s.name)).toEqual(['ביטוח מנהלים']);
-        expect(age65.totalMonthlyIncome).toBe(age65.pensionNetMonthly + age65.niMonthly + age65.additionalIncomeMonthly);
+        // The savings complete the pension up to the target
+        expect(age65.portfolioNetMonthly).toBeGreaterThan(0);
+        expect(age65.totalMonthlyIncome).toBe(age65.targetMonthlyIncome);
+        expect(age65.totalMonthlyIncome).toBe(age65.portfolioNetMonthly + age65.pensionNetMonthly + age65.niMonthly + age65.additionalIncomeMonthly);
         expect(age65.interestEarned).toBeGreaterThan(0);
 
         expect(age66?.phase).toBe('pension');
@@ -139,7 +144,7 @@ describe('buildRetirementJourney', () => {
         expect(age67.niMonthly).toBe(2_800);
         expect(age67.monthlyExpense).toBe(15_000);
         // Total monthly income must equal ONLY actual income sources (never portfolio interest)
-        expect(age67.totalMonthlyIncome).toBe(age67.pensionNetMonthly + age67.niMonthly + age67.additionalIncomeMonthly);
+        expect(age67.totalMonthlyIncome).toBe(age67.portfolioNetMonthly + age67.pensionNetMonthly + age67.niMonthly + age67.additionalIncomeMonthly);
     });
 
     describe('CPI-linked pension income', () => {
@@ -157,10 +162,12 @@ describe('buildRetirementJourney', () => {
             for (const age of [67, 72]) {
                 const today = rowAt(age, { view: 'today' });
                 const account = rowAt(age, { view: 'account' });
-                const cpi = Math.pow(1.02, account.year - 2026);
+                const cpi = Math.pow(1.02, age - 50);
+                // National Insurance stays at today's known amount in both views
                 expect(today.niMonthly).toBe(2_800);
-                expect(account.niMonthly).toBe(Math.round(2_800 * cpi));
-                expect(Math.abs(account.pensionNetMonthly - today.pensionNetMonthly * cpi)).toBeLessThan(2);
+                expect(account.niMonthly).toBe(2_800);
+                const gross = (row) => row.activePensionSources.find((s) => s.type === 'pension').grossMonthly;
+                expect(Math.abs(gross(account) - gross(today) * cpi)).toBeLessThan(2);
             }
         });
 
@@ -189,6 +196,28 @@ describe('buildRetirementJourney', () => {
             expect(today.niMonthly).toBe(2_800);
             expect(rowAt(67, { view: 'account', inflationRate: 0 }).totalMonthlyIncome).toBe(today.totalMonthlyIncome);
         });
+    });
+
+    it('puts on the chart the balance at the age written on each row, the same as the summary cards', () => {
+        const inputs = makeBaseInputs({
+            currentAge: 52.3, retirementStartAge: 53.7, retirementEndAge: 60, currentSavings: 4_600_000,
+            enableBuckets: true, bucketSafeRate: 3, bucketSurplusRate: 6,
+        });
+        inputs.pensionIncomeSources = [...inputs.pensionIncomeSources,
+            { id: 'gemel', type: 'capital', name: 'גמל', startAge: 67, amount: 1_000_000, isLumpSum: true, enabled: true }];
+        const results = calculateRetirementProjection(inputs);
+        const { rows, summary } = buildRetirementJourney({ inputs, results });
+        const at = (key) => rows.find((r) => r.milestones.some((m) => m.key === key));
+
+        expect(at('ret_start').balanceAtAge).toBeCloseTo(summary.balanceAtRetirement, 0);
+        expect(at('ret_start').safeBucketAtAge).toBeCloseTo(results.safeBucketAtRetirement, 0);
+        expect(results.safeBucketAtRetirement).toBeGreaterThan(0);
+        expect(at('bridge_end').balanceAtAge).toBeCloseTo(summary.balanceAtBridgeEnd, 0);
+        // Capital paid at 67 is in the balance of age 67, not of 66
+        const official = at('official_age');
+        const lump = 1_000_000 * Math.pow(1.02, 67 - 52.3);
+        expect(official.balanceAtAge - rows[rows.indexOf(official) - 1].endBalance).toBeCloseTo(lump, 0);
+        expect(summary.savingYears).toBeCloseTo(1.4, 5);
     });
 
     it('handles empty or missing inputs safely', () => {

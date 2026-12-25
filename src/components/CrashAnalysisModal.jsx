@@ -12,6 +12,7 @@ import {
 import { useTheme } from '../contexts/ThemeContext';
 import { calculateRetirementProjection } from '../utils/calculator';
 import { generateScenarioRates } from '../utils/scenarioUtils';
+import { numberOr } from '../utils/numberOr';
 import { getCrashAIInsights } from '../utils/ai-insights';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, LineElement, PointElement, Title, Tooltip, Legend);
@@ -275,9 +276,9 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
     // Init extremes on first tab visit
     const computeExtremes = useCallback(() => {
         try {
-            const base = parseFloat(effectiveInputs?.annualReturnRate) || 6;
-            const safeRate = parseFloat(effectiveInputs?.bucketSafeRate) || 2;
-            const surplusRate = parseFloat(effectiveInputs?.bucketSurplusRate) || 6;
+            const base = numberOr(effectiveInputs?.annualReturnRate, 6);
+            const safeRate = numberOr(effectiveInputs?.bucketSafeRate, 2);
+            const surplusRate = numberOr(effectiveInputs?.bucketSurplusRate, 6);
 
             // Clear ALL per-year variable rate overrides so user's custom rates
             // don't interfere with the clean extremes scenarios. The scenario
@@ -455,7 +456,7 @@ export default function CrashAnalysisModal({ isOpen, onClose, analysisInputs, la
     const yearDetail = useMemo(() => {
         if (selectedYear == null || !sweepResults) return null;
         const scenario = analysisInputs?.scenario || {};
-        const baseRate = parseFloat(analysisInputs?.annualReturnRate) || 6;
+        const baseRate = numberOr(analysisInputs?.annualReturnRate, 6);
         const crashDepth = scenario.crashDepth ?? -20;
         const recoveryYears = scenario.recoveryYears ?? 5;
 

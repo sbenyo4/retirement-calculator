@@ -67,7 +67,6 @@ export function RetirementReport({ inputs, results, analytics, strategy, score, 
         [t('מס רווחי הון', 'Capital gains tax'), rate(inputs.taxRate)],
         [t('שיטת משיכה', 'Withdrawal method'), strategy],
         [t('יעד חודשי בסיסי', 'Base monthly target'), money(Number(inputs.monthlyNetIncomeDesired))],
-        [t('פנסיה בתחזית', 'Pension in projection'), inputs.includePensionInProjection ? t('כלולה', 'Included') : t('לא כלולה', 'Excluded')],
     ];
     const features = [
         inputs.enableBuckets && t('חלוקה לדליים', 'Buckets'),

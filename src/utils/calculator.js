@@ -23,7 +23,7 @@ const PASSTHROUGH_INPUT_KEYS = new Set([
     'bucketSafeRefill', 'bucketSafeRefillTaxable', 'withdrawalStrategy', 'safeVariableRates',
     'surplusVariableRates', 'targetEndBalance', 'fourPercentMode', 'autoDisablePastEvents', 'language',
     'additionalYearlyIncome', 'yearlyIncomeOverrides', 'yearlyIncomeOverridesParked', 'capeRatio', 'scenarioEnabled', 'scenario',
-    'pensionIncomeSources', 'includePensionInProjection', 'familyStatus', 'pensionInterestRate',
+    'pensionIncomeSources', 'familyStatus', 'pensionInterestRate', 'pensionRateStartAge',
     'pensionOfficialRetirementAge', 'pensionForm161d', 'manualAge', 'birthdate', 'fiscalParameters',
     'inflationModel', 'initialRealGainFromHistory',
 ]);
@@ -79,34 +79,33 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
     });
 
     // Pension lump sums (capital / provident / study funds, Form 161d commutation from the pension fund)
-    // enter the portfolio as one-time income when pension sources are included in the projection.
+    // enter the portfolio as one-time income.
     // The monthly annuities are handled separately in decumulation (buildProjectedPensionSchedule).
     const nominalModel = isNominalModel(parsedInputs);
     const cpiRate = parseFloat(parsedInputs.inflationRate) || 0;
-    if (parsedInputs.includePensionInProjection) {
-        const lumpSumNow = new Date();
-        const currentAgeForLumpSums = parseFloat(parsedInputs.currentAge) || 0;
-        const planEndAge = parseFloat(parsedInputs.retirementEndAge);
-        buildProjectedPensionLumpSums(parsedInputs).forEach((lump) => {
-            // Money paid from the end age on (e.g. manager's insurance at 65, pension at 67) funds the years
-            // after the plan, not the plan itself: it never enters the projected portfolio.
-            if (Number.isFinite(planEndAge) && lump.age >= planEndAge) return;
-            const monthsFromNow = getMonthsBetweenAges(currentAgeForLumpSums, lump.age);
-            // Lump sums dated in the past are assumed to be part of current savings already
-            if (monthsFromNow === null || monthsFromNow < 0) return;
-            const date = new Date(lumpSumNow.getFullYear(), lumpSumNow.getMonth() + monthsFromNow, 1);
-            parsedInputs.lifeEvents.push({
-                id: `pension_lump_${lump.id}`,
-                type: EVENT_TYPES.ONE_TIME_INCOME,
-                // Lump sums are in today's money; in the nominal model they grow with the CPI until paid
-                amount: nominalModel && cpiRate > 0 ? lump.amount * Math.pow(1 + cpiRate / 100, monthsFromNow / 12) : lump.amount,
-                startDate: { year: date.getFullYear(), month: date.getMonth() + 1 },
-                enabled: true,
-                isPensionLumpSum: true,
-                description: lump.label,
-            });
+    const lumpSumNow = new Date();
+    const currentAgeForLumpSums = parseFloat(parsedInputs.currentAge) || 0;
+    const planEndAge = parseFloat(parsedInputs.retirementEndAge);
+    buildProjectedPensionLumpSums(parsedInputs).forEach((lump) => {
+        // Money paid from the end age on (e.g. manager's insurance at 65, pension at 67) funds the years
+        // after the plan, not the plan itself: it never enters the projected portfolio.
+        if (Number.isFinite(planEndAge) && lump.age >= planEndAge) return;
+        const monthsFromNow = getMonthsBetweenAges(currentAgeForLumpSums, lump.age);
+        // Lump sums dated in the past are assumed to be part of current savings already
+        if (monthsFromNow === null || monthsFromNow < 0) return;
+        const date = new Date(lumpSumNow.getFullYear(), lumpSumNow.getMonth() + monthsFromNow, 1);
+        parsedInputs.lifeEvents.push({
+            id: `pension_lump_${lump.id}`,
+            type: EVENT_TYPES.ONE_TIME_INCOME,
+            // Lump sums are in today's money; in the nominal model they grow with the CPI until paid
+            // (the 161d exempt basket stays at today's value)
+            amount: nominalModel && cpiRate > 0 && lump.id !== 'form161d_commutation' ? lump.amount * Math.pow(1 + cpiRate / 100, monthsFromNow / 12) : lump.amount,
+            startDate: { year: date.getFullYear(), month: date.getMonth() + 1 },
+            enabled: true,
+            isPensionLumpSum: true,
+            description: lump.label,
         });
-    }
+    });
 
     const {
         currentAge,
@@ -399,6 +398,7 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
     return {
         history,
         balanceAtRetirement,
+        safeBucketAtRetirement: decumResult.initialSafeBalance || 0,
         taxExemptBalanceAtRetirement,
         taxExemptRatio,
         _accumResult: accumResult,
@@ -422,6 +422,9 @@ export function calculateRetirementProjection(inputs, t = null, options = null) 
         initialNetWithdrawal: decumResult.initialNetWithdrawal,
         averageGrossWithdrawal: statsResult.averageGrossWithdrawal,
         averageNetWithdrawal: statsResult.averageNetWithdrawal,
+        // What the household spends in the plan years: the portfolio draw plus the pension that replaces part of it
+        averageMonthlySpending: statsResult.averageNetWithdrawal
+            + (monthsInRetirement > 0 ? (decumResult.totalPensionSpent || 0) / monthsInRetirement : 0),
         maxSustainableNetWithdrawal: statsResult.maxSustainableNetWithdrawal,
         // Effective rates used for statistics (account for variable rates when enabled)
         effectiveRetirementRate,

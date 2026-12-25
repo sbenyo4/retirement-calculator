@@ -17,6 +17,7 @@ import { getUserSettings, setUserSettings } from '../utils/db';
 import { ValueViewToggle } from './common/ValueViewToggle';
 import { useDisplayPref } from '../utils/displayPrefs';
 import { canShowPurchasingPower } from '../utils/valueView';
+import { planReturnText } from '../utils/postPlanGrowth';
 import {
     buildEarlyPensionMatrix,
     getEligibleEarlyPensionSources,
@@ -648,17 +649,17 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
         }
         if (bestW.claimAge < base.claimAge) {
             return isHe
-                ? `עד גיל ${targetWealthAge}, הקדמת הקצבה לגיל ${bestW.claimAge} מנצחת ב־${fmtSignedShort(bestW.netWorthDeltaAtTarget, true)} — היא שומרת עוד ${fmtSignedShort(bestW.portfolioDeltaAtOfficial, true)} בתיק ההשקעות בגיל ${base.claimAge}, במחיר ירידה קבועה של ${formatCurrency(Math.abs(bestW.pensionDeltaAtSteady))}/ח׳ בקצבה.${bestW.breakEvenAgeVsOfficial ? ` גיל האיזון מול המתנה ל־${base.claimAge} הוא ${bestW.breakEvenAgeVsOfficial}.` : ` ההקדמה נשארת עדיפה גם בגיל 100.`}`
-                : `Through age ${targetWealthAge}, claiming early at ${bestW.claimAge} leads by ${fmtSignedShort(bestW.netWorthDeltaAtTarget, false)} — keeping ${fmtSignedShort(bestW.portfolioDeltaAtOfficial, false)} more invested at ${base.claimAge}, at the cost of ${formatCurrency(Math.abs(bestW.pensionDeltaAtSteady))}/mo lower permanent pension.${bestW.breakEvenAgeVsOfficial ? ` Break-even vs waiting to ${base.claimAge} is age ${bestW.breakEvenAgeVsOfficial}.` : ''}`;
+                ? `עד גיל ${targetWealthAge}, הקדמת הקצבה לגיל ${bestW.claimAge} מנצחת ב־${fmtSignedShort(bestW.netWorthDeltaAtTarget, true)} — היא שומרת עוד ${fmtSignedShort(bestW.portfolioDeltaAtOfficial, true)} בתיק ההשקעות בגיל ${base.claimAge}, במחיר ירידה קבועה של ${formatCurrency(Math.abs(bestW.pensionDeltaAtSteady))}/ח׳ בקצבה (בסכומי גיל ${analysis.horizonEvalAge}).${bestW.breakEvenAgeVsOfficial ? ` גיל האיזון מול המתנה ל־${base.claimAge} הוא ${bestW.breakEvenAgeVsOfficial}.` : ` ההקדמה נשארת עדיפה גם בגיל 100.`}`
+                : `Through age ${targetWealthAge}, claiming early at ${bestW.claimAge} leads by ${fmtSignedShort(bestW.netWorthDeltaAtTarget, false)} — keeping ${fmtSignedShort(bestW.portfolioDeltaAtOfficial, false)} more invested at ${base.claimAge}, at the cost of ${formatCurrency(Math.abs(bestW.pensionDeltaAtSteady))}/mo lower permanent pension (at age ${analysis.horizonEvalAge}).${bestW.breakEvenAgeVsOfficial ? ` Break-even vs waiting to ${base.claimAge} is age ${bestW.breakEvenAgeVsOfficial}.` : ''}`;
         }
         if (bestW.claimAge === base.claimAge) {
             return isHe
-                ? `המתנה לגיל הפרישה הרשמי (${base.claimAge}) עדיפה על הקדמה עד גיל ${targetWealthAge}.${bestEarly ? ` הקדמה לגיל ${bestEarly.claimAge} אמנם משאירה עוד ${fmtSignedShort(bestEarly.portfolioDeltaAtOfficial, true)} בתיק בגיל ${base.claimAge}, אבל הפגיעה בקצבה (${fmtSignedShort(bestEarly.pensionDeltaAtSteady, true)}/ח׳) והמס לפני 161ד עולים על החיסכון${bestEarly.breakEvenAgeVsOfficial ? ` כבר מגיל ${bestEarly.breakEvenAgeVsOfficial}` : ''}.` : ''}`
+                ? `המתנה לגיל הפרישה הרשמי (${base.claimAge}) עדיפה על הקדמה עד גיל ${targetWealthAge}.${bestEarly ? ` הקדמה לגיל ${bestEarly.claimAge} אמנם משאירה עוד ${fmtSignedShort(bestEarly.portfolioDeltaAtOfficial, true)} בתיק בגיל ${base.claimAge}, אבל הפגיעה בקצבה (${fmtSignedShort(bestEarly.pensionDeltaAtSteady, true)}/ח׳ בגיל ${analysis.horizonEvalAge}) והמס לפני 161ד עולים על החיסכון${bestEarly.breakEvenAgeVsOfficial ? ` כבר מגיל ${bestEarly.breakEvenAgeVsOfficial}` : ''}.` : ''}`
                 : `Waiting until official retirement age (${base.claimAge}) outperforms early claiming through age ${targetWealthAge}.`;
         }
         return isHe
-            ? `דחיית הקצבה לגיל ${bestW.claimAge} מנצחת עד גיל ${targetWealthAge} בפער של ${fmtSignedShort(bestW.netWorthDeltaAtTarget, true)} בזכות מקדם קצבה משופר (${bestW.appliedCoefficient} מול ${base.appliedCoefficient}) ותוספת קצבה קבועה של ${fmtSignedShort(bestW.pensionDeltaAtSteady, true)}/ח׳.`
-            : `Deferring pension to age ${bestW.claimAge} wins through age ${targetWealthAge} by ${fmtSignedShort(bestW.netWorthDeltaAtTarget, false)} thanks to a better annuity factor (${bestW.appliedCoefficient} vs ${base.appliedCoefficient}) and ${fmtSignedShort(bestW.pensionDeltaAtSteady, false)}/mo higher permanent pension.`;
+            ? `דחיית הקצבה לגיל ${bestW.claimAge} מנצחת עד גיל ${targetWealthAge} בפער של ${fmtSignedShort(bestW.netWorthDeltaAtTarget, true)} בזכות מקדם קצבה משופר (${bestW.appliedCoefficient} מול ${base.appliedCoefficient}) ותוספת קצבה קבועה של ${fmtSignedShort(bestW.pensionDeltaAtSteady, true)}/ח׳ (בסכומי גיל ${analysis.horizonEvalAge}).`
+            : `Deferring pension to age ${bestW.claimAge} wins through age ${targetWealthAge} by ${fmtSignedShort(bestW.netWorthDeltaAtTarget, false)} thanks to a better annuity factor (${bestW.appliedCoefficient} vs ${base.appliedCoefficient}) and ${fmtSignedShort(bestW.pensionDeltaAtSteady, false)}/mo higher permanent pension (at age ${analysis.horizonEvalAge}).`;
     })();
 
     const pillBtn = (active) =>
@@ -1129,7 +1130,7 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
                                     </th>
                                 ))}
                                 <th className="py-2 px-2 text-end font-semibold">
-                                    {isHe ? `סה״כ קצבה נטו (${analysis.officialAge}+)` : `Total Net Pension (${analysis.officialAge}+)`}
+                                    {isHe ? `סה״כ קצבה נטו (גיל ${analysis.horizonEvalAge})` : `Total Net Pension (age ${analysis.horizonEvalAge})`}
                                     <span className={`block text-[10px] font-normal ${muted}`}>
                                         {isHe ? 'ובהתחלה לפני 161ד' : '& initial pre-161d'}
                                     </span>
@@ -1137,7 +1138,11 @@ export default function EarlyPensionTab({ inputs, isLight, isHe, formatCurrency 
                                 <th className="py-2 px-2 text-end font-semibold">
                                     {isHe ? `תיק השקעות ב־${analysis.horizonEvalAge}` : `Portfolio at ${analysis.horizonEvalAge}`}
                                     <span className={`block text-[10px] font-normal ${muted}`}>
-                                        {isHe ? `צמיחה ${analysis.postOfficialRatePct}% מ־${analysis.bridgeStopAge}` : `${analysis.postOfficialRatePct}% growth from ${analysis.bridgeStopAge}`}
+                                        {analysis.rateStartAge > analysis.bridgeStopAge
+                                            ? (isHe
+                                                ? `צמיחה ${planReturnText(inputs, true)} עד גיל ${analysis.rateStartAge} ומשם ${analysis.pensionRatePct}%`
+                                                : `${planReturnText(inputs, false)} growth until ${analysis.rateStartAge}, then ${analysis.pensionRatePct}%`)
+                                            : (isHe ? `צמיחה ${analysis.pensionRatePct}% מ־${analysis.bridgeStopAge}` : `${analysis.pensionRatePct}% growth from ${analysis.bridgeStopAge}`)}
                                     </span>
                                 </th>
                                 <th className="py-2 px-2 text-end font-semibold">{isHe ? `הכנסה כוללת (${analysis.postOfficialRatePct}%+קצבה)` : `Total Income (${analysis.postOfficialRatePct}%+Pen)`}</th>

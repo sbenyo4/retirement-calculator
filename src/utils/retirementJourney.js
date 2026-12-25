@@ -3,16 +3,17 @@ import { isNominalModel } from './calculator';
 import { isLifeEventPast } from './calculators/helpers';
 import {
     buildPensionProjectionModel,
-    buildProjectedPensionLumpSums,
     calculateIncomeAtAge,
     calculateNationalInsurance,
+    getPensionView,
     resolveContributionYears,
 } from './pensionCalculator';
+import { simulatePostPlanSavings } from './postPlanSavings';
 import { buildBudgetIncomeByYear } from './retirementSummary';
 
 const EARLY_PENSION_EXTRA_YEARS = 5;
 
-function buildPensionModel(inputs, fiscalParameters, familyStatus) {
+function buildPensionModel(inputs, fiscalParameters, familyStatus, options) {
     const rawSources = Array.isArray(inputs?.pensionIncomeSources)
         ? inputs.pensionIncomeSources.filter((s) => s && s.enabled !== false)
         : [];
@@ -24,8 +25,7 @@ function buildPensionModel(inputs, fiscalParameters, familyStatus) {
             ...(fiscalParameters ? { fiscalParameters } : {}),
             ...(familyStatus ? { familyStatus } : {}),
         },
-        // Amounts in today's money, like the main projection: savings grow at the real rate until the annuity starts
-        { deflateReturns: true }
+        options
     );
 
     return {
@@ -147,6 +147,34 @@ function buildAdditionalIncomeMap(inputs) {
     return map;
 }
 
+/**
+ * Pension of a plan row. When a pension or National Insurance starts in the middle of the row (a fractional
+ * current age), the row shows the monthly average actually received in it, so pension and portfolio add up.
+ */
+function getPensionForPlanRow(pensionModel, age, paidMonthly, cpiPct) {
+    const current = getPensionAtAge(pensionModel, age);
+    const now = current.pensionNetMonthly + current.niMonthly;
+    if (!(paidMonthly > 0) || paidMonthly <= now * (1 + cpiPct / 100) + 1) return current;
+    const next = getPensionAtAge(pensionModel, age + 1);
+    const growth = next.pensionNetMonthly + next.niMonthly - now;
+    if (!(growth > 0)) return current;
+    const share = Math.min(1, (paidMonthly - now) / growth);
+    const blend = (a, b) => a + (b - a) * share;
+    const currentById = new Map(current.activeSources.map((s) => [s.id, s]));
+    return {
+        ...current,
+        pensionGrossMonthly: blend(current.pensionGrossMonthly, next.pensionGrossMonthly),
+        pensionNetMonthly: blend(current.pensionNetMonthly, next.pensionNetMonthly),
+        pensionTaxMonthly: blend(current.pensionTaxMonthly, next.pensionTaxMonthly),
+        niMonthly: blend(current.niMonthly, next.niMonthly),
+        activeSources: next.activeSources.map((s) => ({
+            ...s,
+            grossMonthly: blend(currentById.get(s.id)?.grossMonthly || 0, s.grossMonthly),
+            netMonthly: blend(currentById.get(s.id)?.netMonthly || 0, s.netMonthly),
+        })),
+    };
+}
+
 function buildLifeEventsByYear(inputs) {
     const byYear = new Map();
     const autoDisablePast = inputs?.autoDisablePastEvents !== false;
@@ -237,7 +265,10 @@ export function buildRetirementJourney({
     const cpiPct = Math.max(0, parseFloat(inputs.inflationRate) || 0);
     const officialAgeInt = Math.round(officialAge);
 
-    const pensionModel = buildPensionModel(inputs, fiscalParameters, familyStatus);
+    // The amounts every pension screen shows (see getPensionView)
+    const pensionModel = buildPensionModel(inputs, fiscalParameters, familyStatus, {
+        view: getPensionView(inputs, purchasingPowerView),
+    });
     const hasPension = Boolean(pensionModel);
     const additionalIncomeByYear = buildAdditionalIncomeMap(inputs);
     const lifeEventsByYear = buildLifeEventsByYear(inputs);
@@ -264,6 +295,7 @@ export function buildRetirementJourney({
         const contrib = !isDecum ? Math.max(0, Number(h.contribution) || 0) : 0;
         const grossW = isDecum ? Math.max(0, Number(h.yearlyGrossWithdrawal ?? h.withdrawal) || 0) : 0;
         const netW = isDecum ? Math.max(0, Number(h.yearlyNetWithdrawal ?? (grossW - (Number(h.yearlyTaxPaid) || 0))) || 0) : 0;
+        const pensionPaid = isDecum ? Math.max(0, Number(h.yearlyPensionIncome) || 0) : 0;
         const taxW = isDecum ? Math.max(0, (Number(h.yearlyTaxPaid) || 0) + (Number(h.safeRefillTax) || 0)) : 0;
 
         let interest = 0;
@@ -281,6 +313,7 @@ export function buildRetirementJourney({
                 ageInt: Math.floor(displayAge + 0.05),
                 phase: isDecum ? 'bridge' : 'accumulation',
                 isTransitionYear: false,
+                hasBuckets,
                 startBalance: i === 0 ? balance : prevBalance,
                 endBalance: balance,
                 safeBucket: hasBuckets ? Math.max(0, Number(h.safeBucket) || 0) : 0,
@@ -290,6 +323,7 @@ export function buildRetirementJourney({
                 yearlyContribution: contrib,
                 yearlyGrossWithdrawal: grossW,
                 yearlyNetWithdrawal: netW,
+                yearlyPensionIncome: pensionPaid,
                 yearlyTaxPaid: taxW,
                 interestEarned: interest,
                 decumMonths: isDecum ? (i > 0 ? Math.max(1, Math.round((h.month || 0) - (history[i - 1]?.month || 0))) : 12) : 0,
@@ -313,6 +347,7 @@ export function buildRetirementJourney({
             existing.yearlyContribution += contrib;
             existing.yearlyGrossWithdrawal += grossW;
             existing.yearlyNetWithdrawal += netW;
+            existing.yearlyPensionIncome += pensionPaid;
             existing.yearlyTaxPaid += taxW;
             existing.interestEarned += interest;
             const deltaM = i > 0 ? Math.max(0, Math.round((h.month || 0) - (history[i - 1]?.month || 0))) : 0;
@@ -330,95 +365,78 @@ export function buildRetirementJourney({
     const firstPensionAge = lastCore ? Math.max(retEndAgeInt, lastCore.ageInt + 1) : retEndAgeInt;
     const lastCoreYear = lastCore ? lastCore.year : Math.round(baseYear + (retEndAge - currentAge));
 
-    const toEffectiveRate = (nomPct) => {
-        if (purchasingPowerView || !nominalModel) {
-            return cpiPct > 0 ? ((1 + nomPct / 100) / (1 + cpiPct / 100)) - 1 : nomPct / 100;
-        }
-        return nomPct / 100;
-    };
-
-    // Post-bridge portfolio growth uses the user's configured conservative `pensionInterestRate` (e.g. 4%),
-    // matching PensionIncomeModal, AgeHorizonModal, EarlyPensionTab, and TotalBalancesModal.
-    const nominalPensionRatePct = inputs.pensionInterestRate !== undefined && inputs.pensionInterestRate !== ''
-        ? parseFloat(inputs.pensionInterestRate)
-        : (parseFloat(inputs.annualReturnRate) || 4);
-    const safePensionRatePct = Number.isFinite(nominalPensionRatePct) ? nominalPensionRatePct : 4;
-    const ratePostBridge = toEffectiveRate(safePensionRatePct);
-    const rateSafe = hasBuckets
-        ? toEffectiveRate(Math.min(safePensionRatePct, parseFloat(inputs.bucketSafeRate) || safePensionRatePct))
-        : ratePostBridge;
-    const rateSurplus = ratePostBridge;
-
-    // Pension, National Insurance and pension lump sums are in today's money and CPI-linked (as in the main
-    // projection): unchanged in the purchasing-power view, growing with the CPI in the account view.
-    const pensionCpiFactor = (yearsFromNow) => (
-        nominalModel && !purchasingPowerView && cpiPct > 0 ? Math.pow(1 + cpiPct / 100, yearsFromNow) : 1
-    );
-
-    // Collect ALL projected pension lump-sum capital sources (provident funds, severance, 161d commutation)
-    // that mature in Phase 3 (not already merged into the Phase 2 projection).
-    const includePensionInProj = Boolean(inputs.includePensionInProjection);
-    const lumpSumsByAge = new Map();
-    try {
-        const projectedLumps = buildProjectedPensionLumpSums({ ...inputs, includePensionInProjection: true }) || [];
-        for (const lump of projectedLumps) {
-            if (!lump || !(lump.amount > 0) || !Number.isFinite(lump.age)) continue;
-            const lumpAgeInt = Math.round(lump.age);
-            // Skip lump sums already merged into the bridge projection up to retEndAge
-            if (includePensionInProj && lumpAgeInt <= retEndAgeInt) continue;
-            if (lumpAgeInt < firstPensionAge || lumpAgeInt > journeyEndAge) continue;
-            const yearsToLump = Math.max(0, lumpAgeInt - currentAge);
-            const scaledAmt = lump.amount * pensionCpiFactor(yearsToLump);
-            lumpSumsByAge.set(lumpAgeInt, (lumpSumsByAge.get(lumpAgeInt) || 0) + Math.round(scaledAmt));
-        }
-    } catch { /* ignore lump-sum errors */ }
+    // The savings after the plan, the same as on every other screen: they complete the pension up to the target
+    const postPlan = simulatePostPlanSavings({
+        inputs: { ...inputs, ...(fiscalParameters ? { fiscalParameters } : {}), ...(familyStatus ? { familyStatus } : {}) },
+        results,
+        now,
+    });
+    const growth = postPlan.growth;
 
     let runningBal = lastCore ? lastCore.endBalance : 0;
-    let runningSafe = hasBuckets ? (lastCore?.safeBucket || 0) : 0;
-    let runningSurplus = hasBuckets ? (lastCore?.surplusBucket || Math.max(0, runningBal - runningSafe)) : runningBal;
 
     const pensionRows = [];
     for (let age = firstPensionAge; age <= journeyEndAge; age++) {
-        const year = lastCoreYear + 1 + (age - firstPensionAge);
+        const index = age - firstPensionAge;
+        const exactAge = retEndAge + index;
+        const total = postPlan.year(index);
+        const inView = (amount) => postPlan.toView(amount, exactAge, purchasingPowerView);
         const startBalance = runningBal;
-
-        if (hasBuckets) {
-            runningSafe = Math.max(0, runningSafe * (1 + rateSafe));
-            runningSurplus = Math.max(0, runningSurplus * (1 + rateSurplus));
-            runningBal = runningSafe + runningSurplus;
-        } else {
-            runningBal = Math.max(0, runningBal * (1 + ratePostBridge));
-        }
-
-        const interestEarned = runningBal - startBalance;
-        const injectedCommutation = lumpSumsByAge.get(age) || 0;
-        if (injectedCommutation > 0) {
-            runningBal += injectedCommutation;
-            if (hasBuckets) runningSurplus += injectedCommutation;
-        }
+        runningBal = postPlan.toView(total.endBalance, exactAge + 1, purchasingPowerView);
+        const lumpSum = inView(total.lumpSum);
+        // The balance at the plan's end age is shown without capital received that day, as in the summary
+        const startLump = index === 0 ? 0 : inView(total.startLump);
+        const gross = inView(total.gross);
+        const added = inView(total.added);
+        // Buckets exist only until the pension rate starts; from then on the savings are one sum
+        const safeShare = growth.safeShareAt(exactAge + 1);
 
         pensionRows.push({
-            year,
+            year: lastCoreYear + 1 + index,
             age,
             ageInt: age,
+            exactAge,
             phase: 'pension',
             isTransitionYear: false,
             startBalance,
             endBalance: runningBal,
-            safeBucket: hasBuckets ? runningSafe : 0,
-            surplusBucket: hasBuckets ? runningSurplus : 0,
+            hasBuckets: safeShare !== null,
+            safeBucket: runningBal * (safeShare ?? 0),
+            surplusBucket: safeShare === null ? 0 : runningBal * (1 - safeShare),
             yearlyContribution: 0,
-            yearlyGrossWithdrawal: 0,
-            yearlyNetWithdrawal: 0,
-            yearlyTaxPaid: 0,
-            interestEarned,
-            injectedCommutation,
+            yearlyGrossWithdrawal: gross,
+            yearlyNetWithdrawal: inView(total.net),
+            yearlyPensionIncome: inView(total.pension),
+            yearlyTaxPaid: inView(total.tax),
+            yearlySurplusAdded: added,
+            yearlyAdditionalIncome: inView(total.additional),
+            yearlySpending: inView(total.spending),
+            fundedShare: total.net + total.unfunded > 0 ? total.net / (total.net + total.unfunded) : 1,
+            interestEarned: runningBal - startBalance - lumpSum + gross - added,
+            injectedCommutation: Math.round(lumpSum),
+            startLump,
             decumMonths: 12,
             accumMonths: 0,
         });
     }
 
     const allRawRows = [...coreRows, ...pensionRows];
+
+    // The balance at the age written on the row, for the chart. A saving year is named by its last age and a
+    // retirement year by its first, so from retirement on it is the balance the year starts with.
+    allRawRows.forEach((row, i) => {
+        const previous = allRawRows[i - 1];
+        if (row.phase === 'accumulation') {
+            row.balanceAtAge = row.endBalance;
+            row.safeBucketAtAge = row.safeBucket;
+        } else if (!previous || previous.phase === 'accumulation') {
+            row.balanceAtAge = results.balanceAtRetirement ?? row.startBalance;
+            row.safeBucketAtAge = hasBuckets ? (results.safeBucketAtRetirement ?? row.safeBucket) : 0;
+        } else {
+            row.balanceAtAge = row.startBalance + (row.startLump || 0);
+            row.safeBucketAtAge = previous.safeBucket;
+        }
+    });
 
     // 3. Compute budget expenses for retirement years (bridge + pension only; NOT accumulation)
     const retirementYears = allRawRows
@@ -478,44 +496,48 @@ export function buildRetirementJourney({
         if (raw.phase !== 'accumulation') {
             const overrideVal = parseFloat(incomeOverrides[raw.year]);
             const rawTarget = Number.isFinite(overrideVal) && overrideVal > 0 ? overrideVal : baseDesiredMonthly;
-            const targetMonthly = purchasingPowerView && nominalModel && cpiPct > 0
+            const targetMonthly = raw.phase === 'pension' ? Math.round(raw.yearlySpending / 12) : purchasingPowerView && nominalModel && cpiPct > 0
                 ? Math.round(rawTarget / Math.pow(1 + cpiPct / 100, yearsFromNow))
                 : Math.round(rawTarget);
 
             const addIncRaw = additionalIncomeByYear[raw.year] || 0;
-            const additionalIncomeMonthly = purchasingPowerView && nominalModel && cpiPct > 0
+            const additionalIncomeMonthly = raw.phase === 'pension' ? Math.round(raw.yearlyAdditionalIncome / 12) : purchasingPowerView && nominalModel && cpiPct > 0
                 ? Math.round(addIncRaw / Math.pow(1 + cpiPct / 100, yearsFromNow))
                 : Math.round(addIncRaw);
 
-            const pensionInfo = getPensionAtAge(pensionModel, raw.ageInt);
-            const includePensionThisRow = raw.phase === 'pension' || Boolean(inputs.includePensionInProjection);
-            const pensionFactor = pensionCpiFactor(yearsFromNow);
-            const pensionNetMonthly = includePensionThisRow ? Math.round(pensionInfo.pensionNetMonthly * pensionFactor) : 0;
-            const pensionTaxMonthly = includePensionThisRow ? Math.round(pensionInfo.pensionTaxMonthly * pensionFactor) : 0;
-            const niMonthly = includePensionThisRow ? Math.round(pensionInfo.niMonthly * pensionFactor) : 0;
-            const activePensionSources = includePensionThisRow
-                ? pensionInfo.activeSources.map((s) => ({
-                    ...s,
-                    grossMonthly: Math.round(s.grossMonthly * pensionFactor),
-                    netMonthly: Math.round(s.netMonthly * pensionFactor),
-                }))
-                : [];
+            const activeDecumMonths = Math.max(1, Math.min(12, raw.decumMonths || 12));
+            const pensionInfo = getPensionForPlanRow(
+                pensionModel, raw.exactAge ?? raw.ageInt, raw.yearlyPensionIncome / activeDecumMonths, cpiPct
+            );
+            const pensionNetMonthly = Math.round(pensionInfo.pensionNetMonthly);
+            const pensionTaxMonthly = Math.round(pensionInfo.pensionTaxMonthly);
+            const niMonthly = Math.round(pensionInfo.niMonthly);
+            const activePensionSources = pensionInfo.activeSources.map((s) => ({
+                ...s,
+                grossMonthly: Math.round(s.grossMonthly),
+                netMonthly: Math.round(s.netMonthly),
+            }));
 
             // In bridge phase: portfolio withdrawal is the actual simulated net draw.
             // Note: history slices run on anniversary months (not Jan-Dec), so when yearlyIncomeOverrides
             // vary across calendar years, a funded FIXED-strategy slice can blend two adjacent years' targets.
             // Use the exact calendar-year target (matching Summary's Budget vs Target) when funded & FIXED.
-            const activeDecumMonths = Math.max(1, Math.min(12, raw.decumMonths || 12));
             const rawSimulatedPortfolioNet = raw.phase === 'bridge'
                 ? Math.round(raw.yearlyNetWithdrawal / activeDecumMonths)
                 : 0;
             const isFixedStrategy = !inputs.withdrawalStrategy || inputs.withdrawalStrategy === 'fixed' || results?.goalSeekBaseWithdrawal != null;
             const hasYearlyOverrides = Object.keys(incomeOverrides).length > 0;
+            // The pension rises with the CPI during the year while the row shows its amount at this age. When the
+            // year is funded, that small difference is not a shortfall: the portfolio pays exactly the rest.
+            const pensionIncome = pensionNetMonthly + niMonthly;
+            const isPensionTimingGap = !purchasingPowerView && pensionIncome > 0
+                && Math.abs(rawSimulatedPortfolioNet + additionalIncomeMonthly + pensionIncome - targetMonthly) <= pensionIncome * (cpiPct / 100);
             const portfolioNetMonthly = raw.phase === 'bridge'
-                ? (isFixedStrategy && hasYearlyOverrides && raw.endBalance > 0 && targetMonthly > 0
+                ? (isFixedStrategy && (hasYearlyOverrides || isPensionTimingGap) && raw.endBalance > 0 && targetMonthly > 0
                     ? Math.max(0, targetMonthly - additionalIncomeMonthly - pensionNetMonthly - niMonthly)
                     : rawSimulatedPortfolioNet)
-                : 0;
+                // After the plan the savings pay whatever the pension does not cover, as long as they last
+                : Math.round(raw.fundedShare * Math.max(0, targetMonthly - additionalIncomeMonthly - pensionNetMonthly - niMonthly));
 
             // Interest earned on remaining capital accumulates in the portfolio — NEVER counted as income
             const totalMonthlyIncome = portfolioNetMonthly + additionalIncomeMonthly + pensionNetMonthly + niMonthly;
@@ -528,15 +550,17 @@ export function buildRetirementJourney({
                 ? Math.round(totalMonthlyIncome - benchmarkExpense)
                 : 0;
 
-            const isDepletedInBridge = raw.phase === 'bridge' && raw.endBalance <= 0 && targetMonthly > (additionalIncomeMonthly + pensionNetMonthly + niMonthly);
+            const isDepleted = raw.phase === 'bridge'
+                ? raw.endBalance <= 0 && targetMonthly > (additionalIncomeMonthly + pensionNetMonthly + niMonthly)
+                : raw.fundedShare < 0.999;
             const expenseRatio = monthlyExpense != null && totalMonthlyIncome > 0
                 ? monthlyExpense / totalMonthlyIncome
                 : null;
             let status = 'healthy';
             let statusReason = null;
-            if (isDepletedInBridge || monthlyGap < -50) {
+            if (isDepleted || monthlyGap < -50) {
                 status = 'deficit';
-                statusReason = isDepletedInBridge ? 'depleted' : 'deficit';
+                statusReason = isDepleted ? 'depleted' : 'deficit';
             } else if (expenseRatio != null && expenseRatio > budgetTargetRatio + 0.005) {
                 status = 'tight';
                 statusReason = 'over_ratio';
@@ -546,6 +570,7 @@ export function buildRetirementJourney({
             }
 
             enriched.portfolioNetMonthly = portfolioNetMonthly;
+            enriched.surplusToSavingsMonthly = Math.round((raw.yearlySurplusAdded || 0) / 12);
             enriched.pensionNetMonthly = pensionNetMonthly;
             enriched.pensionTaxMonthly = pensionTaxMonthly;
             enriched.niMonthly = niMonthly;
@@ -562,7 +587,7 @@ export function buildRetirementJourney({
             enriched.periodMonths = raw.phase === 'bridge' ? activeDecumMonths : 12;
 
             // Mark pension sources that start at this age
-            if (pensionInfo.startingSources.length > 0 && includePensionThisRow) {
+            if (pensionInfo.startingSources.length > 0) {
                 for (const src of pensionInfo.startingSources) {
                     addMilestone(
                         enriched,
@@ -596,8 +621,12 @@ export function buildRetirementJourney({
                 has161d ? 'Pension Capital / 161d' : 'Pension Capital / Provident'
             );
         }
-        if (ranOutAgeInt != null && raw.ageInt === ranOutAgeInt && raw.phase === 'bridge') {
-            addMilestone(enriched, 'depletion', 'warning', `אזילת הון (גיל ${ranOutAgeInt})`, `Capital depleted (Age ${ranOutAgeInt})`);
+        const isDepletionRow = raw.phase === 'bridge'
+            ? ranOutAgeInt != null && raw.ageInt === ranOutAgeInt
+            : ranOutAgeInt == null && postPlan.depletedAtAge !== null
+                && postPlan.depletedAtAge >= raw.exactAge && postPlan.depletedAtAge < raw.exactAge + 1;
+        if (isDepletionRow) {
+            addMilestone(enriched, 'depletion', 'warning', `אזילת הון (גיל ${raw.ageInt})`, `Capital depleted (Age ${raw.ageInt})`);
         }
 
         return enriched;
@@ -634,11 +663,16 @@ export function buildRetirementJourney({
         journeyEndAge,
         phases: { accumulationCount, bridgeCount, pensionCount },
         summary: {
+            postPlanGrowth: growth,
             startBalance: firstRow?.startBalance ?? 0,
             startAge: firstRow?.ageInt ?? Math.floor(currentAge),
+            savingYears: Math.max(0, retStartAge - currentAge),
+            retirementAge: retStartAge,
+            endAge: retEndAge,
             balanceAtRetirement: results.balanceAtRetirement ?? retStartRow?.startBalance ?? 0,
             balanceAtBridgeEnd: results.balanceAtEnd ?? bridgeEndRow?.endBalance ?? 0,
             officialMonthlyIncome: officialRow?.totalMonthlyIncome ?? 0,
+            officialPortfolioDraw: officialRow?.portfolioNetMonthly ?? 0,
             officialPensionOnly: (officialRow?.pensionNetMonthly || 0) + (officialRow?.niMonthly || 0),
             officialAge: officialRow?.ageInt ?? officialAgeInt,
             deficitYears,

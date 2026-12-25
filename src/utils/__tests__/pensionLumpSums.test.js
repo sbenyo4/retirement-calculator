@@ -18,17 +18,17 @@ const capitalSource = (startAge, amount = 200000) => ({
     amount, startAge, endAge: null, enabled: true,
 });
 
-describe('pension lump sums in the main projection (includePensionInProjection)', () => {
+describe('pension lump sums in the main projection', () => {
     it('adds a capital lump sum received during retirement to the portfolio', () => {
         const sources = [capitalSource(60)];
-        const without = calculateRetirementProjection({ ...base, pensionIncomeSources: sources, includePensionInProjection: false });
-        const withLump = calculateRetirementProjection({ ...base, pensionIncomeSources: sources, includePensionInProjection: true });
+        const without = calculateRetirementProjection(base);
+        const withLump = calculateRetirementProjection({ ...base, pensionIncomeSources: sources });
         expect(withLump.balanceAtEnd - without.balanceAtEnd).toBeCloseTo(200000, 6);
     });
 
     it('adds a lump sum received before retirement to the balance at retirement', () => {
         const sources = [capitalSource(53)];
-        const withLump = calculateRetirementProjection({ ...base, pensionIncomeSources: sources, includePensionInProjection: true });
+        const withLump = calculateRetirementProjection({ ...base, pensionIncomeSources: sources });
         expect(withLump.balanceAtRetirement).toBeCloseTo(1200000, 6);
     });
 
@@ -43,7 +43,7 @@ describe('pension lump sums in the main projection (includePensionInProjection)'
             { id: 'ni', type: 'nationalInsurance', amount: 2500, startAge: 67, endAge: null, enabled: true },
         ];
         const withAfter = calculateRetirementProjection({
-            ...plan, pensionIncomeSources: sources, includePensionInProjection: true,
+            ...plan, pensionIncomeSources: sources,
             pensionForm161d: { commutationAmount: 150000, pastExemptSeverance: 0, commutationSource: 'pension' },
         });
         expect(withAfter.balanceAtEnd).toBeCloseTo(none.balanceAtEnd, 6);
@@ -51,8 +51,8 @@ describe('pension lump sums in the main projection (includePensionInProjection)'
     });
 
     it('ignores lump sums dated in the past and disabled sources', () => {
-        const past = calculateRetirementProjection({ ...base, pensionIncomeSources: [capitalSource(45)], includePensionInProjection: true });
-        const disabled = calculateRetirementProjection({ ...base, pensionIncomeSources: [{ ...capitalSource(60), enabled: false }], includePensionInProjection: true });
+        const past = calculateRetirementProjection({ ...base, pensionIncomeSources: [capitalSource(45)] });
+        const disabled = calculateRetirementProjection({ ...base, pensionIncomeSources: [{ ...capitalSource(60), enabled: false }] });
         const none = calculateRetirementProjection(base);
         expect(past.balanceAtEnd).toBeCloseTo(none.balanceAtEnd, 6);
         expect(disabled.balanceAtEnd).toBeCloseTo(none.balanceAtEnd, 6);
@@ -61,7 +61,7 @@ describe('pension lump sums in the main projection (includePensionInProjection)'
     it('injects the Form 161d commutation only when it comes out of the pension fund', () => {
         const pension = { id: 'p1', type: 'pension', amount: 6000, startAge: 67, endAge: null, isTaxable: true, enabled: true };
         const withSource = (commutationSource) => buildProjectedPensionLumpSums({
-            ...base, includePensionInProjection: true, pensionIncomeSources: [pension],
+            ...base, pensionIncomeSources: [pension],
             pensionForm161d: { commutationAmount: 150000, pastExemptSeverance: 0, commutationSource },
         });
         expect(withSource('pension')).toEqual([expect.objectContaining({ id: 'form161d_commutation', age: 67, amount: 150000 })]);
@@ -71,11 +71,12 @@ describe('pension lump sums in the main projection (includePensionInProjection)'
 
     it('clamps the injected commutation to the remaining exempt basket', () => {
         const lumps = buildProjectedPensionLumpSums({
-            ...base, includePensionInProjection: true,
+            ...base,
             pensionIncomeSources: [{ id: 'p1', type: 'pension', amount: 6000, startAge: 67, enabled: true }],
             pensionForm161d: { commutationAmount: 5000000, pastExemptSeverance: 100000, commutationSource: 'pension' },
         });
-        const basket = 5422 * 180 - 100000 * 1.35;
+        // Official age is reached after 2028, when 67% of the 9,430 ceiling is exempt
+        const basket = 6318 * 180 - 100000 * 1.35;
         expect(lumps[0].amount).toBeCloseTo(basket, 6);
     });
 });
@@ -100,7 +101,7 @@ describe('Form 161d annuity reduction coefficient', () => {
 });
 
 describe('pension summary does not double count lump sums already in the projected capital', () => {
-    it('skips lump sums / commutation up to retirementEndAge when capital includes them', () => {
+    it('adds only lump sums / commutation paid from retirementEndAge on', () => {
         const args = {
             incomeSources: [capitalSource(67, 100000)],
             retirementStartAge: 55, retirementEndAge: 67,
@@ -109,25 +110,9 @@ describe('pension summary does not double count lump sums already in the project
         };
         const atEnd = (summary) => summary.milestones.find(m => m.age === 67).accumulatedCapital;
         expect(atEnd(calculateRetirementIncomeSummary(args))).toBe(650000);
-        expect(atEnd(calculateRetirementIncomeSummary({ ...args, capitalIncludesProjectedLumpSums: true }))).toBe(500000);
-    });
-
-    it('carries lump sums received before retirementEndAge to the baseline when pension is NOT in the projection', () => {
-        const args = {
-            incomeSources: [capitalSource(60, 100000)],
-            retirementStartAge: 55, retirementEndAge: 67,
-            capital: 500000, monthlyExpenses: 0, capitalReturnRate: 0,
-            parameters: { officialRetirementAge: 67 },
-            currentAge: 50,
-        };
-        const atEnd = (summary) => summary.milestones.find(m => m.age === 67).accumulatedCapital;
-        // Separate pension capital: previously dropped entirely
-        expect(atEnd(calculateRetirementIncomeSummary(args))).toBe(600000);
-        // With growth from age 60 to 67
-        const grown = atEnd(calculateRetirementIncomeSummary({ ...args, capitalReturnRate: 4 }));
-        expect(grown).toBeCloseTo(500000 + 100000 * Math.pow(1.04, 7), -1);
-        // Already received (before current age) → not added
-        expect(atEnd(calculateRetirementIncomeSummary({ ...args, currentAge: 62 }))).toBe(500000);
+        // Paid before the plan ends: already in the projected balance
+        const longer = calculateRetirementIncomeSummary({ ...args, retirementEndAge: 68 });
+        expect(longer.milestones.find(m => m.age === 68).accumulatedCapital).toBe(500000);
     });
 
     it("does not add a 'provident' 161d commutation on top of a listed provident / capital source", () => {

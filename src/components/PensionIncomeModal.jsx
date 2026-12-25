@@ -6,7 +6,11 @@ import { useTheme } from '../contexts/ThemeContext';
 import { formatCurrency as formatCurrencyUtil } from '../utils/formatters';
 import { X, Wallet, Check, TrendingUp, Settings, Table, Sparkles, Loader2, Clock, BarChart3, Scale } from 'lucide-react';
 import { getPensionAIInsights, classifyAiError } from '../utils/ai-insights';
-import { calculateNationalInsurance, getNationalInsuranceSourceParameters, calculateIncomeAtAge, calculateRetirementIncomeSummary, createDefaultIncomeSources, projectCurrentPensionSource, resolveContributionYears } from '../utils/pensionCalculator';
+import { numberOr } from '../utils/numberOr';
+import { getPostPlanGrowth, planReturnText } from '../utils/postPlanGrowth';
+import { simulatePostPlanSavings } from '../utils/postPlanSavings';
+import { RateStartAgeInput } from './pension/RateStartAgeInput';
+import { calculateNationalInsurance, getNationalInsuranceSourceParameters, calculateIncomeAtAge, calculateRetirementIncomeSummary, getPensionView, isCountedPensionSource, createDefaultIncomeSources, projectCurrentPensionSource, resolveContributionYears } from '../utils/pensionCalculator';
 import { FiscalUpdateModal } from './FiscalUpdateModal';
 import { ValueViewToggle } from './common/ValueViewToggle';
 import { ConfirmDialog } from './common/ConfirmDialog';
@@ -28,7 +32,7 @@ export { PensionIncomeButton } from './PensionIncomeButton';
 /**
  * Main Pension Income Modal
  */
-export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, accountResults, onClose, onSave, onToggleIncludeInProjection, t, language, aiProvider, aiModel, apiKeyOverride, geminiApiKey, fiscalParameters, familyStatus, onUpdateFiscalData, getCachedAIAnalysis, onCacheAIAnalysis }) {
+export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, accountResults, onClose, onSave, t, language, aiProvider, aiModel, apiKeyOverride, geminiApiKey, fiscalParameters, familyStatus, onUpdateFiscalData, getCachedAIAnalysis, onCacheAIAnalysis }) {
 
     const { theme } = useTheme();
     const isLight = theme === 'light';
@@ -177,6 +181,10 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
     const canUndoSources = sourcesHistoryIdx.current > 0;
     const canRedoSources = sourcesHistoryIdx.current < sourcesHistory.current.length - 1;
     void sourcesHistoryVersion; // consumed only to trigger re-render
+    // Age from which the savings grow at this rate; null = the plan's end age. The setting is shared by all profiles,
+    // so an age below this plan's end is kept as saved and simply has no effect here.
+    const savedRateStartAge = numberOr(inputs.pensionRateStartAge, null);
+    const [rateStartAge, setRateStartAge] = useState(savedRateStartAge);
     const [pensionInterestRate, setPensionInterestRate] = useState(() => inputs.pensionInterestRate !== undefined ? parseFloat(inputs.pensionInterestRate) : 4);
     const pensionManagerInsuranceAge = inputs.pensionManagerInsuranceAge !== undefined
         ? parseFloat(inputs.pensionManagerInsuranceAge)
@@ -213,10 +221,12 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
     // Lock body scroll when modal is open
     useBodyScrollLock(true);
 
-    // Monthly expenses - use average from results (considers life events) if available
+    // Monthly expenses - average spending in the plan years (considers life events), including what a pension
+    // that already started pays for. Not the portfolio draw, which shrinks when a pension starts.
     // Falls back to initial value if no results yet
-    // Expenses stay as in the account in every view (only the accumulated capital follows the purchasing-power view)
-    const monthlyExpenses = (results?.valueView === 'today' ? accountResults?.averageNetWithdrawal : results?.averageNetWithdrawal)
+    // Expenses, capital and pension all follow the chosen view, so they can be compared with each other
+    const monthlyExpenses = results?.averageMonthlySpending
+        || results?.averageNetWithdrawal
         || parseFloat(inputs.monthlyNetIncomeDesired) || 10000;
     const retirementStartAge = parseFloat(inputs.retirementStartAge) || 67;
     const retirementEndAge = parseFloat(inputs.retirementEndAge) || 90;
@@ -243,7 +253,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
     }, [maslekaTargetYears]);
 
     // Use Balance at End of Period as requested by user
-    // Purchasing-power view applies to the accumulated capital only; pension sources and amounts stay as entered
+    // The income sources tab lists the amounts as entered; every calculated pension amount follows the view
     const capitalInPurchasingPower = results?.valueView === 'today';
     const capitalAtRetirement = useMemo(() => {
         // Strict check: if balanceAtEnd exists (even if 0), use it.
@@ -254,13 +264,21 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
         return results?.balanceAtRetirement || 0;
     }, [results]);
 
-    // The capital keeps growing at the pension interest rate after the plan ends. In the purchasing-power
-    // view the capital is in today's money, so it grows at the real rate (pension rate net of inflation):
-    // otherwise later ages (e.g. 67) would mix today's money with future shekels.
-    const cpiForCapital = parseFloat(inputs?.inflationRate) || 0;
-    const capitalReturnRate = capitalInPurchasingPower && cpiForCapital > 0
-        ? ((1 + pensionInterestRate / 100) / (1 + cpiForCapital / 100) - 1) * 100
-        : pensionInterestRate;
+    // After the plan ends the capital keeps growing at the plan's return until the age set here, and then at the
+    // pension interest rate. In the purchasing-power view the capital is in today's money, so it grows only by
+    // the return above inflation: otherwise later ages (e.g. 67) would mix today's money with future shekels.
+    const growth = useMemo(
+        () => getPostPlanGrowth({ ...inputs, pensionInterestRate, pensionRateStartAge: rateStartAge }, results, { real: capitalInPurchasingPower }),
+        [inputs, pensionInterestRate, rateStartAge, results, capitalInPurchasingPower]
+    );
+
+    // The savings after the plan's end age, with everything as set in this window (also before it is saved)
+    const planInputs = useMemo(() => ({
+        ...inputs, pensionInterestRate, pensionRateStartAge: rateStartAge, pensionIncomeSources: incomeSources,
+        pensionOfficialRetirementAge: effectiveOfficialRetirementAge, pensionForm161d, familyStatus,
+        fiscalParameters: { ...(fiscalParameters || {}), ignoreIncomeTest: true },
+    }), [inputs, pensionInterestRate, rateStartAge, incomeSources, effectiveOfficialRetirementAge, pensionForm161d, familyStatus, fiscalParameters]);
+    const postPlan = useMemo(() => simulatePostPlanSavings({ inputs: planInputs, results }), [planInputs, results]);
 
     // Update National Insurance when age changes or income sources change
     const niSourceSettings = incomeSources.find(s => s.type === 'nationalInsurance');
@@ -286,27 +304,37 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
         });
     }, [retirementStartAge, calculateEffectiveNI, deferralYears, niQualifiedDeferralYears, niHealthInsuranceDeduction]);
 
+    const pensionParameters = useMemo(() => {
+        const officialAge = parseFloat(pensionOfficialRetirementAge) || 67;
+        return {
+            ...(fiscalParameters || {}),
+            familyStatus,
+            retirementAge: officialAge,
+            officialRetirementAge: officialAge,
+            currentAge: parseFloat(inputs?.currentAge),
+            pensionView: getPensionView(
+                { currentAge: inputs?.currentAge, inflationRate: inputs?.inflationRate, inflationModel: inputs?.inflationModel },
+                capitalInPurchasingPower
+            ),
+        };
+    }, [fiscalParameters, familyStatus, pensionOfficialRetirementAge, inputs?.currentAge, inputs?.inflationRate, inputs?.inflationModel, capitalInPurchasingPower]);
+
     // Calculate summary (Pshur exemption applies only from official retirement age, not early retirement)
     const summary = useMemo(() => {
-        const officialAge = parseFloat(pensionOfficialRetirementAge) || 67;
         return calculateRetirementIncomeSummary({
-            capitalIncludesProjectedLumpSums: Boolean(inputs?.includePensionInProjection),
             currentAge: parseFloat(inputs?.currentAge),
             incomeSources,
             retirementStartAge,
             retirementEndAge,
             capital: capitalAtRetirement,
             monthlyExpenses,
-            capitalReturnRate,
-            capitalGainsTaxRate: parseFloat(inputs?.taxRate) || 0,
+            postPlan,
             yearlyIncomeOverrides: inputs?.yearlyIncomeOverrides || null,
             additionalYearlyIncome: inputs?.additionalYearlyIncome || null,
             lifeEvents: inputs?.lifeEvents || null,
-            parameters: fiscalParameters
-                ? { ...fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus, ignoreIncomeTest: true, form161d: pensionForm161d }
-                : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge, ignoreIncomeTest: true, form161d: pensionForm161d }
+            parameters: { ...pensionParameters, ignoreIncomeTest: true, form161d: pensionForm161d }
         });
-    }, [incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, pensionForm161d, inputs?.includePensionInProjection, inputs?.currentAge, inputs?.taxRate, inputs?.yearlyIncomeOverrides, inputs?.additionalYearlyIncome, inputs?.lifeEvents]);
+    }, [incomeSources, retirementStartAge, retirementEndAge, capitalAtRetirement, monthlyExpenses, postPlan, pensionParameters, pensionForm161d, inputs?.currentAge, inputs?.yearlyIncomeOverrides, inputs?.additionalYearlyIncome, inputs?.lifeEvents]);
 
     const assetEditor = useCurrentAssetEditor({
         language, effectiveOfficialRetirementAge, inputs, pensionInterestRate, setIncomeSourcesTracked,
@@ -491,11 +519,10 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
 
     // Total gross annuity income (excluding lump sums) at pension period end
     const incomeAtPensionAge = useMemo(() => {
-        const officialAge = parseFloat(pensionOfficialRetirementAge) || 67;
         // Filter only annuity sources (not lump sums)
-        const annuitySources = incomeSources.filter(s => !s.isLumpSum);
-        return calculateIncomeAtAge(annuitySources, retirementEndAge, fiscalParameters ? { ...fiscalParameters, retirementAge: officialAge, officialRetirementAge: officialAge, familyStatus } : { familyStatus, retirementAge: officialAge, officialRetirementAge: officialAge });
-    }, [incomeSources, retirementEndAge, fiscalParameters, familyStatus, pensionOfficialRetirementAge]);
+        const annuitySources = incomeSources.filter(s => isCountedPensionSource(s) && !s.isLumpSum);
+        return calculateIncomeAtAge(annuitySources, retirementEndAge, pensionParameters);
+    }, [incomeSources, retirementEndAge, pensionParameters]);
 
     const deferralCalc = useMemo(() => {
         const niSource = incomeSources.find(s => s.type === 'nationalInsurance' && s.enabled !== false);
@@ -516,50 +543,16 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
         const deferredNet = deferredNi.calculationDetails?.netMonthly ?? deferredGross;
         const deltaNet = deferredNet - baseNet;
 
-        // Compute the baseline (no-deferral) portfolio balance at NI start age.
-        // We can't use summary.milestones because those already reflect the current
-        // deferral setting (NI startAge pushed forward), creating a circular dependency.
-        // Instead, build a separate no-deferral summary to get the true baseline balance.
-        const noDeferralSources = incomeSources.map(s =>
-            s.type === 'nationalInsurance'
-                ? { ...s, amount: niGross, startAge: niStartAge, niDeferralYears: 0 }
-                : s
-        );
-        const noDeferralSummary = calculateRetirementIncomeSummary({
-            capitalIncludesProjectedLumpSums: Boolean(inputs?.includePensionInProjection),
-            currentAge: parseFloat(inputs?.currentAge),
-            incomeSources: noDeferralSources,
-            retirementStartAge,
-            retirementEndAge,
-            capital: capitalAtRetirement,
-            monthlyExpenses,
-            capitalReturnRate,
-            capitalGainsTaxRate: parseFloat(inputs?.taxRate) || 0,
-            yearlyIncomeOverrides: inputs?.yearlyIncomeOverrides || null,
-            additionalYearlyIncome: inputs?.additionalYearlyIncome || null,
-            lifeEvents: inputs?.lifeEvents || null,
-            parameters: fiscalParameters
-                ? { ...fiscalParameters, retirementAge: parseFloat(pensionOfficialRetirementAge) || 67, officialRetirementAge: parseFloat(pensionOfficialRetirementAge) || 67, familyStatus, ignoreIncomeTest: true }
-                : { familyStatus, retirementAge: parseFloat(pensionOfficialRetirementAge) || 67, officialRetirementAge: parseFloat(pensionOfficialRetirementAge) || 67, ignoreIncomeTest: true }
-        });
-        const noDeferralMilestone = noDeferralSummary.milestones.find(m => m.age === niStartAge);
-        const balAtNiAge = noDeferralMilestone?.accumulatedCapital ?? capitalAtRetirement;
-
-        // Project the portfolio balance during deferral years.
-        // During deferral, the user does NOT receive NI, so they must fund
-        // the full expense gap from capital. We simulate: capital grows by
-        // return, but the monthly deficit is higher by the missing NI amount.
-        const returnRate = pensionInterestRate / 100;
-        let projectedBalance = balAtNiAge;
-        for (let y = 0; y < deferralYears; y++) {
-            projectedBalance = projectedBalance * (1 + returnRate) - baseNet * 12;
-        }
+        // Both choices are the same until National Insurance starts. While it is deferred the savings pay instead of it.
+        const balanceInView = (age) => postPlan.toView(postPlan.at(age).balance, Math.max(age, retirementEndAge), capitalInPurchasingPower);
+        const balAtNiAge = balanceInView(niStartAge);
+        const projectedBalance = balanceInView(niStartAge + deferralYears);
         const fundingCost = baseNet * 12 * deferralYears;
         const breakEvenAge = (deltaNet > 0 && deferralYears > 0)
             ? niStartAge + deferralYears + Math.ceil(fundingCost / deltaNet / 12)
             : null;
-        return { niStartAge, niGross, deferredGross, baseNet, deferredNet, deltaNet, balAtNiAge, projectedBalance: Math.max(0, projectedBalance), fundingCost, breakEvenAge };
-    }, [deferralYears, incomeSources, capitalAtRetirement, pensionInterestRate, calculateEffectiveNI, retirementStartAge, retirementEndAge, monthlyExpenses, capitalReturnRate, fiscalParameters, familyStatus, pensionOfficialRetirementAge, inputs?.includePensionInProjection, inputs?.currentAge, inputs?.taxRate, inputs?.yearlyIncomeOverrides, inputs?.additionalYearlyIncome, inputs?.lifeEvents]);
+        return { niStartAge, niGross, deferredGross, baseNet, deferredNet, deltaNet, balAtNiAge, projectedBalance, fundingCost, breakEvenAge };
+    }, [deferralYears, incomeSources, calculateEffectiveNI, retirementStartAge, retirementEndAge, postPlan, capitalInPurchasingPower]);
 
     // Guard against staying on a hidden tab (e.g., if NI is disabled while on 'deferral' or AI panel clears)
     useEffect(() => {
@@ -593,7 +586,8 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
             await onSave(incomeSources, pensionInterestRate, aiInsight, maslekaSummary, {
                 officialRetirementAge: pensionOfficialRetirementAge,
                 managerInsuranceAge: pensionManagerInsuranceAge,
-                form161d: pensionForm161d
+                form161d: pensionForm161d,
+                rateStartAge
             });
         } catch {
             setSaveFailed(true);
@@ -619,6 +613,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
         const sourcesChanged =
             JSON.stringify(clean(incomeSources)) !== JSON.stringify(clean(initialIncomeSources)) ||
             pensionInterestRate !== initialRate ||
+            rateStartAge !== savedRateStartAge ||
             pensionOfficialRetirementAge !== initialOfficialAge ||
             pensionManagerInsuranceAge !== initialManagerAge ||
             pensionForm161d.pastExemptSeverance !== initialForm161d.pastExemptSeverance ||
@@ -627,7 +622,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
         const aiChanged = aiInsight !== null && JSON.stringify(aiInsight) !== JSON.stringify(inputs.pensionAIInsight ?? null);
         const maslekaChanged = JSON.stringify(maslekaSummary ?? null) !== JSON.stringify(inputs.pensionMaslekaSummary ?? null);
         return sourcesChanged || aiChanged || maslekaChanged;
-    }, [incomeSources, initialIncomeSources, pensionInterestRate, pensionOfficialRetirementAge, pensionManagerInsuranceAge, pensionForm161d, inputs, aiInsight, maslekaSummary]);
+    }, [incomeSources, initialIncomeSources, pensionInterestRate, rateStartAge, savedRateStartAge, pensionOfficialRetirementAge, pensionManagerInsuranceAge, pensionForm161d, inputs, aiInsight, maslekaSummary]);
 
     const pensionAIInputs = useMemo(() => {
         const { pensionAIInsight: _omit, ...restInputs } = inputs;
@@ -642,9 +637,14 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
         language
     }), [inputs.pensionIncomeSources, summary, pensionAIInputs, aiProvider, aiModel, language]);
 
+    const analysedStartAgeRef = useRef(rateStartAge);
     useEffect(() => {
         const analysis = getCachedAIAnalysis?.(pensionAICacheKey) || inputs.pensionAIInsight || null;
+        const startAgeMoved = analysedStartAgeRef.current !== rateStartAge;
+        analysedStartAgeRef.current = rateStartAge;
         if (!analysis) {
+            // Moving the start age of the rate keeps the analysis on screen, also one that was not saved yet
+            if (startAgeMoved) return;
             setAiInsight(null);
             setAiError(null);
             return;
@@ -652,7 +652,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
         setAiInsight(analysis);
         setAiError(null);
         setAiPanelVisible(true);
-    }, [getCachedAIAnalysis, pensionAICacheKey, inputs.pensionAIInsight]);
+    }, [getCachedAIAnalysis, pensionAICacheKey, inputs.pensionAIInsight, rateStartAge]);
 
     // Clear AI insight when user modifies data — stale insight shouldn't linger
     useEffect(() => {
@@ -780,6 +780,10 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                                             step="0.5"
                                         />
                                         <span className={`text-[10px] ${isLight ? 'text-amber-600' : 'text-amber-400'}`}>%</span>
+                                        <RateStartAgeInput
+                                            value={rateStartAge} minAge={retirementEndAge} onChange={setRateStartAge}
+                                            isLight={isLight} language={language}
+                                        />
                                     </div>
                                     {/* Tooltip via Portal - rendered at body level */}
                                     {showRateTooltip && rateTooltipRef.current && ReactDOM.createPortal(
@@ -806,8 +810,8 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                                             }}
                                         >
                                             {language === 'he'
-                                                ? 'שיעור התשואה השנתית על ההון הצבור בפרישה. משפיע על צמיחת ההון, גיל דלדול ההון, ועל שדה "קצבה מריבית בלבד" בפירוט לפי גיל.'
-                                                : 'Annual return rate on accumulated capital in retirement. Affects capital growth, depletion age, and the "Interest-Only Income" field in age milestones.'
+                                                ? `שיעור התשואה השנתית על ההון הצבור מגיל ${growth.startAge}. עד אז ההון צומח בתשואת התוכנית (${planReturnText(inputs, true)}). ברירת המחדל היא גיל הסיום (${retirementEndAge}), ואפשר לקבוע גיל מאוחר יותר. משפיע על צמיחת ההון, גיל דלדול ההון, ועל שדה "קצבה מריבית בלבד" בפירוט לפי גיל.`
+                                                : `Annual return rate on accumulated capital from age ${growth.startAge}. Until then it grows at the plan's return (${planReturnText(inputs, false)}). The default is the plan's end age (${retirementEndAge}); you can set a later age. Affects capital growth, depletion age, and the "Interest-Only Income" field in age milestones.`
                                             }
                                         </div>,
                                         document.body
@@ -863,35 +867,6 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                                 <div className={`text-lg font-bold ${isLight ? 'text-orange-700' : 'text-orange-300'}`}>{formatCurrency(monthlyExpenses)}</div>
                             </div>
                         </div>
-
-                        {/* Toggle: integrate projected net pension + NI into main calculator projection */}
-                        {onToggleIncludeInProjection && (
-                            <div className={`flex items-center justify-between gap-3 px-3 py-2 rounded-lg border ${inputs.includePensionInProjection
-                                ? (isLight ? 'bg-emerald-50 border-emerald-200' : 'bg-emerald-500/10 border-emerald-500/30')
-                                : (isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10')}`}
-                            >
-                                <div className="min-w-0">
-                                    <div className={`text-xs font-semibold ${isLight ? 'text-slate-800' : 'text-white'}`}>
-                                        {language === 'he' ? 'שלב קצבאות פנסיה וביטוח לאומי בתחזית הראשית' : 'Include pension & National Insurance in main projection'}
-                                    </div>
-                                    <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-                                        {language === 'he'
-                                            ? 'מפחית אוטומטית את המשיכה הנדרשת מהתיק החל מגיל הזכאות (כולל דליים ומונטה-קרלו).'
-                                            : 'Automatically reduces required portfolio withdrawals from eligibility age (including buckets & Monte Carlo).'}
-                                    </p>
-                                </div>
-                                <button
-                                    type="button"
-                                    dir="ltr"
-                                    role="switch"
-                                    aria-checked={Boolean(inputs.includePensionInProjection)}
-                                    onClick={() => onToggleIncludeInProjection(!inputs.includePensionInProjection)}
-                                    className={`relative w-10 h-5 rounded-full transition-colors shrink-0 ${inputs.includePensionInProjection ? 'bg-emerald-500' : (isLight ? 'bg-slate-300' : 'bg-gray-600')}`}
-                                >
-                                    <span className={`absolute top-0.5 left-0 w-4 h-4 bg-white rounded-full shadow transition-transform ${inputs.includePensionInProjection ? 'translate-x-5' : 'translate-x-0.5'}`} />
-                                </button>
-                            </div>
-                        )}
 
                         {/* Section Tabs (Segmented Control) */}
                         <div className={`flex flex-wrap sm:flex-nowrap p-1 gap-1 rounded-xl shrink-0 border ${isLight ? 'bg-slate-200/70 border-slate-200/80' : 'bg-slate-900/50 border-white/10'}`}>
@@ -1067,6 +1042,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                                 findMatchedMaslekaItem={findMatchedMaslekaItem}
                                 maslekaAppliedKey={maslekaAppliedKey}
                                 maslekaDisplaySummary={maslekaDisplaySummary} assetEditor={assetEditor}
+                                pensionView={pensionParameters.pensionView}
                             />
                         )}
 
@@ -1077,6 +1053,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                                 currentAge={inputs.currentAge}
                                 defaultStartAge={retirementEndAge}
                                 defaultReturnRate={pensionInterestRate}
+                                pensionView={pensionParameters.pensionView}
                                 language={language}
                                 isLight={isLight}
                                 onSelectSource={setSourceStatsSource}
@@ -1101,8 +1078,8 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                             <PensionExemptionPanel
                                 incomeSources={incomeSources}
                                 effectiveOfficialRetirementAge={effectiveOfficialRetirementAge}
-                                fiscalParameters={fiscalParameters} familyStatus={familyStatus}
-                                retirementEndAge={retirementEndAge} inputs={inputs}
+                                pensionParameters={pensionParameters} familyStatus={familyStatus}
+                                retirementEndAge={retirementEndAge} inputs={inputs} growth={growth}
                                 pensionForm161d={pensionForm161d} setPensionForm161d={setPensionForm161d}
                                 isLight={isLight} language={language}
                             />
@@ -1112,12 +1089,11 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                         {activeTab === 'milestones' && (
                             <PensionMilestones
                                 pensionOfficialRetirementAge={pensionOfficialRetirementAge}
-                                fiscalParameters={fiscalParameters} pensionForm161d={pensionForm161d}
+                                pensionParameters={pensionParameters} pensionForm161d={pensionForm161d}
                                 inputs={inputs} retirementEndAge={retirementEndAge}
                                 incomeSources={incomeSources} retirementStartAge={retirementStartAge}
                                 capitalAtRetirement={capitalAtRetirement} monthlyExpenses={monthlyExpenses}
-                                capitalReturnRate={capitalReturnRate} familyStatus={familyStatus}
-                                pensionInterestRate={pensionInterestRate} isLight={isLight} t={t}
+                                planInputs={planInputs} results={results} growth={growth} isLight={isLight} t={t}
                                 language={language} setPensionForm161d={setPensionForm161d}
                                 formatCurrency={formatCurrency} summary={summary}
                             />

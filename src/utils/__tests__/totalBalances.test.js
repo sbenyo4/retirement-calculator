@@ -11,7 +11,6 @@ const BASE_INPUTS = {
     annualReturnRate: 6,
     pensionInterestRate: 4,
     pensionOfficialRetirementAge: 67,
-    includePensionInProjection: false,
     pensionIncomeSources: [
         {
             id: 'mgr',
@@ -74,9 +73,16 @@ const BASE_RESULTS = {
     balanceAtEnd: 6_800_000,
 };
 
+// The pension at 65 pays exactly for the target, so between 65 and 67 the savings only grow
+const COVERED_INPUTS = {
+    ...BASE_INPUTS,
+    inflationRate: 0,
+    monthlyNetIncomeDesired: computeAge67ComparisonMetrics(BASE_INPUTS, { balanceAtEnd: 1 }).pensionNetAtEnd,
+};
+
 describe('calculateTotalBalances', () => {
     it('computes today, retirement, and end totals excluding sources marked includedInSavings', () => {
-        const res = calculateTotalBalances({ inputs: BASE_INPUTS, accountResults: BASE_RESULTS });
+        const res = calculateTotalBalances({ inputs: COVERED_INPUTS, accountResults: BASE_RESULTS });
 
         // Liquid matches inputs/results
         expect(res.liquid.today).toBe(4_500_000);
@@ -148,11 +154,10 @@ describe('calculateTotalBalances', () => {
         expect(endVal.annuityMonthly).toBeGreaterThan(0);
     });
 
-    it('avoids double-counting lump sums already merged into portfolio when includePensionInProjection is true', () => {
+    it('avoids double-counting lump sums already merged into the portfolio before the plan ends', () => {
         const lumpInputs = {
             ...BASE_INPUTS,
             retirementEndAge: 65,
-            includePensionInProjection: true,
             pensionIncomeSources: [
                 {
                     id: 'prov',
@@ -187,7 +192,7 @@ describe('calculateTotalBalances', () => {
     });
 
     it('computeAge67ComparisonMetrics returns net monthly pension at 67 and liquid savings at 67 (excluding provident)', () => {
-        const metrics = computeAge67ComparisonMetrics(BASE_INPUTS, BASE_RESULTS, 67);
+        const metrics = computeAge67ComparisonMetrics(COVERED_INPUTS, BASE_RESULTS, 67);
         // Liquid savings at 67 = 6.8M grown 2 years at 4% (excluding provident/pension capital)
         expect(metrics.savingsAt67).toBe(Math.round(6_800_000 * Math.pow(1.04, 2)));
         // Net monthly pension at 65 (endAge) includes only mgr (starts at 65); at 67 includes mgr + pen + NI

@@ -10,7 +10,7 @@ const groups = [
     ['monthlyContribution', 'monthlyContribution'],
     ['monthlyNetIncomeDesired', 'monthlyNetIncomeDesired', 'yearlyIncomeOverrides'],
     ['withdrawalStrategy', 'withdrawalStrategy', 'withdrawalPercentage', 'targetEndBalance'],
-    ['pension', 'includePensionInProjection', 'contributionYears'],
+    ['pension', 'pensionIncomeSources', 'pensionInterestRate', 'pensionRateStartAge', 'pensionOfficialRetirementAge', 'pensionForm161d', 'contributionYears'],
     ['additional', 'additionalYearlyIncome'],
     ['events', 'lifeEvents'],
     ['annualReturnRate', 'annualReturnRate'],

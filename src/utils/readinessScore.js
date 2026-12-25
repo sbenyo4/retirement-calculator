@@ -123,7 +123,7 @@ export function computeReadinessScore(context, results, extraCap = 100) {
 }
 
 /** The criteria for one plan (the parts of the AI context the score uses) */
-export function computeReadinessCriteria(inputs, results, budgetData = null, budgetPreferences = null) {
+export function computeReadinessCriteria(inputs, results, budgetData = null, budgetPreferences = null, yearsAhead = 0) {
     let crashSummary = null;
     let monteCarlo = null;
     let historicalBacktest = null;
@@ -136,6 +136,7 @@ export function computeReadinessCriteria(inputs, results, budgetData = null, bud
     try {
         budgetSummary = budgetData
             ? summarizeBudgetData(budgetData, inputs, undefined, undefined, {
+                yearsAhead,
                 targetRatio: budgetPreferences?.targetRatio ?? getBudgetTargetRatio(),
                 ...((budgetPreferences?.inflateBudget ?? getDisplayPref('budgetInflation'))
                     ? { inflationRate: budgetInflationRate(inputs) } : {}),
@@ -389,17 +390,17 @@ function shiftEventDate(d, yearsAhead) {
     return Number.isFinite(yr) ? `${yr - yearsAhead}${m[2]}` : d;
 }
 
-function interpolateHistoryBalance(history, targetAge, fallbackBalance) {
+function interpolateHistoryValue(history, targetAge, fallbackBalance, field = 'balance') {
     if (!Array.isArray(history) || history.length === 0) return fallbackBalance;
-    if (targetAge <= history[0].age) return Number(history[0].balance) || 0;
+    if (targetAge <= history[0].age) return Number(history[0][field]) || 0;
     const last = history[history.length - 1];
-    if (targetAge >= last.age) return Number(last.balance) || 0;
+    if (targetAge >= last.age) return Number(last[field]) || 0;
     for (let i = 0; i < history.length - 1; i++) {
         const a0 = Number(history[i].age);
         const a1 = Number(history[i + 1].age);
         if (targetAge >= a0 && targetAge <= a1) {
-            const b0 = Number(history[i].balance) || 0;
-            const b1 = Number(history[i + 1].balance) || 0;
+            const b0 = Number(history[i][field]) || 0;
+            const b1 = Number(history[i + 1][field]) || 0;
             if (a1 === a0) return b1;
             const t = (targetAge - a0) / (a1 - a0);
             return b0 + (b1 - b0) * t;
@@ -410,8 +411,9 @@ function interpolateHistoryBalance(history, targetAge, fallbackBalance) {
 
 /**
  * Builds the plan's inputs as they will look `yearsAhead` calendar years from today,
- * assuming the plan unfolds as projected (portfolio at projected nominal balance,
- * inflation applied to desired spending, and year-keyed overrides/events shifted forward).
+ * assuming the plan unfolds as projected (portfolio at projected nominal balance and accrued gain,
+ * year-keyed overrides/events shifted forward). Withdrawals stay exactly as set: fixed shekels, never
+ * raised by inflation. Only the budget may grow with it.
  */
 export function buildFutureYearPlanInputs(inputs, baseProjection, yearsAhead, nowYear = new Date().getFullYear()) {
     const base = { ...inputs, targetEndBalance: '' };
@@ -422,14 +424,13 @@ export function buildFutureYearPlanInputs(inputs, baseProjection, yearsAhead, no
     const retEndAge = parseFloat(inputs?.retirementEndAge) || retStartAge + 1;
     const futureAge = Math.min(retEndAge, Math.round((currentAge + yearsAhead) * 100) / 100);
     const futureBalance = Math.max(0, Math.round(
-        interpolateHistoryBalance(baseProjection?.history, futureAge, parseFloat(inputs?.currentSavings) || 0)
+        interpolateHistoryValue(baseProjection?.history, futureAge, parseFloat(inputs?.currentSavings) || 0)
+    ));
+    // The gain accrued by then stays taxable when it is withdrawn; it must not turn into tax-free principal
+    const futureGain = Math.max(0, Math.round(
+        futureBalance - interpolateHistoryValue(baseProjection?.history, futureAge, futureBalance, 'taxBasis')
     ));
     const minSourceYear = nowYear + yearsAhead;
-    const inflationPct = parseFloat(inputs?.inflationRate) || 0;
-    const inflFactor = (inputs?.inflationModel !== 'real' && inflationPct > 0)
-        ? Math.pow(1 + inflationPct / 100, yearsAhead)
-        : 1;
-    const baseDesired = parseFloat(inputs?.monthlyNetIncomeDesired) || 0;
 
     const shiftedAdditionalIncome = Array.isArray(inputs?.additionalYearlyIncome)
         ? inputs.additionalYearlyIncome
@@ -473,9 +474,9 @@ export function buildFutureYearPlanInputs(inputs, baseProjection, yearsAhead, no
         ...base,
         currentAge: futureAge,
         currentSavings: futureBalance,
+        initialRealGain: futureGain,
         ...(origTaxExempt > 0 ? { taxExemptSavings: scaledTaxExempt } : {}),
         retirementStartAge: Math.max(futureAge, retStartAge),
-        monthlyNetIncomeDesired: Math.round(baseDesired * inflFactor),
         yearlyIncomeOverrides: shiftYearMap(inputs?.yearlyIncomeOverrides, yearsAhead, minSourceYear),
         variableRates: shiftYearMap(inputs?.variableRates, yearsAhead, minSourceYear),
         safeVariableRates: shiftYearMap(inputs?.safeVariableRates, yearsAhead, minSourceYear),
@@ -487,7 +488,7 @@ export function buildFutureYearPlanInputs(inputs, baseProjection, yearsAhead, no
 
 /**
  * Evaluates the deterministic readiness score (0–100) for every future year from today
- * through `retirementEndAge`, assuming the plan unfolds as projected with inflation.
+ * through `retirementEndAge`, assuming the plan unfolds as projected.
  */
 export async function computeYearsAheadReadinessScores(inputs, {
     budgetData = null,
@@ -522,7 +523,7 @@ export async function computeYearsAheadReadinessScores(inputs, {
         const projectedBalance = Math.max(0, Math.round(
             k === 0
                 ? (parseFloat(inputs?.currentSavings) || 0)
-                : interpolateHistoryBalance(baseProjection?.history, futureAge, parseFloat(inputs?.currentSavings) || 0)
+                : interpolateHistoryValue(baseProjection?.history, futureAge, parseFloat(inputs?.currentSavings) || 0)
         ));
 
         // Final plan year (0 years left): plan reached its end age with positive balance -> 100, else 0
@@ -552,7 +553,7 @@ export async function computeYearsAheadReadinessScores(inputs, {
         }
 
         const { score, cap } = computeReadinessScore(
-            computeReadinessCriteria(futureInputs, candidateResults, budgetData, budgetPreferences),
+            computeReadinessCriteria(futureInputs, candidateResults, budgetData, budgetPreferences, k),
             candidateResults,
         );
 

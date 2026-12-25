@@ -15,12 +15,12 @@ describe('saved profile comparison', () => {
     const settings = { familyStatus: 'single', autoDisablePastEvents: false, fourPercentMode: 'initial' };
     const plan = normalizeInputs({
         currentAge: 50, retirementStartAge: 60, retirementEndAge: 80,
-        currentSavings: 2000000, monthlyNetIncomeDesired: 15000, includePensionInProjection: true,
+        currentSavings: 2000000, monthlyNetIncomeDesired: 15000,
     });
 
-    it.each([true, false])('matches opening the profile with pension inclusion %s', include => {
+    it.each([true, false])('matches opening the profile, whatever the removed inclusion switch was (%s)', include => {
         const saved = normalizeInputs(stripGlobalPensionFields({ ...plan, ...globals, includePensionInProjection: include }));
-        const active = { ...globals, includePensionInProjection: !include, monthlyNetIncomeDesired: 9000 };
+        const active = { ...globals, monthlyNetIncomeDesired: 9000 };
         const context = projectionContext(active, settings, 'he', 31);
         const compared = savedProjectionInputs(saved, context);
         const opened = { ...mergeGlobalPensionFields(normalizeInputs(saved), globals), ...settings, language: 'he', capeRatio: 31 };
@@ -29,8 +29,8 @@ describe('saved profile comparison', () => {
         const result = project(compared);
         expect(result.balanceAtEnd).toBeCloseTo(project(opened).balanceAtEnd, 2);
         const withoutPension = project({ ...saved, pensionIncomeSources: [] });
-        if (include) expect(result.balanceAtEnd).toBeGreaterThan(withoutPension.balanceAtEnd);
-        else expect(result.balanceAtEnd).toBeCloseTo(withoutPension.balanceAtEnd, 2);
+        expect(saved).not.toHaveProperty('includePensionInProjection');
+        expect(result.balanceAtEnd).toBeGreaterThan(withoutPension.balanceAtEnd);
     });
 
     it('uses current fiscal settings while preserving each profile’s own pensionIncomeSources', () => {

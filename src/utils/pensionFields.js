@@ -12,6 +12,7 @@
 
 export const GLOBAL_PENSION_FIELD_ENTRIES = Object.freeze([
     { docKey: 'interestRate',          inputKey: 'pensionInterestRate',          isArray: false },
+    { docKey: 'rateStartAge',          inputKey: 'pensionRateStartAge',          isArray: false },
     { docKey: 'officialRetirementAge', inputKey: 'pensionOfficialRetirementAge', isArray: false },
     { docKey: 'managerInsuranceAge',   inputKey: 'pensionManagerInsuranceAge',   isArray: false },
     { docKey: 'form161d',              inputKey: 'pensionForm161d',              isArray: false },

@@ -1,6 +1,8 @@
 import { getProviderEnvKey } from '../config/ai-models';
+import { pensionRateStartAge } from './postPlanGrowth';
 import { withRetry } from './aiRetry';
 import { DEFAULT_TAX_BRACKETS } from './fiscalDefaults';
+import { pensionExemptionAtOfficialAge } from './pensionCalculator';
 import { capeToWithdrawalRate } from './calculators/helpers.js';
 
 /**
@@ -216,7 +218,7 @@ export function buildChatSystemPrompt(inputs, results, language) {
     } catch {}
 
     // Pension exemption (פטור מקצבה מזכה) - 2026
-    const pensionExemption = inputs.fiscalParameters?.pensionExemption || { rate: 0.575, maxMonthly: 5422, maxQualifiedIncome: 9430 };
+    const pensionExemption = pensionExemptionAtOfficialAge(inputs);
 
     return `You are a knowledgeable retirement planning advisor.
 Answer questions about the user's personal retirement plan using their data below.
@@ -249,7 +251,8 @@ USER PROFILE:
 - Withdrawal strategy: ${withdrawalStrategyText}
 - Portfolio strategy: ${bucketText}
 
-PENSION / INCOME SOURCES (${inputs.includePensionInProjection ? 'INCLUDED in main projection withdrawals from eligibility age' : 'separate from main portfolio projection'}):${pensionRate !== null ? `\n- Pension fund assumed return rate: ${pensionRate}%/yr` : ''}
+PENSION / INCOME SOURCES (INCLUDED in main projection withdrawals from each source's start age; sources starting at or after the end age fund later years only):${pensionRate !== null ? `\n- Pension fund assumed return rate, and growth of the remaining savings from age ${pensionRateStartAge(inputs)}: ${pensionRate}%/yr (until that age the savings grow at the plan's own return)` : ''}
+- After the plan's end age the pension pays for the monthly target (fixed in shekels). What it does not cover is drawn from the savings together with the capital gains tax, and a surplus is added to them.
   ${pensionText}
 ${maslekaSection}${pensionAiSection}
 ADDITIONAL INCOME (reduces savings withdrawal during active periods):
@@ -263,7 +266,7 @@ ${crashText}
 
 ISRAELI TAX RULES (used by the calculator):
 - Income tax brackets (monthly): ${bracketsText}
-- Pension income exemption (פטור מקצבה מזכה): ${Math.round(pensionExemption.rate * 100)}% of qualifying pension is exempt, up to ${currency}${pensionExemption.maxMonthly}/mo (qualifying income cap: ${currency}${pensionExemption.maxQualifiedIncome}/mo)
+- Pension income exemption (פטור מקצבה מזכה): ${Math.round(pensionExemption.rate * 1000) / 10}% of qualifying pension is exempt, up to ${currency}${pensionExemption.maxMonthly}/mo (qualifying income cap: ${currency}${pensionExemption.maxQualifiedIncome}/mo)
 - Capital gains tax on savings withdrawals: ${inputs.taxRate ?? 25}% (flat, applied in calculator)
 - NI (Bituach Leumi): paid from age 67, income test applies ages 67–70 (work income only)
 

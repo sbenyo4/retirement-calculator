@@ -595,6 +595,70 @@ describe('screens render without errors', () => {
         expect(headerOrder()).toEqual(['פרופיל בית', 'פרופיל אלף']);
     });
 
+    it('compare mode: the journey button opens the journey, and the picker switches the profile and keeps the year', async () => {
+        const { ResultsDashboard } = await import('../components/ResultsDashboard');
+        const profiles = [
+            { id: 'p1', name: 'פרופיל אלף', data: inputs },
+            { id: 'p2', name: 'פרופיל בית', data: { ...inputs, retirementStartAge: 60, retirementEndAge: 80, inflationRate: 0 } },
+            { id: 'p3', name: 'לא בהשוואה', data: { ...inputs, retirementStartAge: 58 } },
+        ];
+        const onFullWidthChange = vi.fn();
+        await renderSettled(
+            <ResultsDashboard
+                results={results} inputs={inputs} setInputs={noop} t={t} language={language}
+                calculationMode="compare" profiles={profiles} selectedProfileIds={['p2', 'p1']} profileContext={{ language }}
+                setSelectedProfileIds={noop} onFullWidthChange={onFullWidthChange}
+                profileResults={profiles.slice(0, 2).map(p => ({ id: p.id, name: p.name, inputs: p.data, results }))}
+                setShowInterestSensitivity={noop} setShowIncomeSensitivity={noop} setShowAgeSensitivity={noop}
+            />
+        );
+        await act(async () => { fireEvent.click(screen.getByTestId('compare-journeys-btn')); });
+        const picker = await screen.findByTestId('journey-profile-select');
+        expect([...picker.options].map(o => o.textContent)).toEqual(['פרופיל בית', 'פרופיל אלף', 'לא בהשוואה']);
+        await screen.findByTestId('retirement-journey-view');
+        const view = () => screen.getByTestId('retirement-journey-view').textContent;
+        const year = () => screen.getByTestId('journey-selected-year-card').textContent.match(/20\d\d/)[0];
+        expect(view()).toContain('פרישה בגיל 60');
+        expect(onFullWidthChange).toHaveBeenLastCalledWith(true);
+
+        await act(async () => { fireEvent.keyDown(window, { key: 'ArrowRight' }); });
+        await act(async () => { fireEvent.keyDown(window, { key: 'ArrowRight' }); });
+        const chosen = year();
+        await act(async () => { fireEvent.change(picker, { target: { value: 'p1' } }); });
+        expect(view()).toContain('פרישה בגיל 55');
+        expect(year()).toBe(chosen);
+
+        // Quick buttons only for the compared profiles
+        expect(screen.queryByRole('button', { name: 'לא בהשוואה' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'פרופיל אלף' })).toHaveAttribute('aria-pressed', 'true');
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'פרופיל בית' })); });
+        expect(view()).toContain('פרישה בגיל 60');
+        expect(year()).toBe(chosen);
+        expect(picker.value).toBe('p2');
+        // Nothing to convert in this profile: the toggle keeps its place, disabled
+        expect(screen.getByTestId('value-view-toggle')).toBeDisabled();
+
+        await act(async () => { fireEvent.click(screen.getByTestId('journey-back-btn')); });
+        expect(screen.queryByTestId('retirement-journey-view')).toBeNull();
+        expect(screen.getByTestId('compare-journeys-btn')).toBeInTheDocument();
+        expect(onFullWidthChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it('journey: a partial last plan year shows the totals of its own months, and yearly rates are not shown as one rate', async () => {
+        const { default: RetirementJourneyView } = await import('../components/RetirementJourneyView');
+        const plan = {
+            ...inputs, manualAge: true, currentAge: 52.7, retirementStartAge: 53.7, retirementEndAge: 60, enableBuckets: false,
+            monthlyNetIncomeDesired: 12000, yearlyIncomeOverrides: {}, additionalYearlyIncome: [], pensionIncomeSources: [],
+            variableRatesEnabled: true, variableRates: { 2030: 3, 2031: 9 },
+        };
+        await renderSettled(<RetirementJourneyView inputs={plan} results={calculateRetirementProjection(plan)} language={language} />);
+        await act(async () => { fireEvent.click(screen.getByTestId('journey-toggle-table-btn')); });
+        const row = [...document.querySelectorAll('tbody tr')].find(r => /4 חודשים/.test(r.textContent));
+        expect(row.textContent).toContain('48,000');
+        expect(row.textContent).not.toContain('144,000');
+        expect(screen.getByTestId('journey-plan-rate').textContent).toMatch(/^תשואה משתנה · ממוצע [\d.]+%$/);
+    });
+
     it('InputForm', async () => {
         const { default: InputForm } = await import('../components/InputForm');
         await renderSettled(<InputForm inputs={inputs} setInputs={noop} t={t} language={language} results={results} activeView="parameters" setActiveView={noop} />);
@@ -665,7 +729,7 @@ describe('screens render without errors', () => {
         const { PensionIncomeModal } = await import('../components/PensionIncomeModal');
         const save = vi.fn();
         await renderSettled(
-            <PensionIncomeModal inputs={inputs} results={results} onClose={noop} onSave={save} onToggleIncludeInProjection={noop} t={t} language={language} familyStatus="single" />
+            <PensionIncomeModal inputs={inputs} results={results} onClose={noop} onSave={save} t={t} language={language} familyStatus="single" />
         );
         const openSources = () => fireEvent.click(screen.getByRole('button', { name: /מקורות הכנסה/ }));
         openSources();
@@ -729,6 +793,81 @@ describe('screens render without errors', () => {
         expect(screen.getAllByTestId('value-view-toggle').length).toBe(2);
     }, 30000);
 
+    it('PensionIncomeModal: the start age of the interest rate defaults to the end age, cannot be earlier, and is saved', async () => {
+        const { PensionIncomeModal } = await import('../components/PensionIncomeModal');
+        const save = vi.fn().mockResolvedValue(undefined);
+        await renderSettled(
+            <PensionIncomeModal inputs={inputs} results={results} onClose={noop} onSave={save} t={t} language={language} familyStatus="single" />
+        );
+        const end = Number(inputs.retirementEndAge);
+        const field = screen.getByTestId('pension-rate-start-age');
+        const type = (value) => { fireEvent.change(field, { target: { value } }); fireEvent.blur(field); };
+        const saved = async () => {
+            await act(async () => { fireEvent.click(screen.getByText(t('save')).closest('button')); });
+            return save.mock.calls.at(-1)[4].rateStartAge;
+        };
+        expect(field).toHaveValue(end);
+        type(String(end + 3));
+        expect(field).toHaveValue(end + 3);
+        expect(await saved()).toBe(end + 3);
+        type(String(end - 5));
+        expect(field).toHaveValue(end);
+        type(String(end + 2));
+        type('');
+        expect(field).toHaveValue(end);
+        // Arrow keys move it a year at a time and stop at the end age
+        fireEvent.keyDown(field, { key: 'ArrowUp' });
+        fireEvent.keyDown(field, { key: 'ArrowUp' });
+        expect(field).toHaveValue(end + 2);
+        for (let i = 0; i < 4; i++) fireEvent.keyDown(field, { key: 'ArrowDown' });
+        expect(field).toHaveValue(end);
+    });
+
+    it.each(['saved', 'not saved yet'])('PensionIncomeModal: moving the start age of the rate keeps the AI analysis (%s)', async (kind) => {
+        const { PensionIncomeModal } = await import('../components/PensionIncomeModal');
+        const analysis = { summary: 'x' };
+        const save = vi.fn().mockResolvedValue(undefined);
+        let firstKey = null;
+        const cached = (key) => { firstKey ??= key; return kind !== 'saved' && key === firstKey ? analysis : null; };
+        await renderSettled(
+            <PensionIncomeModal inputs={{ ...inputs, pensionAIInsight: kind === 'saved' ? analysis : null }} results={results} onClose={noop} onSave={save}
+                t={t} language={language} familyStatus="single" aiProvider="gemini" aiModel="m" getCachedAIAnalysis={cached} />
+        );
+        const entries = () => screen.getAllByText('ניתוח AI').length;
+        const before = entries();
+        expect(before).toBe(2); // the button in the header and the tab
+        const field = screen.getByTestId('pension-rate-start-age');
+        for (let i = 0; i < 3; i++) await act(async () => { fireEvent.keyDown(field, { key: 'ArrowUp' }); });
+        expect(entries()).toBe(before);
+        await act(async () => { fireEvent.click(screen.getByText(t('save')).closest('button')); });
+        expect(save.mock.calls.at(-1)[2]).toEqual(analysis);
+    });
+
+    it('CustomSelect: the open list is outside the panel, so nothing can cover or cut it, and picking closes it', async () => {
+        const { CustomSelect } = await import('../components/common/CustomSelect');
+        const onChange = vi.fn();
+        const options = Array.from({ length: 12 }, (_, i) => ({ value: `p${i}`, label: `פרופיל ${i}` }));
+        await renderSettled(<div data-testid="panel"><CustomSelect value="p9" onChange={onChange} options={options} /></div>);
+        fireEvent.click(screen.getByRole('button', { name: 'פרופיל 9' }));
+        const list = screen.getByRole('listbox');
+        expect(screen.getByTestId('panel').contains(list)).toBe(false);
+        expect(list.querySelectorAll('[role="option"]').length).toBe(12);
+        fireEvent.mouseDown(screen.getByRole('option', { name: 'פרופיל 3' }));
+        expect(onChange).toHaveBeenCalledWith('p3');
+        expect(screen.queryByRole('listbox')).toBeNull();
+    });
+
+    it('AgeHorizonModal: savings grow at the plan return only until the chosen age', async () => {
+        const { default: AgeHorizonModal } = await import('../components/AgeHorizonModal');
+        const plan = { ...inputs, annualReturnRate: 6, pensionInterestRate: 4, retirementEndAge: 85 };
+        const view = await renderSettled(<AgeHorizonModal inputs={plan} onClose={noop} t={t} language={language} />);
+        expect(document.body.textContent).toContain('ההון צומח 4% בשנה');
+        view?.unmount?.();
+        document.body.innerHTML = '';
+        await renderSettled(<AgeHorizonModal inputs={{ ...plan, pensionRateStartAge: 90 }} onClose={noop} t={t} language={language} />);
+        expect(document.body.textContent).toContain('עד גיל 90 ומשם 4%');
+    });
+
     it('PensionIncomeModal: age cards split capital and interest into savings vs pension capital sources', async () => {
         const { PensionIncomeModal } = await import('../components/PensionIncomeModal');
         const planInputs = {
@@ -739,7 +878,7 @@ describe('screens render without errors', () => {
             ],
         };
         await renderSettled(
-            <PensionIncomeModal inputs={planInputs} results={calculateRetirementProjection(planInputs)} onClose={noop} onSave={noop} onToggleIncludeInProjection={noop} t={t} language={language} familyStatus="single" />
+            <PensionIncomeModal inputs={planInputs} results={calculateRetirementProjection(planInputs)} onClose={noop} onSave={noop} t={t} language={language} familyStatus="single" />
         );
         const capitalSplits = screen.getAllByTestId('capital-split');
         const interestSplits = screen.getAllByTestId('interest-split');
@@ -750,7 +889,7 @@ describe('screens render without errors', () => {
         expect(capitalSplits.at(-1).querySelector('.truncate')).toBeNull(); // never cut
     }, 30000);
 
-    it('PensionIncomeModal: purchasing-power view changes only the accumulated capital', async () => {
+    it('PensionIncomeModal: purchasing-power view applies to capital and expenses alike', async () => {
         const { PensionIncomeModal } = await import('../components/PensionIncomeModal');
         const { toPurchasingPower } = await import('../utils/valueView');
         const inflInputs = { ...inputs, inflationRate: 2 };
@@ -758,14 +897,36 @@ describe('screens render without errors', () => {
         const today = toPurchasingPower(account, inflInputs);
         const digits = (el) => Number(el.textContent.replace(/\D/g, ''));
         await renderSettled(
-            <PensionIncomeModal inputs={inflInputs} results={today} accountResults={account} valueViewEnabled onClose={noop} onSave={noop} onToggleIncludeInProjection={noop} t={t} language={language} familyStatus="single" />
+            <PensionIncomeModal inputs={inflInputs} results={today} accountResults={account} valueViewEnabled onClose={noop} onSave={noop} t={t} language={language} familyStatus="single" />
         );
         expect(screen.getByTestId('value-view-toggle')).toBeInTheDocument();
         expect(digits(screen.getByTestId('pension-capital'))).toBe(Math.round(today.balanceAtEnd));
         expect(screen.getByTestId('pension-capital').getAttribute('title')).toContain('בחשבון');
-        // Expenses stay as in the account
+        // Expenses are shown in the same money as the capital and the pension
         const expensesLabel = screen.getAllByText(t('monthlyExpenses') || 'הוצאות חודשיות')[0];
-        expect(digits(expensesLabel.nextElementSibling)).toBe(Math.round(account.averageNetWithdrawal));
+        expect(digits(expensesLabel.nextElementSibling)).toBe(Math.round(today.averageNetWithdrawal));
+    }, 30000);
+
+    it('PensionIncomeModal: the sources list and its statistics follow the purchasing-power view', async () => {
+        const { PensionIncomeModal } = await import('../components/PensionIncomeModal');
+        const { toPurchasingPower } = await import('../utils/valueView');
+        const plan = { ...inputs, inflationRate: 2, pensionIncomeSources: [
+            { id: 'p', name: 'קרן בדיקה', type: 'pension', startAge: 67, endAge: null, enabled: true, isTaxable: true,
+                currentAsset: { kind: 'pension', balance: 1_000_000, coefficient: 200, returnRate: 4, ageAtDate: 50, baseStartAge: 67 } },
+            { id: 'typed', name: 'קצבה ידנית', type: 'pension', startAge: 67, endAge: null, enabled: true, isTaxable: true, amount: 4321 },
+        ] };
+        const account = calculateRetirementProjection(plan);
+        const paid = Math.round((1_000_000 * 1.04 ** 17) / 200);
+        for (const [results, shown] of [[account, paid], [toPurchasingPower(account, plan), Math.round(paid / 1.02 ** 17)]]) {
+            await renderSettled(
+                <PensionIncomeModal inputs={plan} results={results} accountResults={account} valueViewEnabled onClose={noop} onSave={noop} t={t} language={language} familyStatus="single" />
+            );
+            await act(async () => { fireEvent.click(screen.getByText('מקורות הכנסה')); });
+            const text = document.body.textContent.replace(/[^\d.,]/g, ' ');
+            expect(text).toContain(shown.toLocaleString('en-US'));
+            expect(text).toContain('4,321'); // typed amounts stay as entered
+            cleanup();
+        }
     }, 30000);
 
     it('AIInsightsView', async () => {

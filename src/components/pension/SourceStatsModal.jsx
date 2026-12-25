@@ -6,16 +6,17 @@ import ChartDataLabels from 'chartjs-plugin-datalabels';
 import { useDraggable } from '../../hooks/useDraggable';
 import { formatCurrency as formatCurrencyUtil } from '../../utils/formatters';
 import { X } from 'lucide-react';
-import { projectCurrentPensionSource } from '../../utils/pensionCalculator';
+import { projectCurrentPensionSource, showSourceInView } from '../../utils/pensionCalculator';
 import { CustomSelect } from '../common/CustomSelect';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
-export function SourceStatsModal({ source, sources = [], currentAge, defaultStartAge, defaultReturnRate, language, isLight, onSelectSource, onClose }) {
+export function SourceStatsModal({ source, sources = [], currentAge, defaultStartAge, defaultReturnRate, pensionView, language, isLight, onSelectSource, onClose }) {
     const { dragStyle, overlayStyle, onDragMouseDown, bringToFront } = useDraggable(true, { constrainToViewport: true, onEscape: onClose });
     const formatCurrency = (val) => formatCurrencyUtil(val, language);
     // Compute each source's own effective target age — falls back to global only when the source has no explicit startAge
     const effectiveStartAge = parseFloat(source.startAge) || defaultStartAge;
-    const baseProjection = projectCurrentPensionSource({ ...source, startAge: effectiveStartAge }, currentAge, effectiveStartAge, defaultReturnRate);
+    const project = (item) => showSourceInView(projectCurrentPensionSource(item, currentAge, effectiveStartAge, defaultReturnRate), pensionView);
+    const baseProjection = project({ ...source, startAge: effectiveStartAge });
     const baseRate = Number(baseProjection.appliedReturnRate ?? defaultReturnRate) || 0;
     const [rateStep, setRateStep] = useState(1);
     const [rateMin, setRateMin] = useState(() => Math.round((baseRate - 4) * 10) / 10);
@@ -52,7 +53,7 @@ export function SourceStatsModal({ source, sources = [], currentAge, defaultStar
         return [...new Set(values)].sort((a, b) => a - b);
     })();
 
-    const projectWith = (returnRate, coefficient) => projectCurrentPensionSource({
+    const projectWith = (returnRate, coefficient) => project({
         ...source,
         startAge: effectiveStartAge,
         currentAsset: {
@@ -60,7 +61,7 @@ export function SourceStatsModal({ source, sources = [], currentAge, defaultStar
             returnRate,
             ...(coefficient ? { coefficient } : {})
         }
-    }, currentAge, effectiveStartAge, defaultReturnRate);
+    });
     const formatCompact = (value) => {
         const amount = Math.abs(Number(value) || 0);
         const prefix = language === 'he' ? '₪' : '$';

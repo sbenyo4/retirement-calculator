@@ -3,8 +3,12 @@ import {
     buildPensionProjectionModel,
     calculateIncomeAtAge,
     calculateNationalInsurance,
+    getPensionAmountFactor,
+    getPensionView,
     resolveContributionYears,
 } from './pensionCalculator';
+import { getPostPlanGrowth, pensionRatePct } from './postPlanGrowth';
+import { simulatePostPlanSavings } from './postPlanSavings';
 import { canShowPurchasingPower } from './valueView';
 
 /**
@@ -18,7 +22,7 @@ import { canShowPurchasingPower } from './valueView';
  * - Annuity sources that have already started paying at a milestone age contribute 0 to capital balance
  *   and are flagged `status: 'annuity'` (with their monthly gross annuity noted). Partially split sources
  *   keep their deferred slice accumulating until `deferredStartAge` (`status: 'partial_annuity'`).
- * - Lump-sum sources that already matured into the liquid portfolio (when `includePensionInProjection` is on)
+ * - Lump-sum sources that already matured into the liquid portfolio (paid before the plan ends)
  *   are flagged `status: 'merged_to_portfolio'` and contribute 0 to avoid double-counting.
  */
 export function calculateTotalBalances({ inputs, accountResults, purchasingPower = false }) {
@@ -27,15 +31,17 @@ export function calculateTotalBalances({ inputs, accountResults, purchasingPower
     const retirementStartAge = parseFloat(safeInputs.retirementStartAge) || currentAge;
     const retirementEndAge = parseFloat(safeInputs.retirementEndAge) || retirementStartAge;
     const officialAge = parseFloat(safeInputs.pensionOfficialRetirementAge) || 67;
-    const defaultPensionRate = safeInputs.pensionInterestRate !== undefined && safeInputs.pensionInterestRate !== ''
-        ? parseFloat(safeInputs.pensionInterestRate)
-        : (parseFloat(safeInputs.annualReturnRate) || 4);
-    const safeDefaultRate = Number.isFinite(defaultPensionRate) ? defaultPensionRate : 4;
-    const includePensionInProjection = Boolean(safeInputs.includePensionInProjection);
+    const safeDefaultRate = pensionRatePct(safeInputs);
 
     const inflationPct = parseFloat(safeInputs.inflationRate) || 0;
     const nominalModel = safeInputs.inflationModel !== 'real';
     const usePurchasingPower = Boolean(purchasingPower) && canShowPurchasingPower(safeInputs);
+
+    // Annuities are CPI-linked from the day they start (account shekels; toDisplay deflates them when asked)
+    const accountView = getPensionView(safeInputs);
+    const annuityAt = (amount, fromAge, age) => (nominalModel
+        ? (amount || 0) * getPensionAmountFactor({ derivedFromAsset: true, startAge: fromAge }, age, accountView)
+        : (amount || 0));
 
     const toDisplay = (val, age) => {
         const clean = Math.max(0, Number(val) || 0);
@@ -51,7 +57,15 @@ export function calculateTotalBalances({ inputs, accountResults, purchasingPower
         { key: 'official', age: officialAge },
     ];
 
+    const growth = getPostPlanGrowth(safeInputs, accountResults);
     const liquidAtEndRaw = Math.max(0, accountResults?.balanceAtEnd ?? 0);
+    // After the plan the savings also complete the pension up to the target, as on every other screen
+    const atOfficial = officialAge > retirementEndAge + 0.05
+        ? simulatePostPlanSavings({ inputs: safeInputs, results: accountResults }).at(officialAge)
+        : null;
+    // Capital received from a source listed below is shown at that source, not in the liquid savings
+    const isListedSource = (id) => (safeInputs.pensionIncomeSources || []).some((s) => s?.id === id && parseFloat(s.currentAsset?.balance) > 0);
+    const capitalOfSource = new Map((atOfficial?.items || []).filter((item) => isListedSource(item.id)).map((item) => [item.id, item.amount]));
     const computeLiquidAtOfficialRaw = () => {
         if (Math.abs(officialAge - retirementEndAge) < 0.05) return liquidAtEndRaw;
         if (officialAge < retirementEndAge) {
@@ -72,9 +86,7 @@ export function calculateTotalBalances({ inputs, accountResults, purchasingPower
             }
             return liquidAtEndRaw;
         }
-        // Post-bridge growth from retirementEndAge -> officialAge at conservative pensionInterestRate
-        const extraYears = Math.max(0, officialAge - retirementEndAge);
-        return liquidAtEndRaw * Math.pow(1 + safeDefaultRate / 100, extraYears);
+        return Math.max(0, atOfficial.balance - [...capitalOfSource.values()].reduce((sum, amount) => sum + amount, 0));
     };
 
     const liquidRaw = {
@@ -129,11 +141,12 @@ export function calculateTotalBalances({ inputs, accountResults, purchasingPower
                     return {
                         status: 'partial_annuity',
                         balance: toDisplay(balanceAt(age) * remainingFrac, age),
-                        annuityMonthly: toDisplay(proj?.amount || 0, age),
+                        annuityMonthly: toDisplay(annuityAt(proj?.amount, startAge, age), age),
                         remainingFraction: remainingFrac,
                     };
                 }
-                const totalAnnuity = (proj?.amount || 0) + (proj?.deferredClaim?.amount || 0);
+                const totalAnnuity = annuityAt(proj?.amount, startAge, age)
+                    + annuityAt(proj?.deferredClaim?.amount, deferredAge ?? startAge, age);
                 return {
                     status: 'annuity',
                     balance: 0,
@@ -149,19 +162,21 @@ export function calculateTotalBalances({ inputs, accountResults, purchasingPower
                     annuityMonthly: 0,
                 };
             }
-            if (includePensionInProjection && startAge <= retirementEndAge + 1e-6 && mKey !== 'today') {
+            if (startAge < retirementEndAge - 1e-6 && mKey !== 'today') {
                 return {
                     status: 'merged_to_portfolio',
                     balance: 0,
-                    annuityMonthly: toDisplay(proj?.providentAnnuityAmount || 0, age),
+                    annuityMonthly: toDisplay(annuityAt(proj?.providentAnnuityAmount, startAge, age), age),
                 };
             }
             const remainingCapAtStart = Math.max(0, (proj?.projectedBalance || balanceAt(startAge)) - (proj?.providentAnnuityCapitalUsed || 0));
-            const grownCap = remainingCapAtStart * Math.pow(1 + safeDefaultRate / 100, Math.max(0, age - startAge));
+            const grownCap = mKey === 'official' && capitalOfSource.has(src.id)
+                ? capitalOfSource.get(src.id)
+                : remainingCapAtStart * growth.factor(startAge, age);
             return {
                 status: 'capital_available',
                 balance: toDisplay(grownCap, age),
-                annuityMonthly: toDisplay(proj?.providentAnnuityAmount || 0, age),
+                annuityMonthly: toDisplay(annuityAt(proj?.providentAnnuityAmount, startAge, age), age),
             };
         };
 
@@ -293,7 +308,7 @@ export function computeAge67ComparisonMetrics(colInputs, colResult, targetAge = 
     const sources = Array.isArray(colInputs.pensionIncomeSources) ? colInputs.pensionIncomeSources : [];
     if (sources.length > 0) {
         try {
-            const model = buildPensionProjectionModel(colInputs, { deflateReturns: false });
+            const model = buildPensionProjectionModel(colInputs, { view: getPensionView(colInputs) });
             pensionNetAtEnd = evaluateNetMonthlyPensionAtAge(model, endAge);
             pensionNetAt67 = endAge === targetAge
                 ? pensionNetAtEnd

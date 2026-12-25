@@ -37,9 +37,10 @@ const FiscalUpdateModal = React.lazy(() => import('./FiscalUpdateModal').then(m 
 const AgeHorizonModal = React.lazy(() => import('./AgeHorizonModal'));
 const TotalBalancesModal = React.lazy(() => import('./TotalBalancesModal'));
 const WithdrawalFrequencyModal = React.lazy(() => import('./WithdrawalFrequencyModal'));
+const ProfileJourney = React.lazy(() => import('./results/ProfileJourney'));
 const RetirementSummaryView = React.lazy(() => import('./RetirementSummaryView'));
 
-export const ResultsDashboard = React.memo(function ResultsDashboard({ results: rawResults, inputs, setInputs, t, language, calculationMode, aiResults, simulationResults, aiLoading, aiError, profiles, selectedProfileIds, setSelectedProfileIds, profileResults, showInterestSensitivity, setShowInterestSensitivity, showIncomeSensitivity, setShowIncomeSensitivity, showAgeSensitivity, setShowAgeSensitivity, aiProvider, aiModel, apiKeyOverride, aiInsightsData, setAiInsightsData, fiscalParameters, fiscalParametersUpdatedAt, familyStatus, onUpdateFiscalData, saveGlobalPension, geminiApiKey, onFullWidthChange, activeProfileId, onOpenActualsCheckIn, onOpenProfileHistory, onOpenLifeEvents }) {
+export const ResultsDashboard = React.memo(function ResultsDashboard({ results: rawResults, inputs, setInputs, t, language, calculationMode, aiResults, simulationResults, aiLoading, aiError, profiles, selectedProfileIds, setSelectedProfileIds, profileResults, profileContext, showInterestSensitivity, setShowInterestSensitivity, showIncomeSensitivity, setShowIncomeSensitivity, showAgeSensitivity, setShowAgeSensitivity, aiProvider, aiModel, apiKeyOverride, aiInsightsData, setAiInsightsData, fiscalParameters, fiscalParametersUpdatedAt, familyStatus, onUpdateFiscalData, saveGlobalPension, geminiApiKey, onFullWidthChange, activeProfileId, onOpenActualsCheckIn, onOpenProfileHistory, onOpenLifeEvents }) {
     // ALL HOOKS MUST BE AT THE TOP - React rules of hooks
     const { theme } = useTheme();
     const { currentUser } = useAuth();
@@ -61,6 +62,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
     const [showInflationModal, setShowInflationModal] = useState(false);
     const [showPensionModal, setShowPensionModal] = useState(false);
     const [showFiscalModal, setShowFiscalModal] = useState(false);
+    const [showProfileJourney, setShowProfileJourney] = useState(false);
     const [showAgeHorizonModal, setShowAgeHorizonModal] = useState(false);
     const [showTotalBalancesModal, setShowTotalBalancesModal] = useState(false);
     const [showWithdrawalFrequencyModal, setShowWithdrawalFrequencyModal] = useState(false);
@@ -82,12 +84,15 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
 
     useEffect(() => {
         setActiveTab(calculationMode === 'ai' ? 'insights' : 'numerical');
+        setShowProfileJourney(false);
     }, [calculationMode]);
 
+    // The journey of the compared profiles takes the whole page: no parameters panel and no tabs, only the way back
+    const journeyOpen = calculationMode === 'compare' && showProfileJourney && activeTab === 'numerical';
     useEffect(() => {
-        onFullWidthChange?.(activeTab === 'summary');
+        onFullWidthChange?.(activeTab === 'summary' || journeyOpen);
         return () => onFullWidthChange?.(false);
-    }, [activeTab, onFullWidthChange]);
+    }, [activeTab, journeyOpen, onFullWidthChange]);
 
     useEffect(() => {
         const handler = () => setActiveTab('budget');
@@ -410,7 +415,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                 </p>
             )}
             {/* View Toggle */}
-            <div className={`flex p-1.5 gap-1.5 rounded-xl shrink-0 border ${isLight ? 'bg-slate-200/70 border-slate-200/80' : 'bg-slate-900/50 border-white/10'}`}>
+            {!journeyOpen && <div className={`flex p-1.5 gap-1.5 rounded-xl shrink-0 border ${isLight ? 'bg-slate-200/70 border-slate-200/80' : 'bg-slate-900/50 border-white/10'}`}>
                 <button
                     onClick={() => setActiveTab('numerical')}
                     className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-[15px] transition-all ${activeTab === 'numerical'
@@ -482,7 +487,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                     <ClipboardList size={18} className={activeTab === 'summary' && !isLight ? 'text-indigo-400' : ''} />
                     {language === 'he' ? 'סיכום' : 'Summary'}
                 </button>
-            </div>
+            </div>}
 
             {activeTab === 'summary' ? (
                 <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-7 w-7 border-b-2 border-indigo-400" /></div>}>
@@ -556,6 +561,13 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                         apiKeyOverride={apiKeyOverride}
                     />
                 </Suspense>
+            ) : journeyOpen ? (
+                <Suspense fallback={<div className="flex justify-center py-12"><div className="animate-spin rounded-full h-7 w-7 border-b-2 border-indigo-400" /></div>}>
+                    <ProfileJourney
+                        profiles={profiles} comparedIds={selectedProfileIds} context={profileContext}
+                        language={language} isLight={isLight} onBack={() => setShowProfileJourney(false)}
+                    />
+                </Suspense>
             ) : (
                 <div className="space-y-3">
                     {/* Funding and income coverage */}
@@ -586,6 +598,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                             setShowInflationModal={setShowInflationModal}
                             setShowPensionModal={setShowPensionModal}
                             setShowAgeHorizonModal={setShowAgeHorizonModal} language={language}
+                            onCompareJourneys={() => setShowProfileJourney(true)}
                             showInterestSensitivity={showInterestSensitivity}
                             showIncomeSensitivity={showIncomeSensitivity}
                             showAgeSensitivity={showAgeSensitivity} profiles={profiles} inputs={inputs}
@@ -705,7 +718,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                         inputs={modalInputs}
                         {...(() => {
                             // Account amounts of whatever is shown (math / dynamic simulation / AI / one compared profile);
-                            // the accumulated capital follows the purchasing-power view, pension sources never do.
+                            // the capital, the expenses and the calculated pension amounts follow the purchasing-power view.
                             // Available in every mode, so the button is always in the pension window.
                             const accountView = singleComparison?.results || (activeResults === results ? rawResults : activeResults);
                             return {
@@ -715,9 +728,6 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                             };
                         })()}
                         onClose={() => setShowPensionModal(false)}
-                        onToggleIncludeInProjection={(checked) => {
-                            setInputs(prev => ({ ...prev, includePensionInProjection: Boolean(checked) }));
-                        }}
                         onSave={async (newIncomeSources, newInterestRate, newAIInsight, newMaslekaSummary, pensionSettings = {}) => {
                             await saveGlobalPension(newIncomeSources, newInterestRate, newAIInsight, newMaslekaSummary ?? null, {
                                 ...pensionSettings,
@@ -727,6 +737,7 @@ export const ResultsDashboard = React.memo(function ResultsDashboard({ results: 
                                 ...prev,
                                 pensionIncomeSources: newIncomeSources,
                                 pensionInterestRate: newInterestRate,
+                                ...(pensionSettings.rateStartAge !== undefined ? { pensionRateStartAge: pensionSettings.rateStartAge } : {}),
                                 ...(pensionSettings.officialRetirementAge !== undefined ? { pensionOfficialRetirementAge: pensionSettings.officialRetirementAge } : {}),
                                 ...(pensionSettings.managerInsuranceAge !== undefined ? { pensionManagerInsuranceAge: pensionSettings.managerInsuranceAge } : {}),
                                 ...(pensionSettings.form161d !== undefined ? { pensionForm161d: pensionSettings.form161d } : {}),
