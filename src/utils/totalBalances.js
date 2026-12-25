@@ -13,7 +13,8 @@ import { canShowPurchasingPower } from './valueView';
 
 /**
  * Compute combined & separated wealth snapshots across liquid savings and pension/provident sources
- * at three milestone ages: today (currentAge), retirement start (retirementStartAge), and end (retirementEndAge).
+ * at the milestone ages: today, retirement start, plan end (the moment before and after the pensions that start
+ * at that age begin to pay), and the official pension age.
  *
  * Rules:
  * - Only enabled pension/provident sources with a positive `currentAsset.balance` are included.
@@ -53,6 +54,8 @@ export function calculateTotalBalances({ inputs, accountResults, purchasingPower
     const milestones = [
         { key: 'today', age: currentAge },
         { key: 'retirement', age: retirementStartAge },
+        // The last moment before the pensions that start at the end age turn from capital into monthly payments
+        { key: 'endBefore', age: retirementEndAge },
         { key: 'end', age: retirementEndAge },
         { key: 'official', age: officialAge },
     ];
@@ -99,6 +102,7 @@ export function calculateTotalBalances({ inputs, accountResults, purchasingPower
     const liquid = {
         today: toDisplay(liquidRaw.today, currentAge),
         retirement: toDisplay(liquidRaw.retirement, retirementStartAge),
+        endBefore: toDisplay(liquidRaw.end, retirementEndAge),
         end: toDisplay(liquidRaw.end, retirementEndAge),
         official: toDisplay(liquidRaw.official, officialAge),
     };
@@ -128,15 +132,17 @@ export function calculateTotalBalances({ inputs, accountResults, purchasingPower
         const balanceAt = (age) => baseBalance * Math.pow(1 + rateDec, Math.max(0, age - projectionAge));
 
         const evalAtMilestone = (mKey, age) => {
+            // Which sources already pay is judged a moment earlier for `endBefore`; the amounts are of the same age
+            const moment = mKey === 'endBefore' ? age - 1e-4 : age;
             if (isPensionAnnuity) {
-                if (age < startAge - 1e-6) {
+                if (moment < startAge - 1e-6) {
                     return {
                         status: 'accumulating',
                         balance: toDisplay(balanceAt(age), age),
                         annuityMonthly: 0,
                     };
                 }
-                if (earlyFrac < 0.999 && deferredAge && age < deferredAge - 1e-6) {
+                if (earlyFrac < 0.999 && deferredAge && moment < deferredAge - 1e-6) {
                     const remainingFrac = 1 - earlyFrac;
                     return {
                         status: 'partial_annuity',
@@ -155,7 +161,7 @@ export function calculateTotalBalances({ inputs, accountResults, purchasingPower
             }
 
             // Capital / provident / severance source
-            if (age < startAge - 1e-6) {
+            if (moment < startAge - 1e-6) {
                 return {
                     status: 'accumulating',
                     balance: toDisplay(balanceAt(age), age),
@@ -189,12 +195,7 @@ export function calculateTotalBalances({ inputs, accountResults, purchasingPower
             deferredStartAge: deferredAge,
             returnRate: ratePct,
             includedInSavings: Boolean(src.includedInSavings),
-            values: {
-                today: evalAtMilestone('today', currentAge),
-                retirement: evalAtMilestone('retirement', retirementStartAge),
-                end: evalAtMilestone('end', retirementEndAge),
-                official: evalAtMilestone('official', officialAge),
-            },
+            values: Object.fromEntries(milestones.map((m) => [m.key, evalAtMilestone(m.key, m.age)])),
         };
 
         if (entry.includedInSavings) {
@@ -204,8 +205,9 @@ export function calculateTotalBalances({ inputs, accountResults, purchasingPower
         }
     }
 
-    const pensionTotal = { today: 0, retirement: 0, end: 0, official: 0 };
-    const annuityMonthlyTotal = { today: 0, retirement: 0, end: 0, official: 0 };
+    const zeros = () => Object.fromEntries(milestones.map((m) => [m.key, 0]));
+    const pensionTotal = zeros();
+    const annuityMonthlyTotal = zeros();
     for (const s of activeSources) {
         for (const m of milestones) {
             pensionTotal[m.key] += s.values[m.key].balance;
@@ -213,19 +215,14 @@ export function calculateTotalBalances({ inputs, accountResults, purchasingPower
         }
     }
 
-    const excludedTotal = { today: 0, retirement: 0, end: 0, official: 0 };
+    const excludedTotal = zeros();
     for (const s of excludedSources) {
         for (const m of milestones) {
             excludedTotal[m.key] += s.values[m.key].balance;
         }
     }
 
-    const combined = {
-        today: liquid.today + pensionTotal.today,
-        retirement: liquid.retirement + pensionTotal.retirement,
-        end: liquid.end + pensionTotal.end,
-        official: liquid.official + pensionTotal.official,
-    };
+    const combined = Object.fromEntries(milestones.map((m) => [m.key, liquid[m.key] + pensionTotal[m.key]]));
 
     const liquidSharePct = {};
     const pensionSharePct = {};
@@ -242,6 +239,8 @@ export function calculateTotalBalances({ inputs, accountResults, purchasingPower
             endAge: retirementEndAge,
             officialAge,
         },
+        // Whether a listed source starts to pay exactly at the end age, so before and after differ
+        pensionStartsAtEnd: activeSources.some((s) => s.values.endBefore.status !== s.values.end.status && s.values.end.status !== 'capital_available'),
         usePurchasingPower,
         liquid,
         pensionTotal,

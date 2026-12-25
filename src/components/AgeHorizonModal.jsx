@@ -341,23 +341,23 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
                 style={dragStyle}
                 dir={isHe ? 'rtl' : 'ltr'}
                 onClick={(e) => e.stopPropagation()}
-                className={`relative w-full ${activeTab === 'earlyPension' ? 'max-w-6xl' : 'max-w-4xl'} max-h-[90vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden ${isLight
+                className={`relative w-full max-w-6xl h-[90vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden ${isLight
                     ? 'bg-white ring-1 ring-slate-200 text-slate-900'
                     : 'bg-slate-900 ring-1 ring-white/15 text-white'}`}
             >
                 {/* Header */}
                 <div
                     onMouseDown={onDragMouseDown}
-                    className={`flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-b cursor-grab active:cursor-grabbing select-none ${isLight
+                    className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-5 py-3 border-b cursor-grab active:cursor-grabbing select-none ${isLight
                         ? 'bg-slate-50 border-slate-200'
                         : 'bg-white/5 border-white/10'}`}
                 >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0 basis-full sm:basis-0 grow">
                         <div className={`p-2 rounded-xl ${isLight ? 'bg-cyan-100 text-cyan-700' : 'bg-cyan-500/20 text-cyan-300'}`}>
                             <CalendarRange size={18} />
                         </div>
                         <div className="min-w-0">
-                            <h2 className="text-sm sm:text-base font-bold truncate">
+                            <h2 className="text-sm sm:text-base font-bold">
                                 {isHe ? `יתרה והכנסה לפי גיל (עד גיל ${maxAge})` : `Balance & Income by Age (to ${maxAge})`}
                             </h2>
                             <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
@@ -368,7 +368,7 @@ export default function AgeHorizonModal({ inputs, onClose, t, language, initialT
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
                         {hasPensionSources && (
                             <div
                                 onMouseDown={(e) => e.stopPropagation()}

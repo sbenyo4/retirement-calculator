@@ -119,6 +119,26 @@ describe('calculateTotalBalances', () => {
         expect(res.combined.official).toBe(res.liquid.official);
     });
 
+    it('shows the end age also a moment before the pension that starts then begins to pay', () => {
+        const res = calculateTotalBalances({ inputs: BASE_INPUTS, accountResults: BASE_RESULTS });
+        const at65 = (balance) => Math.round(balance * Math.pow(1.04, 12));
+        const mgr = res.activeSources.find((s) => s.id === 'mgr').values;
+        expect(res.pensionStartsAtEnd).toBe(true);
+        expect(mgr.endBefore).toEqual({ status: 'accumulating', balance: at65(1_500_000), annuityMonthly: 0 });
+        expect(mgr.end.status).toBe('annuity');
+        expect(res.liquid.endBefore).toBe(res.liquid.end);
+        expect(res.combined.endBefore).toBe(6_800_000 + at65(1_500_000) + at65(1_800_000));
+        expect(res.annuityMonthlyTotal.endBefore).toBe(0);
+
+        // Nothing starts at the end age, or it started earlier: before and after are the same
+        const later = calculateTotalBalances({ inputs: { ...BASE_INPUTS, retirementEndAge: 63 }, accountResults: BASE_RESULTS });
+        expect(later.pensionStartsAtEnd).toBe(false);
+        expect(later.combined.endBefore).toBe(later.combined.end);
+        const earlier = calculateTotalBalances({ inputs: { ...BASE_INPUTS, retirementEndAge: 66 }, accountResults: BASE_RESULTS });
+        expect(earlier.pensionStartsAtEnd).toBe(false);
+        expect(earlier.activeSources.find((s) => s.id === 'mgr').values.endBefore.status).toBe('annuity');
+    });
+
     it('handles partially split early annuity sources (remaining slice keeps accumulating)', () => {
         const splitInputs = {
             ...BASE_INPUTS,

@@ -823,24 +823,45 @@ describe('screens render without errors', () => {
         expect(field).toHaveValue(end);
     });
 
-    it.each(['saved', 'not saved yet'])('PensionIncomeModal: moving the start age of the rate keeps the AI analysis (%s)', async (kind) => {
+    it('PensionIncomeModal: an AI analysis of other data is greyed out and cannot be opened, also after saving', async () => {
         const { PensionIncomeModal } = await import('../components/PensionIncomeModal');
-        const analysis = { summary: 'x' };
         const save = vi.fn().mockResolvedValue(undefined);
-        let firstKey = null;
-        const cached = (key) => { firstKey ??= key; return kind !== 'saved' && key === firstKey ? analysis : null; };
-        await renderSettled(
-            <PensionIncomeModal inputs={{ ...inputs, pensionAIInsight: kind === 'saved' ? analysis : null }} results={results} onClose={noop} onSave={save}
-                t={t} language={language} familyStatus="single" aiProvider="gemini" aiModel="m" getCachedAIAnalysis={cached} />
+        const plan = {
+            ...inputs, pensionInterestRate: 4, pensionAIInsight: { summary: 'סיכום הניתוח', recommendations: [] },
+            pensionIncomeSources: [
+                { id: 'p', name: 'פנסיה', type: 'pension', amount: 8000, startAge: 67, enabled: true, isTaxable: true },
+                { id: 'ni', name: 'ביטוח לאומי', type: 'nationalInsurance', amount: 2000, startAge: 67, enabled: true, autoCalculated: true },
+            ],
+        };
+        const open = (data) => renderSettled(
+            <PensionIncomeModal inputs={data} results={results} onClose={noop} onSave={save}
+                t={t} language={language} familyStatus="single" aiProvider="gemini" aiModel="m" />
         );
-        const entries = () => screen.getAllByText('ניתוח AI').length;
-        const before = entries();
-        expect(before).toBe(2); // the button in the header and the tab
-        const field = screen.getByTestId('pension-rate-start-age');
-        for (let i = 0; i < 3; i++) await act(async () => { fireEvent.keyDown(field, { key: 'ArrowUp' }); });
-        expect(entries()).toBe(before);
+        const view = await open(plan);
+        const tab = () => screen.getByTestId('pension-ai-tab');
+        const press = async (key) => { await act(async () => { fireEvent.keyDown(screen.getByTestId('pension-rate-start-age'), { key }); }); };
+        const text = () => document.body.textContent;
+
+        expect(tab()).toBeEnabled();
+        await act(async () => { fireEvent.click(tab()); });
+        expect(text()).toContain('סיכום הניתוח');
+
+        await press('ArrowUp');
+        expect(tab()).toBeDisabled();
+        expect(tab()).toHaveAccessibleName('ניתוח AI (לא מעודכן)');
+        expect(text()).not.toContain('סיכום הניתוח');
+
+        // Back to the data it was written on: valid again
+        await press('ArrowDown');
+        expect(tab()).toBeEnabled();
+
+        await press('ArrowUp');
         await act(async () => { fireEvent.click(screen.getByText(t('save')).closest('button')); });
-        expect(save.mock.calls.at(-1)[2]).toEqual(analysis);
+        const [, , savedInsight, , { rateStartAge }] = save.mock.calls.at(-1);
+        expect(savedInsight.summary).toBe('סיכום הניתוח');
+        view.unmount();
+        await open({ ...plan, pensionAIInsight: savedInsight, pensionRateStartAge: rateStartAge });
+        expect(tab()).toBeDisabled();
     });
 
     it('CustomSelect: the open list is outside the panel, so nothing can cover or cut it, and picking closes it', async () => {

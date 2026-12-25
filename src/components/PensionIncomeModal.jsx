@@ -9,6 +9,7 @@ import { getPensionAIInsights, classifyAiError } from '../utils/ai-insights';
 import { numberOr } from '../utils/numberOr';
 import { getPostPlanGrowth, planReturnText } from '../utils/postPlanGrowth';
 import { simulatePostPlanSavings } from '../utils/postPlanSavings';
+import { pensionAnalysisBasis } from '../utils/pensionAnalysisBasis';
 import { RateStartAgeInput } from './pension/RateStartAgeInput';
 import { calculateNationalInsurance, getNationalInsuranceSourceParameters, calculateIncomeAtAge, calculateRetirementIncomeSummary, getPensionView, isCountedPensionSource, createDefaultIncomeSources, projectCurrentPensionSource, resolveContributionYears } from '../utils/pensionCalculator';
 import { FiscalUpdateModal } from './FiscalUpdateModal';
@@ -39,8 +40,8 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
     const { dragStyle, onDragMouseDown } = useDraggable(true, { onEscape: () => { if (maslekaApplyTarget) setMaslekaApplyTarget(null); else if (showBracketTable) setShowBracketTable(false); else onClose(); } });
     const [showFiscalModal, setShowFiscalModal] = useState(false);
     const [showBracketTable, setShowBracketTable] = useState(false);
-    const [aiInsight, setAiInsight] = useState(null);
-    const [aiPanelVisible, setAiPanelVisible] = useState(false);
+    const [generatedInsight, setGeneratedInsight] = useState(null);
+    const [aiPanelVisible, setAiPanelVisible] = useState(true);
     const [activeTab, setActiveTab] = useState('milestones');
     const [isLoadingAI, setIsLoadingAI] = useState(false);
     const [aiError, setAiError] = useState(null);
@@ -554,14 +555,12 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
         return { niStartAge, niGross, deferredGross, baseNet, deferredNet, deltaNet, balAtNiAge, projectedBalance, fundingCost, breakEvenAge };
     }, [deferralYears, incomeSources, calculateEffectiveNI, retirementStartAge, retirementEndAge, postPlan, capitalInPurchasingPower]);
 
-    // Guard against staying on a hidden tab (e.g., if NI is disabled while on 'deferral' or AI panel clears)
+    // Guard against staying on a hidden tab (e.g., if NI is disabled while on 'deferral')
     useEffect(() => {
         if (activeTab === 'deferral' && !deferralCalc) {
             setActiveTab('milestones');
-        } else if (activeTab === 'ai' && (!aiPanelVisible || (!aiInsight && !isLoadingAI && !aiError))) {
-            setActiveTab('milestones');
         }
-    }, [activeTab, deferralCalc, aiPanelVisible, aiInsight, isLoadingAI, aiError]);
+    }, [activeTab, deferralCalc]);
 
     // Close per-row Masleka sync dialog on Escape
     useEffect(() => {
@@ -597,6 +596,46 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
     };
 
     const initialIncomeSources = useMemo(() => getSafeSources(), [getSafeSources]);
+    const pensionAIInputs = useMemo(() => {
+        const { pensionAIInsight: _omit, ...restInputs } = inputs;
+        return { ...restInputs, pensionInterestRate, pensionRateStartAge: rateStartAge, capitalAtRetirement, monthlyNetIncomeDesired: monthlyExpenses, fiscalParameters };
+    }, [inputs, pensionInterestRate, rateStartAge, capitalAtRetirement, monthlyExpenses, fiscalParameters]);
+    const pensionAICacheKey = useMemo(() => JSON.stringify({
+        incomeSources,
+        summary: summary?.milestones,
+        pensionInputs: pensionAIInputs,
+        aiProvider,
+        aiModel,
+        language
+    }), [incomeSources, summary, pensionAIInputs, aiProvider, aiModel, language]);
+
+    // The mark of the data on screen, and of the data as last saved (for an analysis saved before it had a mark)
+    const analysisBasis = useMemo(() => pensionAnalysisBasis(inputs, {
+        incomeSources, pensionInterestRate, rateStartAge, form161d: pensionForm161d, officialRetirementAge: effectiveOfficialRetirementAge,
+    }), [inputs, incomeSources, pensionInterestRate, rateStartAge, pensionForm161d, effectiveOfficialRetirementAge]);
+    const savedInsight = useMemo(() => {
+        const saved = inputs.pensionAIInsight;
+        if (!saved || saved.basis) return saved || null;
+        return {
+            ...saved,
+            basis: pensionAnalysisBasis(inputs, {
+                incomeSources: initialIncomeSources, pensionInterestRate: numberOr(inputs.pensionInterestRate, 4), rateStartAge: savedRateStartAge,
+                form161d: inputs.pensionForm161d, officialRetirementAge: numberOr(inputs.pensionOfficialRetirementAge, DEFAULT_OFFICIAL_RETIREMENT_AGE),
+            }),
+        };
+    }, [inputs, initialIncomeSources, savedRateStartAge]);
+    // The analysis written on the data on screen, if there is one; otherwise the last one, which is out of date
+    const aiInsight = [getCachedAIAnalysis?.(pensionAICacheKey), generatedInsight, savedInsight].find(x => x?.basis === analysisBasis)
+        || generatedInsight || savedInsight;
+    const aiOutdated = Boolean(aiInsight) && aiInsight.basis !== analysisBasis && !isLoadingAI && !aiError;
+    const aiOutdatedLabel = language === 'he' ? 'ניתוח AI (לא מעודכן)' : 'AI Analysis (out of date)';
+    const aiTabShown = aiPanelVisible && Boolean(aiInsight || isLoadingAI || aiError);
+
+    // Leave the analysis as soon as it no longer describes the data, or when there is nothing to show
+    useEffect(() => {
+        if (activeTab === 'ai' && (!aiTabShown || aiOutdated)) setActiveTab('milestones');
+    }, [activeTab, aiTabShown, aiOutdated]);
+
     const hasChanges = useMemo(() => {
         const clean = (sources) => sources.map(s => {
             const { calculationDetails: _calculationDetails, ...rest } = s;
@@ -619,63 +658,16 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
             pensionForm161d.pastExemptSeverance !== initialForm161d.pastExemptSeverance ||
             pensionForm161d.commutationAmount !== initialForm161d.commutationAmount ||
             pensionForm161d.commutationSource !== initialForm161d.commutationSource;
-        const aiChanged = aiInsight !== null && JSON.stringify(aiInsight) !== JSON.stringify(inputs.pensionAIInsight ?? null);
+        const aiChanged = aiInsight !== null && aiInsight !== savedInsight && JSON.stringify(aiInsight) !== JSON.stringify(savedInsight);
         const maslekaChanged = JSON.stringify(maslekaSummary ?? null) !== JSON.stringify(inputs.pensionMaslekaSummary ?? null);
         return sourcesChanged || aiChanged || maslekaChanged;
-    }, [incomeSources, initialIncomeSources, pensionInterestRate, rateStartAge, savedRateStartAge, pensionOfficialRetirementAge, pensionManagerInsuranceAge, pensionForm161d, inputs, aiInsight, maslekaSummary]);
-
-    const pensionAIInputs = useMemo(() => {
-        const { pensionAIInsight: _omit, ...restInputs } = inputs;
-        return { ...restInputs, capitalAtRetirement, monthlyNetIncomeDesired: monthlyExpenses, fiscalParameters };
-    }, [inputs, capitalAtRetirement, monthlyExpenses, fiscalParameters]);
-    const pensionAICacheKey = useMemo(() => JSON.stringify({
-        incomeSources: inputs.pensionIncomeSources,
-        summary: summary?.milestones,
-        pensionInputs: pensionAIInputs,
-        aiProvider,
-        aiModel,
-        language
-    }), [inputs.pensionIncomeSources, summary, pensionAIInputs, aiProvider, aiModel, language]);
-
-    const analysedStartAgeRef = useRef(rateStartAge);
-    useEffect(() => {
-        const analysis = getCachedAIAnalysis?.(pensionAICacheKey) || inputs.pensionAIInsight || null;
-        const startAgeMoved = analysedStartAgeRef.current !== rateStartAge;
-        analysedStartAgeRef.current = rateStartAge;
-        if (!analysis) {
-            // Moving the start age of the rate keeps the analysis on screen, also one that was not saved yet
-            if (startAgeMoved) return;
-            setAiInsight(null);
-            setAiError(null);
-            return;
-        }
-        setAiInsight(analysis);
-        setAiError(null);
-        setAiPanelVisible(true);
-    }, [getCachedAIAnalysis, pensionAICacheKey, inputs.pensionAIInsight, rateStartAge]);
-
-    // Clear AI insight when user modifies data — stale insight shouldn't linger
-    useEffect(() => {
-        const clean = (sources) => sources.map(({ calculationDetails: _cd, ...rest }) => rest);
-        const initialRate = inputs.pensionInterestRate !== undefined ? parseFloat(inputs.pensionInterestRate) : 4;
-        const dataChanged =
-            JSON.stringify(clean(incomeSources)) !== JSON.stringify(clean(initialIncomeSources)) ||
-            pensionInterestRate !== initialRate;
-        if (dataChanged) {
-            setAiInsight(null);
-            setAiError(null);
-            setAiPanelVisible(false);
-            setActiveTab(prev => prev === 'ai' ? 'milestones' : prev);
-        }
-    // Only re-run when user-editable state changes, not when derived baselines update
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [incomeSources, pensionInterestRate]);
+    }, [incomeSources, initialIncomeSources, pensionInterestRate, rateStartAge, savedRateStartAge, pensionOfficialRetirementAge, pensionManagerInsuranceAge, pensionForm161d, inputs, aiInsight, savedInsight, maslekaSummary]);
 
     const runAIAnalysis = useCallback(async () => {
         if (!aiProvider || isLoadingAI) return;
         const cachedAnalysis = getCachedAIAnalysis?.(pensionAICacheKey);
         if (cachedAnalysis) {
-            setAiInsight(cachedAnalysis);
+            setGeneratedInsight(cachedAnalysis);
             setAiError(null);
             setAiPanelVisible(true);
             setActiveTab('ai');
@@ -688,21 +680,21 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
         setActiveTab('ai');
         setIsLoadingAI(true);
         setAiError(null);
-        setAiInsight(null);
         try {
             const result = await getPensionAIInsights(
                 incomeSources, summary, pensionAIInputs,
                 aiProvider, aiModel, apiKeyOverride, language,
                 { signal: controller.signal }
             );
-            setAiInsight(result);
-            onCacheAIAnalysis?.(pensionAICacheKey, result);
+            const marked = { ...result, basis: analysisBasis };
+            onCacheAIAnalysis?.(pensionAICacheKey, marked);
+            setGeneratedInsight(marked);
         } catch (err) {
             if (err.name !== 'AbortError') setAiError(classifyAiError(err));
         } finally {
             setIsLoadingAI(false);
         }
-    }, [aiProvider, aiModel, apiKeyOverride, incomeSources, summary, pensionAIInputs, pensionAICacheKey, getCachedAIAnalysis, onCacheAIAnalysis, language, isLoadingAI]);
+    }, [aiProvider, aiModel, apiKeyOverride, incomeSources, summary, pensionAIInputs, pensionAICacheKey, analysisBasis, getCachedAIAnalysis, onCacheAIAnalysis, language, isLoadingAI]);
 
     return createPortal(
         <>
@@ -747,7 +739,7 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                                         <button
                                             onClick={runAIAnalysis}
                                             disabled={isLoadingAI}
-                                            className={`flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-medium transition-colors ${isLoadingAI ? 'opacity-60 cursor-wait' : ''} ${isLight ? 'bg-purple-100 text-purple-700 hover:bg-purple-200' : 'bg-purple-500/20 text-purple-300 hover:bg-purple-500/30'}`}
+                                            className={`flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-medium transition-colors ${isLoadingAI ? 'opacity-60 cursor-wait' : ''} ${aiOutdated ? 'ring-2 ring-amber-500' : ''} ${isLight ? 'bg-purple-100 text-purple-700 hover:bg-purple-200' : 'bg-purple-500/20 text-purple-300 hover:bg-purple-500/30'}`}
                                             title={language === 'he' ? 'ניתוח AI' : 'AI Analysis'}
                                         >
                                             {isLoadingAI ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />}
@@ -974,11 +966,18 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                                 <span className="truncate">{language === 'he' ? 'קיבוע 161ד' : 'Form 161d'}</span>
                             </button>
 
-                            {aiPanelVisible && (aiInsight || isLoadingAI || aiError) && (
+                            {aiTabShown && (
                                 <button
                                     type="button"
                                     onClick={() => setActiveTab('ai')}
-                                    className={`flex-1 min-w-[95px] flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs transition-all ${activeTab === 'ai'
+                                    disabled={aiOutdated}
+                                    data-testid="pension-ai-tab"
+                                    title={aiOutdated ? (language === 'he'
+                                        ? 'הנתונים השתנו מאז הניתוח. לחץ על "ניתוח AI" למעלה כדי לייצר אותו מחדש'
+                                        : 'The data changed since this analysis. Press "AI" above to create it again') : undefined}
+                                    className={`flex-1 min-w-[95px] flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs transition-all ${aiOutdated
+                                        ? `cursor-not-allowed font-medium ${isLight ? 'text-slate-400' : 'text-slate-500'}`
+                                        : activeTab === 'ai'
                                         ? (isLight
                                             ? 'bg-white text-purple-600 font-semibold shadow-sm ring-1 ring-slate-200/80'
                                             : 'bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/15')
@@ -988,7 +987,11 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                                         }`}
                                 >
                                     {isLoadingAI ? <Loader2 size={14} className="animate-spin text-purple-400" /> : <Sparkles size={14} className={activeTab === 'ai' && !isLight ? 'text-purple-400' : ''} />}
-                                    <span className="truncate">{language === 'he' ? 'ניתוח AI' : 'AI Analysis'}</span>
+                                    {/* The room for the longer text is always kept, so the tabs do not move when it appears */}
+                                    <span className="grid text-center">
+                                        <span aria-hidden="true" className="invisible col-start-1 row-start-1 h-0 overflow-hidden whitespace-nowrap font-semibold">{aiOutdatedLabel}</span>
+                                        <span className="col-start-1 row-start-1">{aiOutdated ? aiOutdatedLabel : (language === 'he' ? 'ניתוח AI' : 'AI Analysis')}</span>
+                                    </span>
                                 </button>
                             )}
                         </div>
@@ -1017,11 +1020,11 @@ export function PensionIncomeModal({ inputs, results, valueViewEnabled = false, 
                         )}
 
                         {/* AI Analysis Panel */}
-                        {activeTab === 'ai' && aiPanelVisible && (aiInsight || isLoadingAI || aiError) && (
+                        {activeTab === 'ai' && aiTabShown && !aiOutdated && (
                             <PensionAnalysisPanel
                                 isLight={isLight} language={language} setAiPanelVisible={setAiPanelVisible}
                                 setActiveTab={setActiveTab} isLoadingAI={isLoadingAI} aiError={aiError}
-                                setAiError={setAiError} aiInsight={aiInsight}
+                                setAiError={setAiError} aiInsight={isLoadingAI || aiError ? null : aiInsight}
                             />
                         )}
 

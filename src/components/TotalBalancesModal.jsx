@@ -61,9 +61,16 @@ export default function TotalBalancesModal({
             title: isHe ? 'גיל פרישה' : 'Retirement',
             age: data.milestones.retirementAge,
         },
+        ...(data.pensionStartsAtEnd ? [{
+            key: 'endBefore',
+            title: isHe ? 'סיום · לפני פנסיה' : 'End · before pension',
+            age: data.milestones.endAge,
+        }] : []),
         {
             key: 'end',
-            title: isHe ? 'גיל סיום' : 'End Age',
+            title: data.pensionStartsAtEnd
+                ? (isHe ? 'סיום · עם פנסיה' : 'End · with pension')
+                : (isHe ? 'גיל סיום' : 'End Age'),
             age: data.milestones.endAge,
         },
         {
@@ -136,7 +143,7 @@ export default function TotalBalancesModal({
                 data-draggable-modal
                 role="dialog"
                 aria-modal="true"
-                className={`relative w-full max-w-5xl max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden ${modalCardCls}`}
+                className={`relative w-full ${data.pensionStartsAtEnd ? 'max-w-7xl' : 'max-w-5xl'} max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden ${modalCardCls}`}
                 style={dragStyle}
                 onClick={(e) => e.stopPropagation()}
             >
@@ -204,8 +211,8 @@ export default function TotalBalancesModal({
 
                 {/* Body */}
                 <div className="flex-1 overflow-y-auto overflow-x-hidden p-5 space-y-5">
-                    {/* Top 4 Milestone Cards */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {/* Milestone Cards */}
+                    <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${data.pensionStartsAtEnd ? 'lg:grid-cols-3 xl:grid-cols-5' : 'lg:grid-cols-4'}`}>
                         {milestoneCols.map((col) => {
                             const total = data.combined[col.key];
                             const liq = data.liquid[col.key];
@@ -216,7 +223,7 @@ export default function TotalBalancesModal({
                             return (
                                 <div key={col.key} className={`rounded-xl p-3.5 flex flex-col gap-2.5 min-w-0 ${subCardCls}`}>
                                     <div className="flex items-center justify-between gap-2">
-                                        <span className={`text-xs font-semibold ${textMuted}`}>{col.title}</span>
+                                        <span className={`text-xs font-semibold whitespace-nowrap ${textMuted}`}>{col.title}</span>
                                         <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium tabular-nums shrink-0 ${isLight ? 'bg-slate-200/80 text-slate-700' : 'bg-white/10 text-gray-300'}`}>
                                             {isHe ? `גיל ${formatAgeLabel(col.age)}` : `Age ${formatAgeLabel(col.age)}`}
                                         </span>
@@ -263,7 +270,7 @@ export default function TotalBalancesModal({
 
                     {/* Detailed Breakdown Table */}
                     <div className={`rounded-xl overflow-hidden border ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
-                        <div>
+                        <div className="overflow-x-auto">
                             <table className="w-full text-sm">
                                 <thead>
                                     <tr className={isLight ? 'bg-slate-100 text-slate-600' : 'bg-white/[0.05] text-gray-300'}>
@@ -330,7 +337,7 @@ export default function TotalBalancesModal({
                                     {/* Individual Pension Sources */}
                                     {data.activeSources.length === 0 ? (
                                         <tr>
-                                            <td colSpan={5} className={`py-3 px-4 text-center text-xs ${textMuted}`}>
+                                            <td colSpan={milestoneCols.length + 1} className={`py-3 px-4 text-center text-xs ${textMuted}`}>
                                                 {isHe
                                                     ? 'אין מקורות פנסיה עם יתרה נוכחית מוגדרת (שאינם מסומנים ככלולים בחיסכון).'
                                                     : 'No pension sources with a current balance configured (outside savings).'}
@@ -394,12 +401,12 @@ export default function TotalBalancesModal({
                             </div>
                             <div className="space-y-1">
                                 {data.excludedSources.map((src) => (
-                                    <div key={src.id} className={`grid grid-cols-5 gap-2 text-xs py-1 ${textMuted}`}>
-                                        <span className="truncate">{isHe ? src.name : src.nameEn}</span>
-                                        <span className="text-start tabular-nums">{fmt(src.values.today.balance)}</span>
-                                        <span className="text-start tabular-nums">{fmt(src.values.retirement.balance)}</span>
-                                        <span className="text-start tabular-nums">{fmt(src.values.end.balance)}</span>
-                                        <span className="text-start tabular-nums">{fmt(src.values.official.balance)}</span>
+                                    <div key={src.id} className={`grid gap-2 text-xs py-1 ${textMuted}`}
+                                        style={{ gridTemplateColumns: `repeat(${milestoneCols.length + 1}, minmax(0, 1fr))` }}>
+                                        <span className="break-words">{isHe ? src.name : src.nameEn}</span>
+                                        {milestoneCols.map((col) => (
+                                            <span key={col.key} className="text-start tabular-nums">{fmt(src.values[col.key].balance)}</span>
+                                        ))}
                                     </div>
                                 ))}
                             </div>
